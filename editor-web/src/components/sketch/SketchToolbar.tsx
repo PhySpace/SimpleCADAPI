@@ -1,6 +1,6 @@
 import { Construction, Layers, Maximize, Magnet, Undo2, Redo2, ScanLine, Spline, WandSparkles } from "lucide-react";
 
-import { CONSTRAINT_INFO, isDimensional } from "@/lib/sketch";
+import { CONSTRAINT_INFO, CONSTRAINT_NEEDS, isDimensional } from "@/lib/sketch";
 import type { SketchEditor } from "@/lib/useSketchEditor";
 import { t } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -75,16 +75,23 @@ export function SketchToolbar({ editor, onFit, onNormal }: { editor: SketchEdito
         {TOOLBAR_ORDER.map((kind) => {
           const on = applicable.has(kind);
           return (
+            // grey, not disabled: a disabled button shows no tooltip in every browser, and a grey one must say what to pick
             <button
               key={kind}
               type="button"
-              disabled={!on}
+              aria-disabled={!on}
               data-constraint-kind={kind}
-              title={isDimensional(kind) ? t("{{constraint}} (opens a value box)", { constraint: t(CONSTRAINT_INFO[kind].label) }) : t(CONSTRAINT_INFO[kind].label)}
-              onClick={() => editor.applyConstraint(kind)}
+              title={
+                !on
+                  ? t("{{constraint}}: first pick {{needs}} (Shift+click picks several)", { constraint: t(CONSTRAINT_INFO[kind].label), needs: t(CONSTRAINT_NEEDS[kind]) })
+                  : isDimensional(kind)
+                    ? t("{{constraint}} (opens a value box)", { constraint: t(CONSTRAINT_INFO[kind].label) })
+                    : t(CONSTRAINT_INFO[kind].label)
+              }
+              onClick={() => on && editor.applyConstraint(kind)}
               className={cn(
                 "h-6 bg-popover px-0.5 text-[8.5px] font-semibold uppercase tracking-[0.02em] transition-colors",
-                on ? "hover:bg-focus hover:text-primary-foreground" : "text-muted-foreground opacity-40",
+                on ? "hover:bg-focus hover:text-primary-foreground" : "cursor-help text-muted-foreground opacity-40",
                 isDimensional(kind) && on && "text-name",
               )}
             >
