@@ -1,0 +1,69 @@
+/** Requests left for the coding agent on picked geometry (server: editor/agent_requests.py). */
+
+export type AgentRequestState = "working" | "done" | "failed";
+export type AgentRequest = {
+  id: number;
+  note: string;
+  /** What was picked, in words ("1 个面"). */
+  targets: string;
+  state: AgentRequestState;
+  /** The agent's one sentence when done, or why it failed. */
+  summary: string | null;
+  created: number;
+  notebook: string;
+  /** How far it has come: an index of `phases` (the stages the server names), and what the agent did so far. */
+  phase?: number;
+  phases?: string[];
+  steps?: string[];
+};
+
+/** Whether a key press in the request box sends it: Enter without Shift, and never while an input method is composing (the
+ * Enter that picks a pinyin candidate is not a send). */
+export function isSendKey(event: { key: string; shiftKey: boolean; isComposing?: boolean; keyCode?: number }): boolean {
+  if (event.isComposing || event.keyCode === 229) return false;
+  return event.key === "Enter" && !event.shiftKey;
+}
+
+/** "0:42" for a number of seconds. */
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+const KIND_WORD: Record<string, string> = { face: "个面", edge: "条边", vertex: "个顶点", solid: "个实体", component: "个组件" };
+
+/** What is picked, in a person's words ("1 个面、2 条边"); empty when nothing is. */
+export function describeTargets(items: readonly { kind: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
+  return [...counts].map(([kind, n]) => `${n} ${KIND_WORD[kind] ?? kind}`).join("、");
+}
+
+/** The list with one request put in: replaced where it is (same id), else added; oldest first. */
+export function mergeRequest(list: readonly AgentRequest[], next: AgentRequest): AgentRequest[] {
+  const at = list.findIndex((item) => item.id === next.id);
+  if (at === -1) return [...list, next].sort((a, b) => a.id - b.id);
+  const copy = list.slice();
+  copy[at] = next;
+  return copy;
+}
+
+/** Whether a value the server pushed is a request (the socket carries data from another process: check it). */
+export function isAgentRequest(value: unknown): value is AgentRequest {
+  const item = value as Partial<AgentRequest> | null;
+  return !!item && typeof item.id === "number" && typeof item.note === "string" && (item.state === "working" || item.state === "done" || item.state === "failed");
+}
+
+export async function fetchRequests(): Promise<AgentRequest[]> {
+  const response = await fetch("/api/requests");
+  if (!response.ok) return [];
+  const body = (await response.json()) as { requests?: unknown[] };
+  return (body.requests ?? []).filter(isAgentRequest);
+}
+
+export async function submitRequest(note: string, items: Record<string, unknown>[]): Promise<AgentRequest> {
+  const response = await fetch("/api/requests", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ note, items }) });
+  const body = (await response.json()) as { ok?: boolean; error?: string; request?: unknown };
+  if (!response.ok || !body.ok || !isAgentRequest(body.request)) throw new Error(body.error || `HTTP ${response.status}`);
+  return body.request;
+}

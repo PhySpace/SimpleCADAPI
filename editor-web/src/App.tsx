@@ -63,7 +63,9 @@ import { useTheme } from "@/lib/theme";
 import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selection";
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
-import { Boxes, Cable, Play, Square } from "lucide-react";
+import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
+import { AskAiPanel } from "@/components/AskAiPanel";
+import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
 import type { SceneView } from "@/scene/scene-view";
 import { t, useI18n } from "@/i18n";
@@ -140,6 +142,15 @@ export function App() {
   const [kernelAlive, setKernelAlive] = useState(false);
   const [status, setStatus] = useState(() => t("Connecting…"));
   const [exportState, setExportState] = useState<ExportState>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
+  const [agentRequestsLoaded, setAgentRequestsLoaded] = useState(false);
+  useEffect(() => {
+    void fetchRequests()
+      .then(setAgentRequests)
+      .catch(() => undefined)
+      .finally(() => setAgentRequestsLoaded(true));
+  }, []);
 
   const [params, setParams] = useState<ParamMeta[]>([]);
   const [cells, setCells] = useState<NotebookCell[]>([]);
@@ -467,6 +478,12 @@ export function App() {
     socket.on("selection", (envelope) => {
       const items = Array.isArray(envelope["items"]) ? (envelope["items"] as { entity_id?: unknown; node_id?: unknown }[]) : [];
       setSyncState((state) => afterEcho(state, sentSelection.current, selectionKey(items)));
+    });
+
+    // Requests left for the coding agent: their state as the agent works (agent_requests.py).
+    socket.on("request", (envelope) => {
+      const request = envelope["request"];
+      if (isAgentRequest(request)) setAgentRequests((previous) => mergeRequest(previous, request));
     });
 
     // Messages of the server.  Errors go to the log (the dock opens on one), not the header.
@@ -1362,6 +1379,16 @@ export function App() {
       // The assembly layout is not a dialog: it is its own panel (registered below), so its spec is left out of the generic list.
       ...commandsFromSpecs((gui.catalog?.specs ?? []).filter((spec) => spec.id !== "assembly" && spec.id !== "workplane" && spec.id !== "curve"), openSpec, FEATURE_ICONS),
       {
+        id: "ask_ai",
+        label: "Ask AI",
+        group: "More",
+        keywords: ["ai", "agent", "ask", "comment", "note", "request", "留言", "评论", "问 AI"],
+        description: "Tell the AI in one sentence what to do with what you picked; it edits the model for you and the page updates when it is done.",
+        icon: MessageSquare,
+        when: (context) => context.faces + context.edges + context.vertices + context.solids + context.components > 0,
+        run: () => setAskOpen(true),
+      },
+      {
         id: "curve_draw",
         label: "3D curve",
         group: "Sketch",
@@ -1938,6 +1965,20 @@ export function App() {
                 )}
                 {mode === "manual" && !session && !sketching && !dialog && !placing && !drawing && leftTab !== "assembly" && loading === null && viewRef.current && (
                   <SelectionBar view={viewRef.current} commands={commands} context={context} anchorMm={anchorMm} icons={FEATURE_ICONS} notice={barNote} disabled={barDisabled} />
+                )}
+                {mode === "manual" && (
+                  <AskAiPanel
+                    open={askOpen}
+                    targets={describeTargets(selection)}
+                    requests={agentRequests}
+                    loaded={agentRequestsLoaded}
+                    onClose={() => setAskOpen(false)}
+                    onOpen={() => setAskOpen(true)}
+                    onSubmit={async (note) => {
+                      const made = await submitRequest(note, selectionPayload(selection));
+                      setAgentRequests((previous) => mergeRequest(previous, made)); // the box stays open for a follow-up
+                    }}
+                  />
                 )}
                 {(
                   <FloatingPanels
