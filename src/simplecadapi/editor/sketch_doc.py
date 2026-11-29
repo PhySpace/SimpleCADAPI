@@ -22,6 +22,7 @@ import json
 import keyword
 import math
 import re
+from collections import Counter
 from typing import Any, Mapping
 
 _ID = re.compile(r"[a-z][a-z0-9_]{0,30}")
@@ -327,10 +328,49 @@ def _calls(doc: Mapping[str, Any], *, var_for: Mapping[str, str] | None = None) 
     return lines
 
 
+_DIMENSION_WORDS = {
+    "radius": "Radius",
+    "diameter": "Diameter",
+    "distance": "Distance",
+    "distance_x": "Horizontal distance",
+    "distance_y": "Vertical distance",
+    "line_distance": "Distance between lines",
+    "angle": "Angle",
+}
+
+
+def _line_direction(doc: Mapping[str, Any], line_id: str) -> str | None:
+    """``"horizontal"`` or ``"vertical"`` for a line constrained so (else by its points lying so), ``None`` for a slanted one."""
+    for constraint in doc["constraints"]:
+        if constraint["kind"] in ("horizontal", "vertical") and constraint["targets"] == [line_id]:
+            return constraint["kind"]
+    line = next((e for e in doc["entities"] if e["id"] == line_id and e["kind"] == "line"), None)
+    points = {p["id"]: p for p in doc["points"]}
+    if line is None or line.get("start") not in points or line.get("end") not in points:
+        return None
+    dx = abs(points[line["end"]]["x"] - points[line["start"]]["x"])
+    dy = abs(points[line["end"]]["y"] - points[line["start"]]["y"])
+    if dy <= 1e-9 * max(dx, 1.0):
+        return "horizontal"
+    if dx <= 1e-9 * max(dy, 1.0):
+        return "vertical"
+    return None
+
+
+def dimension_word(doc: Mapping[str, Any], constraint: Mapping[str, Any]) -> str:
+    """What a dimension measures, for its slider: "Width" (a horizontal line's length), "Height" (a vertical one's), "Length",
+    "Radius", "Distance" … — words a person reads; the entity ids stay in the parameter's comment for an agent."""
+    if constraint["kind"] == "length":
+        direction = _line_direction(doc, constraint["targets"][0])
+        return {"horizontal": "Width", "vertical": "Height"}.get(direction or "", "Length")
+    return _DIMENSION_WORDS.get(constraint["kind"], constraint["kind"])
+
+
 def render(slug: str, doc: Mapping[str, Any]) -> tuple[list[str], list[str]]:
     """(lines of the params cell body, lines of the feature cell body) for a validated *doc*; the face (or wire) is bound to *slug*."""
     params: list[str] = []
     var_for: dict[str, str] = {}
+    labels: Counter[str] = Counter()
     for constraint in doc["constraints"]:
         unit = CONSTRAINTS[constraint["kind"]][1]
         if unit is None or not constraint.get("driving", True):
@@ -342,12 +382,16 @@ def render(slug: str, doc: Mapping[str, Any]) -> tuple[list[str], list[str]]:
         value = constraint["value"]
         high = 360.0 if unit == "deg" else max(abs(value) * 5, 10.0)
         low = 0.0 if unit == "deg" else (-high if constraint["kind"] in ("distance_x", "distance_y") else 0.1)
-        comment = constraint["kind"] + " " + " ".join(constraint["targets"])
+        # the slider says what it measures ("Width", "Height 2"); the comment keeps which entities, for an agent
+        word = dimension_word(doc, constraint)
+        labels[word] += 1
+        label = word if labels[word] == 1 else f"{word} {labels[word]}"
+        comment = f"{label}: {constraint['kind']} " + " ".join(constraint["targets"])
         var_name = json.dumps(name.lower())
         step = "1.0" if high - low >= 20 else "0.1"
         params.append(
             f"{name} = scad.var(name={var_name}, default={_num(value)}, unit={json.dumps(unit)}, comment={json.dumps(comment)})"
-            f"  # ui: slider({_num(low)}, {_num(high)}, step={step}, label={json.dumps(comment)})"
+            f"  # ui: slider({_num(low)}, {_num(high)}, step={step}, label={json.dumps(label)})"
         )
         var_for[constraint["id"]] = name
     inner = f"[{', '.join(str(i) for i in doc['inner'])}]"
