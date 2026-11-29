@@ -1400,5 +1400,7 @@
   "How to fix:": "修法：",
   "Showing the model before「{{step}}」": "现在显示的是「{{step}}」之前的模型",
   "「{{step}}」was stopped": "「{{step}}」被停下了",
-  "「{{step}}」did not work": "「{{step}}」没能做成"
+  "「{{step}}」did not work": "「{{step}}」没能做成",
+  "{{names}} came back, but maybe not in its old place: check the order of the steps.": "{{names}}已经放回去了，但位置可能和原来不一样，请看一下步骤的顺序对不对。",
+  "a step": "一个步骤"
 }

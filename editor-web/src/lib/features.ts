@@ -113,7 +113,8 @@ export type FeatureCommand =
   | { op: "undo" }
   | { op: "redo" };
 
-export type CommandResult = { ok: true; name: string; cell: { id: string; status?: string; errors?: unknown[] } | null; state: FeatureState };
+/** `unsure` (undo and redo): cells brought back where their old place was not certain (their neighbours had changed). */
+export type CommandResult = { ok: true; name: string; cell: { id: string; status?: string; errors?: unknown[] } | null; state: FeatureState; unsure?: string[] };
 
 // -- REST -----------------------------------------------------------------------------------------------------------
 

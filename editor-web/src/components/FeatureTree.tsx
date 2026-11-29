@@ -135,6 +135,8 @@ export function FeatureTree({
   state,
   busy,
   error,
+  unsure = [],
+  onDismissUnsure,
   onEdit,
   onDelete,
   onUseProduct,
@@ -150,6 +152,9 @@ export function FeatureTree({
   state: FeatureState;
   busy: boolean;
   error: string | null;
+  /** Cells an undo or redo brought back where their old place was not certain; a note asks to check the order. */
+  unsure?: string[];
+  onDismissUnsure?: () => void;
   onEdit: (feature: FeatureRow, spec: Spec) => void;
   onDelete: (feature: FeatureRow) => void;
   onUseProduct: (body: string) => void;
@@ -176,6 +181,14 @@ export function FeatureTree({
     const label = t(plainLabel(spec.id, spec.label));
     const same = state.features.filter((other) => other.gui?.spec === feature.gui?.spec);
     return same.length > 1 ? `${label} ${same.indexOf(feature) + 1}` : label;
+  };
+  /** The steps behind brought-back cells, by name (a params cell counts as its feature), each once. */
+  const unsureNames = (cells: string[]): string[] => {
+    const names = cells.map((cell) => {
+      const feature = state.features.find((item) => item.cell === cell || item.params_cell === cell);
+      return feature ? `「${plainName(feature)}」` : t("a step");
+    });
+    return [...new Set(names)];
   };
   /** The name of the feature that makes a body (bodies are code names). */
   const bodyName = (body: string): string => {
@@ -210,6 +223,20 @@ export function FeatureTree({
         </div>
       )}
       {error && <div className="border-b border-fail px-3 py-1 text-[11px] text-fail" title={error}>{plainGuiError(error)}</div>}
+      {unsure.length > 0 && (
+        <div className="flex items-start gap-2 border-b border-focus bg-accent px-3 py-1 text-[11px]" data-testid="tree-unsure">
+          <span className="min-w-0 flex-1">
+            {t("{{names}} came back, but maybe not in its old place: check the order of the steps.", {
+              names: unsureNames(unsure).join(t(", ")),
+            })}
+          </span>
+          {onDismissUnsure && (
+            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("Close")} title={t("Close")} onClick={onDismissUnsure}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
       <ScrollArea
         className="min-h-0 flex-1"
         onClick={(event) => {
