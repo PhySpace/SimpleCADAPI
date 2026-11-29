@@ -1289,5 +1289,21 @@
   "{{who}}: the drive is a number": "{{who}}：驱动值必须是数字",
   "{{who}}: the lower limit must be below the upper one": "{{who}}：下限必须小于上限",
   "{{who}}: {{field}} is required": "{{who}}：需要填写{{field}}",
-  "{{who}}: {{field}} must be greater than zero": "{{who}}：{{field}}必须大于零"
+  "{{who}}: {{field}} must be greater than zero": "{{who}}：{{field}}必须大于零",
+  "Export": "导出",
+  "Export the model as STEP and STL into the out folder next to the notebook": "把模型导出为 STEP 和 STL，保存在 notebook 旁边的 out 文件夹里",
+  "STEP: opens in other CAD programs (SolidWorks, FreeCAD, Fusion 360)": "STEP：可以在其他 CAD 软件里打开（SolidWorks、FreeCAD、Fusion 360）",
+  "STL: for a 3D printer's slicer": "STL：给 3D 打印的切片软件用",
+  "SimpleCAD package: the full model with its history, for this SDK": "SimpleCAD 存档：带完整建模历史的模型，给本工具用",
+  "Making the files from the model; this takes a few seconds…": "正在根据模型生成文件，需要几秒钟…",
+  "The files were written to this folder (next to the notebook):": "文件已保存到这个文件夹（在 notebook 旁边）：",
+  "The export failed:": "导出失败：",
+  "Copy the folder path": "复制文件夹路径",
+  "copied": "已复制",
+  "Copy path": "复制路径",
+  "Save as…": "另存为…",
+  "building the package": "正在生成存档",
+  "Saved where you chose.": "已保存到你选的位置。",
+  "Downloaded: look in the browser's downloads (usually the Downloads folder).": "已下载：在浏览器的下载列表里（通常在「下载」文件夹）。",
+  "Could not save it here. Use the folder above: the file is already there.": "这里没法另存。文件已经在上面那个文件夹里了，直接去那里拿就行。"
 }

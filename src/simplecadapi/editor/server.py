@@ -146,6 +146,7 @@ class WorkspaceState:
         # A cell failed and the model shown is the one before it: {failed, skipped, shown} (see runtime.live.preview_product)
         self.partial: dict | None = None
         self.latest_package_bytes: bytes | None = None  # a full package, made on demand (export)
+        self.exported_files: dict[str, Path] = {}  # file name -> path, of the last export (served for "save as")
         # The latest preview (replaced as a whole, so a reader on another thread never sees half of one) and the
         # parts of it by key: a page is sent only the parts it lacks.
         self._model = _Model(None, frozenset(), None)
@@ -1789,7 +1790,18 @@ class WorkspaceState:
         target = self.notebook.parent / "out" / f"{self.notebook.stem}.scadpkg"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(self.latest_package_bytes)
-        self.hub.broadcast({"type": "status", "exported": str(target)})
+        written = [target.name]
+        # the files a person takes elsewhere (a CAD program, a slicer); each is made on its own, so one that fails keeps the other
+        from ..exporter import export_product_package_to_step, export_product_package_to_stl
+
+        for suffix, make in ((".step", export_product_package_to_step), (".stl", export_product_package_to_stl)):
+            try:
+                make(target, target.with_suffix(suffix))
+                written.append(target.with_suffix(suffix).name)
+            except Exception as error:  # noqa: BLE001 - reported to the person, the package is still written
+                self.hub.broadcast({"type": "status", "error": f"{suffix[1:].upper()} export failed: {error}"[-300:]})
+        self.exported_files = {name: target.parent / name for name in written}
+        self.hub.broadcast({"type": "status", "exported": f"{target.parent} ({', '.join(written)})", "export_dir": str(target.parent), "export_files": written})
 
 
 def _upstream_of(cells: list[dict]) -> dict[str, set[str]]:
@@ -2097,6 +2109,17 @@ def create_app(state: WorkspaceState) -> Starlette:
             )
         return JSONResponse({"error": "no package made yet"}, status_code=404)
 
+    async def exported_file(request: Request) -> Response:
+        """One file of the last export, by its name, for the webui's "save as" (only names that export wrote are served)."""
+        path = state.exported_files.get(request.path_params["name"])
+        if path is None or not path.is_file():
+            return JSONResponse({"error": "no such exported file; export first"}, status_code=404)
+        return Response(
+            content=path.read_bytes(),
+            media_type="application/octet-stream",
+            headers={"Content-Disposition": f'attachment; filename="{path.name}"'},
+        )
+
     async def api_cells(request: Request) -> JSONResponse:
         """The open notebook's cells, with their state (for ``sca cell ls``)."""
         report = await asyncio.to_thread(state.cells_report)
@@ -2394,6 +2417,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         Route("/api/preview/refine", refine_preview, methods=["POST"]),
         Route("/api/runtime/package", push_package, methods=["POST"]),
         Route("/api/package/latest", latest_package, methods=["GET"]),
+        Route("/api/export/file/{name}", exported_file, methods=["GET"]),
         Route("/api/sdk", sdk_index, methods=["GET"]),
         Route("/api/cells", api_cells, methods=["GET"]),
         Route("/api/cells/{op}", api_cell_command, methods=["POST"]),
