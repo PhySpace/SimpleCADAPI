@@ -872,3 +872,49 @@ def test_undo_puts_a_deleted_step_back_in_its_place_and_says_when_that_place_is_
         if state.kernel is not None:
             state.kernel.stop()
         server.should_exit = True
+
+
+def test_a_feature_tag_names_that_features_faces_only():
+    from simplecadapi.runtime.live import is_feature_tag
+
+    assert is_feature_tag("box.top", "box")
+    assert not is_feature_tag("box_2.top", "box")
+    assert not is_feature_tag("face.box.top", "box")
+    assert not is_feature_tag("box", "box")
+
+
+def test_the_faces_a_feature_left_on_the_model_are_found_by_their_tags(tmp_path):
+    """The feature tree lights up a step's faces: the box's six faces (the cut keeps their tags), the hole's wall for the cut."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "plate", "part")
+    state = WorkspaceState(tmp_path)
+    state.port = 17737
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        service = state.features
+        service.add({"spec": "box", "values": {"width": 40.0, "height": 30.0, "depth": 10.0}})
+        _wait_idle(state)
+        service.add({"spec": "cylinder", "values": {"radius": 5.0, "height": 30.0, "origin": [0.0, 0.0, -10.0], "operation": "cut", "target": "box"}})
+        _wait_idle(state)
+        state.settle()  # builds the preview the faces are looked up in, as a settle after a run does
+        _wait_idle(state)
+        box = state.kernel.feature_faces("box")
+        hole = state.kernel.feature_faces("cylinder")
+        assert len({face["entity_id"] for face in box}) == 6
+        assert len({face["entity_id"] for face in hole}) == 1
+        assert all(face["entity_id"].split("/face/")[1].startswith("face_") for face in box + hole)
+        assert not {face["entity_id"] for face in box} & {face["entity_id"] for face in hole}
+        assert state.kernel.feature_faces("fillet") == []
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True

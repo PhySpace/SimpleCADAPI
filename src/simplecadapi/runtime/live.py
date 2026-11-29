@@ -474,6 +474,41 @@ def live_tag_splits() -> list[dict[str, Any]]:
     return scene_tag_splits(_last_preview) if _last_preview is not None else []
 
 
+def is_feature_tag(tag: str, slug: str) -> bool:
+    """Whether *tag* names a face made by the feature *slug*: the editor's features tag their faces ``<slug>.<role>``
+    (``box.top``, ``cylinder.side``); ``box_2.top`` and ``face.box.top`` are not the box's."""
+
+    return tag.startswith(f"{slug}.")
+
+
+def scene_feature_faces(scene: PreviewScene, slug: str) -> list[dict[str, str]]:
+    """The faces of *scene* that the feature *slug* made, found by their tags (which survive later booleans): per face and
+    scene node drawing it, ``node_id`` and ``entity_id``.  The editor lights them up when the person points at the step in
+    the feature tree.  A feature that tags no faces (a fillet, code written by hand) finds none."""
+
+    from .._cpp import ql
+
+    out: list[dict[str, str]] = []
+    for key, solid in scene.solids.items():
+        definition, body = scene.definitions[key], scene.bodies.get(key)
+        prefix = f"entity/{definition}/" if body is None else f"entity/{definition}/body:{body}/"
+        nodes = [node.node_id for node in scene.nodes if node.part_key == key]
+        try:
+            faces = ql.faces().resolve(solid)
+        except Exception:  # noqa: BLE001 - a highlight never breaks the preview
+            continue
+        for face in faces:
+            if any(is_feature_tag(tag, slug) for tag in face._list_tags()):
+                out.extend({"node_id": node_id, "entity_id": f"{prefix}face/{face.topo_id}"} for node_id in nodes)
+    return out
+
+
+def preview_feature_faces(slug: str) -> list[dict[str, str]]:
+    """:func:`scene_feature_faces` of the scene last previewed in this kernel (empty before the first preview)."""
+
+    return scene_feature_faces(_last_preview, slug) if _last_preview is not None else []
+
+
 def preview_entity_info(entity_id: str) -> dict[str, Any] | None:
     """The properties of one entity of the scene last previewed (see :func:`entity_info`)."""
 

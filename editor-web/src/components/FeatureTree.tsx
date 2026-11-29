@@ -117,6 +117,16 @@ function FailureNote({ name, texts }: { name: string; texts: string[] }) {
 }
 
 /** The sketches of the notebook as the tree shows them: visibility (an eye), selection and the hover shared with the viewport. */
+/** A step pointed at in the tree, shown on the model (App finds its faces): `pinned` by a click, `hover` while the pointer is on
+ * its row (by slug); `faces`: how many faces of the shown step were found (null: not known yet). */
+export type TreeShow = {
+  pinned: string | null;
+  hover: string | null;
+  faces: number | null;
+  onPin: (slug: string | null) => void;
+  onHover: (slug: string | null) => void;
+};
+
 export type TreeSketches = {
   infos: readonly SketchInfo[];
   hidden: ReadonlySet<string>;
@@ -144,8 +154,10 @@ export function FeatureTree({
   onRedo,
   onRepairRef,
   sketches,
+  show,
 }: {
   sketches?: TreeSketches;
+  show?: TreeShow;
   /** Write a choice into a reference of a feature's selection (`ref_repair`); without it, no repair buttons. */
   onRepairRef?: (cell: string, slot: string, index: number, choice: number) => void;
   catalog: Catalog | null;
@@ -243,7 +255,10 @@ export function FeatureTree({
         className="min-h-0 flex-1"
         onClick={(event) => {
           // a click on the empty part of the list (not on a row or a button) clears what the tree picked
-          if (!(event.target as HTMLElement).closest("li, button")) sketches?.onSelect(null, false);
+          if (!(event.target as HTMLElement).closest("li, button")) {
+            sketches?.onSelect(null, false);
+            show?.onPin(null);
+          }
         }}
       >
         {state.features.length === 0 ? (
@@ -263,21 +278,35 @@ export function FeatureTree({
               const hiddenSketch = sketch ? sketches?.hidden.has(sketch.name) : false;
               const selectedSketch = sketch ? sketches?.selected.includes(sketch.name) : false;
               const hoveredSketch = sketch ? sketches?.hover === sketch.name : false;
+              // a step that is not a sketch: pointed at, its faces light up on the model
+              const pinned = !sketch && show?.pinned === feature.slug;
+              const hovered = !sketch && show?.hover === feature.slug;
+              const shownHere = hovered || (pinned && !show?.hover);
               return (
                 <li
                   key={feature.cell}
                   data-sketch={sketch?.name}
                   data-selected={selectedSketch || undefined}
                   data-hover={hoveredSketch || undefined}
-                  className={cn("border-b border-border px-3 py-2", sketch && "cursor-pointer", hoveredSketch && "bg-accent", selectedSketch && "border-l-4 border-l-focus bg-accent")}
-                  onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : undefined}
-                  onMouseLeave={sketch ? () => sketches?.onHover(null) : undefined}
-                  onClick={sketch ? (event) => {
+                  data-shown={pinned || undefined}
+                  className={cn(
+                    "border-b border-border px-3 py-2",
+                    (sketch || show) && "cursor-pointer",
+                    (hoveredSketch || hovered) && "bg-accent",
+                    (selectedSketch || pinned) && "border-l-4 border-l-focus bg-accent",
+                  )}
+                  onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : () => show?.onHover(feature.slug)}
+                  onMouseLeave={sketch ? () => sketches?.onHover(null) : () => show?.onHover(null)}
+                  onClick={(event) => {
                     if ((event.target as HTMLElement).closest("button")) return;
+                    if (!sketch) {
+                      show?.onPin(pinned ? null : feature.slug); // the shown row again: nothing shown
+                      return;
+                    }
                     const click = rowClick(sketch.name, sketches?.selected ?? [], event.ctrlKey || event.metaKey);
                     if (click.kind === "clear") sketches?.onSelect(null, false); // the picked row again: nothing picked
                     else sketches?.onSelect(sketch.name, click.additive);
-                  } : undefined}
+                  }}
                 >
                   <div className="flex items-center gap-2">
                     <span className={cn("inline-block h-2 w-2 shrink-0", statusColor(feature))} title={feature.status ?? "unknown"} />
@@ -339,6 +368,11 @@ export function FeatureTree({
                       <Trash2 />
                     </Button>
                   </div>
+                  {shownHere && pinned && show?.faces === 0 && (
+                    <p className="mt-1 pl-[22px] text-[11px] text-muted-foreground" data-testid="tree-no-faces">
+                      {t("This step left no faces that can be told apart on the model (a fillet, for example, or a step written as code).")}
+                    </p>
+                  )}
                   {failed && <FailureNote name={name} texts={errorTexts(feature)} />}
                   {failed && onRepairRef && spec?.slots.some((slot) => slot.kind === "select") && (
                     <ReferenceHealth cell={feature.cell} version={`${feature.status}:${errorTexts(feature).join("|")}`} busy={busy} onRepair={(slot, index, choice) => onRepairRef(feature.cell, slot, index, choice)} />
