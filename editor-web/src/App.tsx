@@ -855,6 +855,21 @@ export function App() {
   editSessionPicksRef.current = editSessionPicks;
 
   /** Tune the numbers of a feature of the tree in place (Esc gives them back). */
+  /** A step written as code (by the AI or by hand): its numbers (its params cell's sliders) tuned in the same panel as a
+   * feature made with the buttons, Enter keeps them in the code; with no numbers to tune, the code mode, where it is written. */
+  const editCodeStep = useCallback((feature: FeatureRow) => {
+    if (sessionRef.current) confirmSession();
+    if (!featureParams(paramsRef.current, feature.slug).length) {
+      log.push("info", t("{{name}} has no numbers to tune here: its code is open in code mode.", { name: feature.title || feature.slug }));
+      changeMode("code");
+      return;
+    }
+    setSession({
+      slug: feature.slug, cell: feature.cell, title: feature.title || t("Numbers"), specId: "", anchorMm: anchorRef.current, editing: true, busy: false,
+      error: null, handle: null, pick: null, edits: 0,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log.push]);
   const editInPlace = useCallback((feature: FeatureRow, spec: Spec): boolean => {
     if (!featureParams(paramsRef.current, feature.slug).length) return false;
     setSession({
@@ -1760,6 +1775,7 @@ export function App() {
                   unsure={unsureCells}
                   onDismissUnsure={() => setUnsureCells([])}
                   onEdit={handleEditFeature}
+                  onEditCode={editCodeStep}
                   onDelete={(feature) => void runFeature({ op: "delete", cell: feature.cell })}
                   onUseProduct={(body) => void runFeature({ op: "use_as_product", body })}
                   onRepairRef={(cell, slot, index, choice) => void runFeature({ op: "ref_repair", cell, slot, index, choice })}
@@ -2083,12 +2099,14 @@ export function App() {
                     }}
                     onConfirm={confirmSession}
                     onCancel={cancelSession}
+                    moreLabel={session.specId ? undefined : t("Change it in code (code mode)")}
                     onMore={() => {
                       const current = sessionRef.current;
                       const row = current?.cell ? gui.state.features.find((feature) => feature.cell === current.cell) : undefined;
                       const spec = current ? gui.catalog?.specs.find((item) => item.id === current.specId) : undefined;
                       confirmSession();
                       if (row && spec) setDialog({ spec, edit: row });
+                      else if (current && !current.specId) changeMode("code"); // a step written as code: its code
                     }}
                   />
                 )}

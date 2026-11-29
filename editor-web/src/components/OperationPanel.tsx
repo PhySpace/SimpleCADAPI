@@ -24,6 +24,7 @@ export function OperationPanel({
   onConfirm,
   onCancel,
   onMore,
+  moreLabel,
 }: {
   view: SceneView;
   /** Where the panel hangs (mm, world): the selection the operation was started on; null: the top of the viewport. */
@@ -43,6 +44,8 @@ export function OperationPanel({
   onCancel: () => void;
   /** Every option of the operation, in its dialog. */
   onMore: () => void;
+  /** What the "more" button does in words (default: every option, in the dialog; a step written as code: its code). */
+  moreLabel?: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   // folded to its title, out of the model's way; Enter and Esc still keep and take back
@@ -95,7 +98,7 @@ export function OperationPanel({
           <div className="flex flex-col gap-2 p-2" style={{ width: width - 4 }}>
             <div className="flex items-center gap-2">
               <span className="min-w-0 flex-1 truncate font-semibold">{title}</span>
-              <button type="button" className="text-muted-foreground hover:text-foreground" title={t("Every option (dialog)")} aria-label={t("Every option (dialog)")} onClick={onMore}>
+              <button type="button" className="text-muted-foreground hover:text-foreground" title={moreLabel ?? t("Every option (dialog)")} aria-label={moreLabel ?? t("Every option (dialog)")} onClick={onMore}>
                 <SlidersHorizontal className="size-3.5" />
               </button>
               <button type="button" className="text-muted-foreground hover:text-foreground" title={t("Fold to its title")} aria-label={t("Fold to its title")} onClick={() => setFolded(true)}>

@@ -1448,5 +1448,9 @@
   " and {{more}} more": "，还有 {{more}} 个",
   "The model here uses them; the file itself, a run from the command line, or someone you send it to still uses the code's numbers.": "这里的模型用的是改过的数；但文件本身、用命令行运行、或者把文件发给别人时，用的还是代码里原来的数。",
   "Write them into the code": "写进代码",
-  "Back to the code's numbers": "改回代码里的数"
+  "Back to the code's numbers": "改回代码里的数",
+  "Change this step's numbers (it was written as code, by the AI or by hand: its shape itself is changed in code mode, or by leaving the AI a comment)": "调整这一步的数值（这一步是 AI 或手写的代码：数值可以在这里改；形状本身要在代码模式里改，或者给 AI 留言）",
+  "{{name}} has no numbers to tune here: its code is open in code mode.": "「{{name}}」没有可以在这里调的数值，已切到代码模式，可以直接改它的代码。",
+  "Change it in code (code mode)": "在代码里改（切到代码模式）",
+  "Numbers": "数值"
 }
