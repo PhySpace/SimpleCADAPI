@@ -12,6 +12,7 @@ was reading; otherwise it is left alone and the state says which body it reads.
 from __future__ import annotations
 
 import ast
+import json
 import re
 import threading
 from pathlib import Path
@@ -153,6 +154,8 @@ class FeatureService:
         self._applying: list[dict] | None = None  # the steps an undo or redo is applying (off both stacks meanwhile)
         self._unsure: list[str] = []  # cells this undo or redo brought back where their place was not certain
         self._notebook: Any = None
+        self._kept_loaded = False  # the history kept beside the notebook has been read (see _sync)
+        self._seen: list[tuple[str, str]] = []  # the cells (id, code) the history's ids refer to (see _follow_ids)
 
     # -- reading ----------------------------------------------------------------------------------------------------
     def snapshot(self) -> dict[str, Any]:
@@ -611,6 +614,7 @@ class FeatureService:
             finally:
                 self._applying = None
             self._redo.append(steps)
+            self._save()
             return {**self._result(None, [], "undo"), "unsure": [cell for cell in self._unsure if self._exists(cell)]}
 
     def redo(self) -> dict[str, Any]:
@@ -627,6 +631,7 @@ class FeatureService:
             finally:
                 self._applying = None
             self._undo.append(steps)
+            self._save()
             return {**self._result(None, [], "redo"), "unsure": [cell for cell in self._unsure if self._exists(cell)]}
 
     def record_changes(self, before: list[dict], after: list[dict], *, only: set[str] | None = None) -> int:
@@ -657,20 +662,104 @@ class FeatureService:
                     for key in ("code", "old", "new"):
                         if isinstance(step.get(key), str) and step[key].strip() == old.strip():
                             step[key] = new
+            self._save()
 
     # -- internals ------------------------------------------------------------------------------------------------------
     def _sync(self) -> None:
-        """History belongs to one open notebook."""
+        """History belongs to one open notebook; it is kept beside it, so a restart of the editor keeps it too."""
         current = getattr(self.state, "notebook", None)
         if current != self._notebook:
             self._notebook = current
             self._undo, self._redo = [], []
+            self._kept_loaded = False
+        # the kept history is read once the notebook's cells are listed (a notebook just opened has none yet, or still the
+        # last one's): tried again until it fits, or until a new command starts a history of its own
+        if not self._kept_loaded and not self._undo and not self._redo and self.state.cells:
+            self._undo, self._redo = self._load()
+            self._kept_loaded = bool(self._undo or self._redo)
+        self._follow_ids()
+
+    def _cells_now(self) -> list[tuple[str, str]]:
+        """The notebook's cells as (id, code), the selection cell left out (every pick rewrites it; no history has it)."""
+        from .selection import MARKER
+
+        return [
+            (str(c["id"]), str(c.get("code", "")).strip())
+            for c in self.state.cells
+            if not str(c.get("code", "")).lstrip().startswith(MARKER)
+        ]
+
+    def _follow_ids(self) -> None:
+        """The editor gives every cell a new id when it reads the notebook again (a restart, a reload of the file): when the
+        cells are the same code in the same order under other ids, the history's ids follow them, place by place."""
+        now = self._cells_now()
+        if self._seen and [code for _, code in self._seen] == [code for _, code in now]:
+            ids = {old: new for (old, _), (new, _) in zip(self._seen, now) if old != new}
+            if ids:
+                for steps in (*self._undo, *self._redo):
+                    for step in steps:
+                        for key in ("id", "after"):
+                            if isinstance(step.get(key), str):
+                                step[key] = ids.get(step[key], step[key])
+                        for key in ("prev", "next"):
+                            if isinstance(step.get(key), list):
+                                step[key] = [ids.get(ref, ref) for ref in step[key]]
+        self._seen = now
+
+    def _history_file(self) -> Path | None:
+        """``history.json`` in the notebook's state directory (where the editor keeps its tried values, ``params.json``)."""
+        config = getattr(self.state, "config", None)
+        if config is None:
+            return None
+        from ..runtime.deps import state_dir
+
+        return state_dir(config) / "history.json"
+
+    def _load(self) -> tuple[list[list[dict]], list[list[dict]]]:
+        """The history kept for the open notebook, if the notebook is still what it was when it was saved (the same cells, in
+        the same order, the selection cell aside); otherwise none, rather than an undo that fails.  Its ids are the ones of
+        that time: `_follow_ids` maps them to today's."""
+        path = self._history_file()
+        try:
+            data = json.loads(path.read_text(encoding="utf-8")) if path else None
+        except (OSError, ValueError):
+            data = None
+        if not isinstance(data, dict) or data.get("schema") != 2:
+            return [], []
+        undo, redo, cells = data.get("undo"), data.get("redo"), data.get("cells")
+        if not (isinstance(undo, list) and isinstance(redo, list) and isinstance(cells, list)):
+            return [], []
+        from .selection import MARKER
+
+        saved = [(str(c["id"]), str(c.get("code", "")).strip()) for c in cells if not str(c.get("code", "")).lstrip().startswith(MARKER)]
+        if [code for _, code in saved] != [code for _, code in self._cells_now()]:
+            return [], []  # changed outside the editor since
+        self._seen = saved
+        return undo, redo
+
+    def _save(self) -> None:
+        path = self._history_file()
+        if path is None:
+            return
+        try:
+            if not self._undo and not self._redo:
+                path.unlink(missing_ok=True)
+                return
+            path.parent.mkdir(parents=True, exist_ok=True)
+            cells = [{"id": c["id"], "code": str(c.get("code", ""))} for c in self.state.cells]  # to map the ids back after a restart
+            temporary = path.with_suffix(".json.tmp")
+            temporary.write_text(json.dumps({"schema": 2, "cells": cells, "undo": self._undo, "redo": self._redo}), encoding="utf-8")
+            temporary.replace(path)
+        except OSError:
+            pass  # the history still works for this run; it is only not kept
 
     def _record(self, steps: list[dict]) -> None:
         if steps:
+            self._kept_loaded = True  # a history of its own now: an older one kept beside the notebook is not read any more
             self._undo.append(steps)
             self._redo.clear()
             del self._undo[:-50]
+            self._save()
 
     def _cell(self, ref: Any) -> dict:
         for cell in self.state.cells:
