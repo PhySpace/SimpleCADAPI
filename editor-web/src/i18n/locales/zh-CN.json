@@ -1206,10 +1206,9 @@
   "unsent changes": "未提交的修改",
   "unused": "未使用",
   "use picked face": "使用所选面",
-  "use {{body}}": "使用 {{body}}",
+  "use {{body}}": "用「{{body}}」",
   "1 open solid": "1 个开放实体",
   "{{count}} open solids": "{{count}} 个开放实体",
-  "{{count}} solids are open, and a Part holds exactly one solid. Choose the part:": "有 {{count}} 个开放实体，而一个零件只能有一个实体。请选择作为零件的那个：",
   "use_as_product": "设为产品",
   "used": "已使用",
   "used by": "被使用于",
@@ -1402,5 +1401,7 @@
   "「{{step}}」was stopped": "「{{step}}」被停下了",
   "「{{step}}」did not work": "「{{step}}」没能做成",
   "{{names}} came back, but maybe not in its old place: check the order of the steps.": "{{names}}已经放回去了，但位置可能和原来不一样，请看一下步骤的顺序对不对。",
-  "a step": "一个步骤"
+  "a step": "一个步骤",
+  "There are {{count}} separate shapes, and a part is one piece. Which one is the part?": "现在有 {{count}} 个互不相连的形状，但一个零件只能是一整块。哪个是零件？",
+  "To make them one piece, join them: Boolean → Union.": "想让它们连成一整块：用「布尔运算 → 合并」。"
 }
