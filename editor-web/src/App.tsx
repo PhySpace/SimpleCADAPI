@@ -1739,7 +1739,7 @@ export function App() {
                     </Button>
                   ))}
               </div>
-              <div inert={moving} className="min-h-0 flex-1 overflow-hidden">
+              <div inert={moving} className="min-h-0 flex-1 overflow-clip">
                 {!MANUAL_MODE ? (
                   panelFor("code")
                 ) : (
