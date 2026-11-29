@@ -29,10 +29,11 @@ export type ParamMeta = {
 export function ParamControl({
   param,
   forwardParam,
-  editable = false,
+  editable = true,
 }: {
   param: ParamMeta;
-  /** A slider also has a box to type the value in (the operation panel: exact values matter while tuning). */
+  /** A slider also has a box to type the value in (on by default: a person who knows the number types it rather than drags to
+   * it); false leaves the slider alone. */
   editable?: boolean;
   /** `now`: send at once (a click, a release) instead of when the changes settle. */
   forwardParam: (id: string, value: ParamValue, now?: boolean) => void;
