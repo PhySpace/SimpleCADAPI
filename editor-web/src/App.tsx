@@ -37,6 +37,7 @@ import { viewPose } from "@/lib/sketch-plane";
 import * as THREE from "three";
 import { addConnectorFrame, connectorFrameFromFace, setConnectorsCommand, setRef } from "@/lib/assembly";
 import { useAssemblyEditor, useConnectorDraft } from "@/lib/useAssembly";
+import { ExportDialog, type ExportState } from "@/components/ExportDialog";
 import { Header } from "@/components/Header";
 import { Inspector } from "@/components/Inspector";
 import { SketchMode, type FaceCheck, type SketchAfter, type SketchSession } from "@/components/sketch/SketchMode";
@@ -137,6 +138,7 @@ export function App() {
   const [currentPath, setCurrentPath] = useState<string | null>(null);
   const [kernelAlive, setKernelAlive] = useState(false);
   const [status, setStatus] = useState(() => t("Connecting…"));
+  const [exportState, setExportState] = useState<ExportState>(null);
 
   const [params, setParams] = useState<ParamMeta[]>([]);
   const [cells, setCells] = useState<NotebookCell[]>([]);
@@ -464,6 +466,8 @@ export function App() {
         if (envelope["error"]) {
           log.push("error", envelope["error"]);
           setLoading(null);
+          const message = envelope["error"];
+          setExportState((current) => (current?.phase === "working" ? { phase: "error", message } : current));
         }
       } else if (typeof envelope["info"] === "string") {
         setStatus(t(envelope["info"]));
@@ -476,6 +480,10 @@ export function App() {
       } else if (typeof envelope["exported"] === "string") {
         setStatus(t("exported {{path}}", { path: envelope["exported"] }));
         log.push("ok", t("exported {{file}}", { file: envelope["exported"] }));
+        setLoading(null);
+        const dir = envelope["export_dir"];
+        const files = envelope["export_files"];
+        if (typeof dir === "string" && Array.isArray(files)) setExportState({ phase: "done", dir, files: files.map(String) });
       } else if (typeof envelope["created"] === "string") {
         setStatus(t("created {{path}}", { path: envelope["created"] }));
         log.push("ok", t("created {{name}}", { name: envelope["created"] }));
@@ -1711,7 +1719,12 @@ export function App() {
         status={status}
         themePreference={theme.preference}
         onTheme={theme.cycle}
+        onExport={() => {
+          setExportState({ phase: "working" });
+          socketRef.current?.send({ type: "export.request" });
+        }}
       />
+      <ExportDialog state={exportState} onClose={() => setExportState(null)} />
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ResizablePanelGroup className="min-h-0 flex-1">
