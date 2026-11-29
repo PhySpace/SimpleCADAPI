@@ -33,11 +33,26 @@ _TITLE = re.compile(r"^\s*#\s*(?:\u540d\u79f0|name)\s*[:\uff1a]\s*(?P<text>.+?)\
 _NOTE = re.compile(r"^\s*#\s*(?:\u8bf4\u660e|note)\s*[:\uff1a]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 
 
+_PLAIN_COMMENT = re.compile(r"^\s*#\s*(?P<text>[^\s-].*?)\s*$", re.MULTILINE)
+_NOT_A_NOTE = re.compile(r"^(?:gui:|noqa|type:|ui:|fmt:|pragma)", re.IGNORECASE)
+
+
 def feature_words(code: str) -> tuple[str | None, str | None]:
     """A feature cell's name and one-line note for a person, from its ``# name: ...`` and ``# note: ...`` comment lines
-    (or the same tags in Chinese)."""
+    (or the same tags in Chinese).
+
+    Without a ``# 说明：`` line the note is the cell's first plain comment line (what code written by hand or by an agent
+    usually opens with: "法兰 = 圆盘 + 中间凸台…"), so the tree can say what the step does; the header and machine comments
+    (``# gui:``, ``# noqa`` …) are not notes."""
     title, note = _TITLE.search(code), _NOTE.search(code)
-    return (title.group("text") if title else None), (note.group("text") if note else None)
+    words = note.group("text") if note else None
+    if words is None:
+        for match in _PLAIN_COMMENT.finditer(code):
+            text = match.group("text")
+            if not _NOT_A_NOTE.match(text) and not _TITLE.match(match.group(0)):
+                words = text
+                break
+    return (title.group("text") if title else None), words
 
 
 def neighbours(ids: list[str], position: int) -> dict[str, list[str]]:
