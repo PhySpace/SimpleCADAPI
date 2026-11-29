@@ -20,6 +20,7 @@ import { bezierPath, isAnchorSpline, penPoles } from "@/lib/sketch-anchors";
 import type { PointerInfo, SketchEditor } from "@/lib/useSketchEditor";
 import type { SceneView } from "@/scene/scene-view";
 import { t } from "@/i18n";
+import { shapeWord } from "@/lib/sketch-scene";
 
 const INK = "var(--foreground)";
 const MUTED = "var(--muted-foreground)";
@@ -611,17 +612,46 @@ export function SketchOverlay({
           const wireMode = doc.output === "wire"; // a wire sketch fills the loop it makes the wire of, and has no holes
           const isOuter = wireMode ? loop.key === editor.wire?.key : loop.key === choice.outer;
           const isInner = !wireMode && choice.inner.includes(loop.key);
+          // with several loops, the outline and the holes say so on the canvas: which shape is which, not a number
+          // placed off the middle (where a hole or a centre point usually is): the outline's under its top edge, a hole's just
+          // under the hole
+          let label: { x: number; y: number } | null = null;
+          if (loops.length > 1 && !wireMode && (isOuter || isInner)) {
+            const screen = loop.polygon.map(([u, v]) => project(u, v)).filter((p): p is NonNullable<typeof p> => p !== null);
+            if (screen.length) {
+              const xs = screen.map((p) => p[0]);
+              const ys = screen.map((p) => p[1]);
+              const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
+              label = isOuter ? { x: middle, y: Math.min(...ys) + 15 } : { x: middle, y: Math.max(...ys) + 14 };
+            }
+          }
           return (
-            <path
-              key={loop.key}
-              d={polyline(loop.polygon, true)}
-              fill={isOuter ? FOCUS : isInner ? NAME : MUTED}
-              fillOpacity={isOuter ? 0.28 : isInner ? 0.36 : 0.1}
-              stroke="none"
-              data-loop={loop.key}
-              data-role={isOuter ? "outer" : isInner ? "hole" : "loop"}
-              pointerEvents="none"
-            />
+            <g key={loop.key} pointerEvents="none">
+              <path
+                d={polyline(loop.polygon, true)}
+                fill={isOuter ? FOCUS : isInner ? NAME : MUTED}
+                fillOpacity={isOuter ? 0.28 : isInner ? 0.36 : 0.1}
+                stroke="none"
+                data-loop={loop.key}
+                data-role={isOuter ? "outer" : isInner ? "hole" : "loop"}
+              />
+              {label && (
+                <text
+                  x={label.x}
+                  y={label.y}
+                  fill={isOuter ? FOCUS : NAME}
+                  fontSize={11}
+                  fontWeight={700}
+                  textAnchor="middle"
+                  stroke={HALO}
+                  strokeWidth={3}
+                  paintOrder="stroke"
+                  data-loop-label={isOuter ? "outer" : "hole"}
+                >
+                  {isOuter ? t("outline: {{shape}}", { shape: shapeWord(loop.shape) }) : t("hole: {{shape}}", { shape: shapeWord(loop.shape) })}
+                </text>
+              )}
+            </g>
           );
         })}
         {doc.entities.map((e) => {

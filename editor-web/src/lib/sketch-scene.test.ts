@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { FeatureRow } from "@/lib/features";
-import { addCircle, addConstraint, addLine, emptyDoc, type SketchDoc, type SolveResult } from "@/lib/sketch";
+import { addCircle, addConstraint, addLine, emptyDoc, loopShape, type SketchDoc, type SolveResult } from "@/lib/sketch";
 import {
   SolveCache,
   defaultExtrudeDistance,
@@ -147,10 +147,33 @@ describe("the default extrude distance", () => {
 });
 
 describe("the profile summary", () => {
-  it("says nothing for a single loop and names the choice for several", () => {
-    expect(profileSummary({ profile: 0, inner: [] }, 1)).toBeNull();
-    expect(profileSummary({ profile: 0, inner: [1] }, 2)).toBe("outer: loop 1, holes: 1");
-    expect(profileSummary({ profile: 1, inner: [] }, 3)).toBe("outer: loop 2, holes: 0");
+  const loops = [
+    { index: 0, shape: { key: "rectangle" } },
+    { index: 1, shape: { key: "circle" } },
+    { index: 2, shape: { key: "circle" } },
+    { index: 3, shape: { key: "polygon with {{n}} sides", values: { n: 6 } } },
+  ];
+  it("names the outline and the holes by their shapes, not by loop numbers", () => {
+    expect(profileSummary({ profile: 0, inner: [] }, loops)).toBe("outline: rectangle");
+    expect(profileSummary({ profile: 0, inner: [1, 2] }, loops)).toBe("outline: rectangle; holes: 2 × circle");
+    expect(profileSummary({ profile: 0, inner: [1, 3] }, loops)).toBe("outline: rectangle; holes: circle, polygon with 6 sides");
+    expect(profileSummary({ profile: 1, inner: [] }, loops)).toBe("outline: circle");
+  });
+  it("says nothing without a closed loop", () => {
+    expect(profileSummary({ profile: 0, inner: [] }, [])).toBeNull();
+  });
+});
+
+describe("the shape of a loop", () => {
+  const pts = new Map<string, [number, number]>([["a", [0, 0]], ["b", [30, 0]], ["c", [30, 20]], ["d", [0, 20]], ["e", [5, 25]], ["o", [10, 10]]]);
+  const line = (id: string, start: string, end: string) => ({ id, kind: "line" as const, start, end });
+  it("tells a rectangle from another quadrilateral, and names circles, triangles and polygons", () => {
+    expect(loopShape([line("l0", "a", "b"), line("l1", "b", "c"), line("l2", "c", "d"), line("l3", "d", "a")], pts)).toEqual({ key: "rectangle" });
+    expect(loopShape([line("l0", "a", "b"), line("l1", "b", "c"), line("l2", "c", "e"), line("l3", "e", "a")], pts)).toEqual({ key: "quadrilateral" });
+    expect(loopShape([line("l0", "a", "b"), line("l1", "b", "c"), line("l2", "c", "a")], pts)).toEqual({ key: "triangle" });
+    expect(loopShape([{ id: "c1", kind: "circle", center: "o", radius: 3 }], pts)).toEqual({ key: "circle" });
+    const five = [line("l0", "a", "b"), line("l1", "b", "c"), line("l2", "c", "e"), line("l3", "e", "d"), line("l4", "d", "a")];
+    expect(loopShape(five, pts)).toEqual({ key: "polygon with {{n}} sides", values: { n: 5 } });
   });
 });
 

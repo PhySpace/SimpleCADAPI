@@ -680,8 +680,8 @@ function SlotWidget({
       const profiles = state.profiles ?? [];
       const chosen = typeof raw === "string" ? findProfile(state, raw) : undefined;
       const info = chosen ? sketches.infos.find((item) => item.name === chosen.name) : undefined;
-      const loops = chosen ? sketches.shapes.get(chosen.name)?.shape.loopCount ?? 0 : 0;
-      const summary = info ? profileSummary(info.doc, loops) : null;
+      const loops = chosen ? sketches.shapes.get(chosen.name)?.shape.loops ?? [] : [];
+      const summary = info && loops.length > 1 ? profileSummary(info.doc, loops) : null;
       return (
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 border-2 border-input px-2 py-1" data-testid="sketch-field" data-armed={armed}>

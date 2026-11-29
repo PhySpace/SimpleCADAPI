@@ -1157,7 +1157,7 @@
   "sketch": "草图",
   "sketch / curve": "草图/曲线",
   "sketch / curve / surface": "草图/曲线/曲面",
-  "slot": "槽",
+  "slot": "槽形（两条直线加两段圆弧）",
   "smooth: select an anchor that has two handles (click a spline drawn with the spline tool, then one of its anchors)": "光滑：请选中一个有两个控制柄的锚点（先点击用样条工具画的样条，再点它的一个锚点）",
   "snap": "吸附",
   "solid": "实体",
@@ -1462,5 +1462,16 @@
   "2 arcs or circles": "2 个圆弧或圆",
   "1 point and 1 line": "1 个点和 1 条线",
   "2 points and the line between them": "2 个点和它们中间的那条线",
-  "1 arc or circle": "1 个圆弧或圆"
+  "1 arc or circle": "1 个圆弧或圆",
+  "closed curve": "闭合曲线",
+  "triangle": "三角形",
+  "quadrilateral": "四边形",
+  "polygon with {{n}} sides": "{{n}} 边形",
+  "outline of {{n}} pieces": "由 {{n}} 段组成的轮廓",
+  "outline: {{outer}}": "外轮廓：{{outer}}",
+  "outline: {{outer}}; holes: {{holes}}": "外轮廓：{{outer}}；孔：{{holes}}",
+  "{{count}} × {{shape}}": "{{count}} 个{{shape}}",
+  "Click inside a shape to make it the outline; Shift+click makes it a hole or not.": "点击某个形状里面，把它设为外轮廓；按住 Shift 点击，把它设为孔或取消孔。",
+  "outline: {{shape}}": "外轮廓：{{shape}}",
+  "hole: {{shape}}": "孔：{{shape}}"
 }

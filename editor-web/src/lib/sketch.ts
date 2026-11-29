@@ -816,7 +816,42 @@ export type Loop = {
   centroid: [number, number];
   /** The index of its SDK profile: what the face is made with. */
   index: number | null;
+  /** What it looks like, for a person (a translation key and its values): "rectangle", "circle", "polygon with 5 sides". */
+  shape: LoopShape;
 };
+
+/** A loop's shape in words: a translation key and its values (`t(shape.key, shape.values)`). */
+export type LoopShape = { key: string; values?: Record<string, number> };
+
+/** The shape a closed loop makes, from its entities in order and the solved points: a circle, a triangle, a rectangle (four
+ * lines, each corner square), another quadrilateral, a polygon, a slot (two lines and two arcs), a closed curve, or an outline
+ * of so many pieces. */
+export function loopShape(entities: readonly SEntity[], pts: ReadonlyMap<string, [number, number]>): LoopShape {
+  const kinds = entities.map((e) => e.kind);
+  if (entities.length === 1 && kinds[0] === "circle") return { key: "circle" };
+  if (kinds.every((k) => k === "bspline")) return { key: "closed curve" };
+  if (kinds.every((k) => k === "line")) {
+    const n = entities.length;
+    if (n === 3) return { key: "triangle" };
+    if (n === 4) {
+      const dirs = entities.map((e) => {
+        const s = pts.get(e.start ?? "");
+        const t = pts.get(e.end ?? "");
+        return s && t ? [t[0] - s[0], t[1] - s[1]] : null;
+      });
+      const square = dirs.every((d, i) => {
+        const next = dirs[(i + 1) % 4];
+        if (!d || !next) return false;
+        const lengths = Math.hypot(d[0], d[1]) * Math.hypot(next[0], next[1]);
+        return lengths > 0 && Math.abs(d[0] * next[0] + d[1] * next[1]) / lengths < 1e-3;
+      });
+      return { key: square ? "rectangle" : "quadrilateral" };
+    }
+    return { key: "polygon with {{n}} sides", values: { n } };
+  }
+  if (entities.length === 4 && kinds.filter((k) => k === "line").length === 2 && kinds.filter((k) => k === "arc").length === 2) return { key: "slot" };
+  return { key: "outline of {{n}} pieces", values: { n: entities.length } };
+}
 
 export function polygonArea(poly: readonly [number, number][]): { area: number; centroid: [number, number] } {
   let a = 0;
@@ -892,7 +927,15 @@ export function findLoops(doc: SketchDoc, solve: SolveResult | null): Loop[] {
       ({ area, centroid } = polygonArea(polygon));
       area = Math.abs(area);
     } else continue;
-    loops.push({ key: [...profile.entity_ids].sort().join("+"), entities: profile.entity_ids, polygon, area, centroid, index: profile.index });
+    loops.push({
+      key: [...profile.entity_ids].sort().join("+"),
+      entities: profile.entity_ids,
+      polygon,
+      area,
+      centroid,
+      index: profile.index,
+      shape: loopShape(entities as SEntity[], pts),
+    });
   }
   return loops;
 }
