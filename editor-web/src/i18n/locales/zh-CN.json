@@ -1450,5 +1450,17 @@
   "Rectangle: one corner, then the opposite corner (four lines kept horizontal and vertical)": "矩形：先点一个角，再点对角（四条边自动保持水平和竖直）",
   "Click the first corner.": "点击第一个角。",
   "Click the opposite corner.": "点击对角。",
-  "Width and height: must not be zero": "宽和高：不能为零"
+  "Width and height: must not be zero": "宽和高：不能为零",
+  "{{constraint}}: first pick {{needs}} (Shift+click picks several)": "{{constraint}}：先选 {{needs}}（按住 Shift 点击可以多选）",
+  "one or more points": "1 个或几个点",
+  "2 points, or lines and arcs to join end to end": "2 个点，或几条要首尾相接的线和圆弧",
+  "1 point and 1 line, arc or circle": "1 个点和 1 条线、圆弧或圆",
+  "1 line": "1 条线",
+  "2 points": "2 个点",
+  "2 lines": "2 条线",
+  "1 line and 1 arc or circle, or 2 arcs or circles": "1 条线和 1 个圆弧或圆，或者 2 个圆弧或圆",
+  "2 arcs or circles": "2 个圆弧或圆",
+  "1 point and 1 line": "1 个点和 1 条线",
+  "2 points and the line between them": "2 个点和它们中间的那条线",
+  "1 arc or circle": "1 个圆弧或圆"
 }

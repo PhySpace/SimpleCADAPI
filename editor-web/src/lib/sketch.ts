@@ -100,6 +100,35 @@ export const CONSTRAINT_INFO: Record<ConstraintKind, Info> = {
 
 export const isDimensional = (kind: ConstraintKind) => CONSTRAINT_INFO[kind].unit !== undefined;
 
+/** What has to be picked for each constraint, in a person's words (the rules of `applicableConstraints`): a grey button says
+ * it, so nobody has to guess why it is grey. */
+export const CONSTRAINT_NEEDS: Record<ConstraintKind, string> = {
+  fix: "one or more points",
+  coincident: "2 points, or lines and arcs to join end to end",
+  point_on: "1 point and 1 line, arc or circle",
+  horizontal: "1 line",
+  vertical: "1 line",
+  points_horizontal: "2 points",
+  points_vertical: "2 points",
+  parallel: "2 lines",
+  perpendicular: "2 lines",
+  collinear: "2 lines",
+  tangent: "1 line and 1 arc or circle, or 2 arcs or circles",
+  concentric: "2 arcs or circles",
+  midpoint: "1 point and 1 line",
+  symmetric: "2 points and the line between them",
+  equal_length: "2 lines",
+  equal_radius: "2 arcs or circles",
+  length: "1 line",
+  distance: "2 points",
+  distance_x: "2 points",
+  distance_y: "2 points",
+  line_distance: "2 lines",
+  angle: "2 lines",
+  radius: "1 arc or circle",
+  diameter: "1 arc or circle",
+};
+
 // -- document -------------------------------------------------------------------------------------------------------
 
 export function emptyDoc(plane: PlaneSpec = "XY"): SketchDoc {
