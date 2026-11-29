@@ -27,6 +27,14 @@ _PARAMS_HEADER = re.compile(r"^#\s*-{3,}\s*params\b[^\n]*", re.MULTILINE)
 _PARAMS_FOR = re.compile(r"^#\s*-{3,}\s*params:\s*(?P<slug>[a-z][a-z0-9_]*)\s*-{3,}\s*$")
 _PRODUCT_BODY = re.compile(r"(\bbody\s*=\s*)([A-Za-z_][A-Za-z0-9_]*)")
 _ROLES_WITH_BODIES = {"build", "add", "subtract", "modifier", "intersect"}
+_TITLE = re.compile(r"^\s*#\s*(?:名称|name)\s*[:：]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_NOTE = re.compile(r"^\s*#\s*(?:说明|note)\s*[:：]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+
+
+def feature_words(code: str) -> tuple[str | None, str | None]:
+    """A feature cell's name and one-line note for a person, from its ``# 名称：…`` and ``# 说明：…`` comment lines."""
+    title, note = _TITLE.search(code), _NOTE.search(code)
+    return (title.group("text") if title else None), (note.group("text") if note else None)
 
 
 class GuiError(Exception):
@@ -129,6 +137,8 @@ class FeatureService:
                     "index": index + 1,
                     "slug": head.slug,
                     "role": head.role,
+                    "title": feature_words(code)[0],
+                    "note": feature_words(code)[1],
                     "gui": {
                         "spec": gui["spec"],
                         "values": gui.get("values", {}),

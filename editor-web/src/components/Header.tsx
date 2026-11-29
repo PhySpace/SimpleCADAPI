@@ -35,8 +35,8 @@ export function Header({
       <span className="h-5 w-[2px] bg-border" />
       {notebook ? (
         <span className="flex items-center gap-2">
-          <span className="text-name">{notebook}</span>
-          {kind && kind !== "helper" && <Badge variant="outline">{kind}</Badge>}
+          <span className="text-name" title={notebook}>{notebook.replace(/\.py$/, "")}</span>
+          {kind && kind !== "helper" && <Badge variant="outline">{t(kind)}</Badge>}
         </span>
       ) : (
         <span className="text-muted-foreground">{t("no notebook")}</span>

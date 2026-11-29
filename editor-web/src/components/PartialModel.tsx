@@ -9,8 +9,13 @@ import { t } from "@/i18n";
  * whole model replaces it; the failing step is marked in the feature tree as well. */
 /** `docked`: laid out in a column of floating cards (manual mode) instead of pinned to the viewport's top right corner. */
 export function PartialNotice({ partial, titles, docked = false }: { partial: PartialModel; titles: ReadonlyMap<string, string>; docked?: boolean }) {
-  const { title, reason, after } = useMemo(() => describePartial(partial, titles), [partial, titles]);
+  const { after } = useMemo(() => describePartial(partial, titles), [partial, titles]);
   const full = partial.failed.map((cell) => cell.error).filter(Boolean).join("\n");
+  // in a person's words: which step, that it did not work; the program's own message stays in the tooltip and the tree
+  const first = partial.failed[0];
+  const step = titles.get(first.cell) || first.name;
+  const title = t("Showing the model before「{{step}}」", { step });
+  const reason = first.status === "interrupted" ? t("「{{step}}」was stopped", { step }) : t("「{{step}}」did not work", { step });
   return (
     <div
       role="status"
