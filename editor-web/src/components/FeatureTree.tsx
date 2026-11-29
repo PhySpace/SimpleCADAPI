@@ -202,6 +202,17 @@ export function FeatureTree({
     });
     return [...new Set(names)];
   };
+  /** What a step does to what, for its second line when it has no note: "cuts away from «Box»", "fillet on «Box»". */
+  const describeStep = (feature: (typeof state.features)[number], spec: Spec | undefined): string => {
+    if (feature.reads.length === 0) return t("a new shape");
+    const names = feature.reads.map((body) => `「${bodyName(body)}」`).join(t(", "));
+    const operation = feature.gui?.values?.operation;
+    if (operation === "cut") return t("cuts away from {{names}}", { names });
+    if (operation === "join") return t("joined to {{names}}", { names });
+    if (operation === "intersect") return t("keeps only what overlaps {{names}}", { names });
+    if (spec) return t("{{op}} on {{names}}", { op: t(plainLabel(spec.id, spec.label)), names });
+    return t("builds on {{names}}", { names });
+  };
   /** The name of the feature that makes a body (bodies are code names). */
   const bodyName = (body: string): string => {
     const maker = state.features.find((feature) => feature.makes.includes(body));
@@ -323,8 +334,8 @@ export function FeatureTree({
                   </div>
                   <div className="mt-1 flex items-center gap-2 pl-[22px]">
                     {(() => {
-                      // what the step does, in a sentence: its written note (# 说明：…), else what it builds on
-                      const lineage = feature.reads.length > 0 ? t("builds on {{names}}", { names: feature.reads.map((body) => `「${bodyName(body)}」`).join(t(", ")) }) : t("a new shape");
+                      // what the step does, in a sentence: its note (# 说明：…, or its code's first comment), else what it does to what
+                      const lineage = describeStep(feature, spec);
                       const text = feature.note || lineage;
                       return (
                         <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={feature.note ? `${feature.note}\n${lineage}` : lineage}>

@@ -1405,5 +1405,9 @@
   "There are {{count}} separate shapes, and a part is one piece. Which one is the part?": "现在有 {{count}} 个互不相连的形状，但一个零件只能是一整块。哪个是零件？",
   "To make them one piece, join them: Boolean → Union.": "想让它们连成一整块：用「布尔运算 → 合并」。",
   "This step made no new faces: it changed the whole part (moved or scaled it, for example), so the whole part is lit up.": "这一步没有做出新的面，它改的是整个零件（比如移动、缩放），所以把整个零件都标了出来。",
-  "None of the faces this step made are left on the finished part (a later step cut them away or covered them).": "这一步做出的面在最终的零件上都没有留下（被后面的步骤切掉或盖住了）。"
+  "None of the faces this step made are left on the finished part (a later step cut them away or covered them).": "这一步做出的面在最终的零件上都没有留下（被后面的步骤切掉或盖住了）。",
+  "cuts away from {{names}}": "从{{names}}上切掉一块",
+  "joined to {{names}}": "和{{names}}连成一块",
+  "keeps only what overlaps {{names}}": "只留下和{{names}}重叠的部分",
+  "{{op}} on {{names}}": "对{{names}}做「{{op}}」"
 }
