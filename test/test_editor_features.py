@@ -334,6 +334,41 @@ def test_numbers_tuned_on_the_sliders_and_kept_do_not_break_undo_and_redo(tmp_pa
         server.should_exit = True
 
 
+def test_the_same_selection_sent_twice_is_echoed_both_times(tmp_path):
+    """The page says "sent to AI" only on the server's echo; a repeat of the selection already written must be echoed too."""
+    import threading
+    import time
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "bracket", "sample")
+    state = WorkspaceState(tmp_path)
+    state.port = 17735
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        echoes: list[dict] = []
+        emit = state.emit
+        state.emit = lambda envelope: (echoes.append(envelope) if envelope.get("type") == "selection" else None, emit(envelope))[1]  # type: ignore[method-assign]
+        face = {"kind": "face", "entity_id": "entity/bracket/face/face_1", "node_id": "node/bracket",
+                "properties": {"centroid": [0.0, 0.0, 10.0], "area": 100.0}, "geometry": {"type": "plane", "normal": [0.0, 0.0, 1.0]}}
+        state._set_selection(state.kernel, [face])
+        time.sleep(1.0)
+        state._set_selection(state.kernel, [face])  # the same again: nothing to write, still an echo
+        time.sleep(0.5)
+        ids = [[item["entity_id"] for item in e["items"]] for e in echoes]
+        assert ids[-2:] == [["entity/bracket/face/face_1"], ["entity/bracket/face/face_1"]]
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
+
+
 def test_a_blank_notebook_gets_its_product_with_the_first_feature(tmp_path):
     import threading
 

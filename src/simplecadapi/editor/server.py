@@ -1320,7 +1320,11 @@ class WorkspaceState:
             node_id = message.get("node_id")
 
             def lookup() -> None:
-                info = kernel.entity_info(entity_id)
+                # always answer: a webui waits for this reply before it hands the pick to the agent
+                try:
+                    info = kernel.entity_info(entity_id)
+                except Exception:
+                    info = None
                 self.hub.broadcast(
                     {"type": "entity.info", "entity_id": entity_id, "node_id": node_id, "entity": info}
                 )
@@ -1597,6 +1601,8 @@ class WorkspaceState:
             return
         code = selection_cell_code(self.selection_items)
         if cell is not None and code.strip() == cell["code"].strip():
+            # nothing to write, but the page that sent it waits for this echo to say "sent to AI": always give it
+            self.emit({"type": "selection", "items": self._selection_summary(), "variables": variable_names(self.selection_items)})
             self.write_snapshot()
             return
         if cell is not None:
