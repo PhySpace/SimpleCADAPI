@@ -332,11 +332,20 @@ export function FeatureTree({
                       </Badge>
                     )}
                   </div>
-                  <div className="mt-1 flex items-center gap-2 pl-[22px]">
+                  <div className={cn("mt-1 flex gap-2 pl-[22px]", pinned || selectedSketch ? "items-start" : "items-center")}>
                     {(() => {
                       // what the step does, in a sentence: its note (# 说明：…, or its code's first comment), else what it does to what
                       const lineage = describeStep(feature, spec);
                       const text = feature.note || lineage;
+                      // one line in the list; the row clicked (or the sketch picked) opens it whole, with what it builds on under it
+                      if (pinned || selectedSketch) {
+                        return (
+                          <span className="min-w-0 flex-1 whitespace-normal break-words text-[11px] text-muted-foreground" data-testid="step-words">
+                            {text}
+                            {feature.note && <span className="mt-0.5 block text-muted-foreground/80">{lineage}</span>}
+                          </span>
+                        );
+                      }
                       return (
                         <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={feature.note ? `${feature.note}\n${lineage}` : lineage}>
                           {text}
