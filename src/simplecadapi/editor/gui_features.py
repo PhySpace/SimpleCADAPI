@@ -26,7 +26,7 @@ from . import curve_doc, sketch_doc
 _PARAMS_HEADER = re.compile(r"^#\s*-{3,}\s*params\b[^\n]*", re.MULTILINE)
 _PARAMS_FOR = re.compile(r"^#\s*-{3,}\s*params:\s*(?P<slug>[a-z][a-z0-9_]*)\s*-{3,}\s*$")
 _PRODUCT_BODY = re.compile(r"(\bbody\s*=\s*)([A-Za-z_][A-Za-z0-9_]*)")
-_ROLES_WITH_BODIES = {"build", "add", "subtract", "modifier", "intersect"}
+_ROLES_WITH_BODIES = {"build", "add", "subtract", "modifier", "modify", "intersect"}  # "modify": how agents often spell it
 _TITLE = re.compile(r"^\s*#\s*(?:名称|name)\s*[:：]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 _NOTE = re.compile(r"^\s*#\s*(?:说明|note)\s*[:：]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 
@@ -35,6 +35,36 @@ def feature_words(code: str) -> tuple[str | None, str | None]:
     """A feature cell's name and one-line note for a person, from its ``# 名称：…`` and ``# 说明：…`` comment lines."""
     title, note = _TITLE.search(code), _NOTE.search(code)
     return (title.group("text") if title else None), (note.group("text") if note else None)
+
+
+def cell_changes(before: list[dict], after: list[dict], *, skip: str | None = None) -> list[dict]:
+    """The undo steps that take the notebook from *before* to *after* (lists of cells ``{id, code}`` in order).
+
+    Cells made since are ``created`` (after the cell before them now), cells gone are ``deleted`` (after the cell before
+    them then), cells whose code changed are ``edited``.  The order is the one undo and redo need: undo walks the list
+    backwards (new cells go, edits revert, then gone cells come back first to last, each after its neighbour), redo walks
+    it forwards.  A cell whose code starts with *skip* (the selection cell, rewritten by every pick) is left out.
+    """
+    keep = lambda cells: [c for c in cells if not (skip and str(c.get("code", "")).lstrip().startswith(skip))]  # noqa: E731
+    old, new = keep(before), keep(after)
+    old_ids, new_ids = [c["id"] for c in old], [c["id"] for c in new]
+    old_code = {c["id"]: str(c.get("code", "")) for c in old}
+    deleted = [
+        {"kind": "deleted", "id": c["id"], "after": old_ids[i - 1] if i else "start", "code": str(c.get("code", ""))}
+        for i, c in enumerate(old)
+        if c["id"] not in new_ids
+    ]
+    edited = [
+        {"kind": "edited", "id": c["id"], "old": old_code[c["id"]], "new": str(c.get("code", ""))}
+        for c in new
+        if c["id"] in old_code and old_code[c["id"]].strip() != str(c.get("code", "")).strip()
+    ]
+    created = [
+        {"kind": "created", "id": c["id"], "after": new_ids[i - 1] if i else "start", "code": str(c.get("code", ""))}
+        for i, c in enumerate(new)
+        if c["id"] not in old_code
+    ]
+    return [*reversed(deleted), *edited, *created]
 
 
 class GuiError(Exception):
@@ -549,6 +579,19 @@ class FeatureService:
                 self._applying = None
             self._undo.append(steps)
             return self._result(None, [], "redo")
+
+    def record_changes(self, before: list[dict], after: list[dict], *, only: set[str] | None = None) -> int:
+        """Record what changed in the notebook outside a GUI command (a coding agent's edits through the cell commands) as
+        one entry of the history, so the undo button takes it all back in one step.  Returns the number of steps kept."""
+        from .selection import MARKER
+
+        steps = cell_changes(before, after, skip=MARKER)
+        if only is not None:  # just these cells (an agent's own edits, not what the person did at the same time)
+            steps = [step for step in steps if step["id"] in only]
+        with self._lock:
+            self._sync()
+            self._record(steps)
+        return len(steps)
 
     def follow(self, changes: Mapping[str, tuple[str, str]]) -> None:
         """Cells the person changed through the GUI outside a command (a slider's value kept into its params cell): the

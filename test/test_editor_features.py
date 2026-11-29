@@ -334,6 +334,60 @@ def test_numbers_tuned_on_the_sliders_and_kept_do_not_break_undo_and_redo(tmp_pa
         server.should_exit = True
 
 
+def test_an_agents_edits_through_the_cell_commands_undo_and_redo_in_one_step(tmp_path):
+    """What a coding agent changes outside the GUI commands (cells added, edited, deleted) is one entry of the history."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.selection import MARKER
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "bracket", "sample")
+    state = WorkspaceState(tmp_path)
+    state.port = 17734
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        service = state.features
+        codes = lambda: [c["code"].strip() for c in state.cells if not c["code"].lstrip().startswith(MARKER)]  # noqa: E731
+        scratch = state.cell_command("insert", {"after": "end", "code": "scratch = 0", "run": True})
+        _wait_idle(state)
+        scratch_id = next(c["id"] for c in state.cells if c["code"].strip() == "scratch = 0")
+        before = [dict(c) for c in state.cells]
+        before_codes = codes()
+        assert scratch and "scratch = 0" in before_codes
+
+        # the "agent": adds a cell, edits one, deletes one
+        first = next(c for c in state.cells if not c["code"].lstrip().startswith(MARKER) and c["id"] != scratch_id)
+        state.cell_command("insert", {"after": first["id"], "code": "extra = 1", "run": True})
+        state.cell_command("edit", {"cell": first["id"], "code": first["code"] + "\n# touched by the agent", "run": True})
+        state.cell_command("delete", {"cell": scratch_id})
+        _wait_idle(state)
+        after_codes = codes()
+        assert "extra = 1" in after_codes and "scratch = 0" not in after_codes
+
+        kept = service.record_changes(before, [dict(c) for c in state.cells])
+        assert kept == 3 and service.snapshot()["undo"] == 1
+
+        service.undo()
+        _wait_idle(state)
+        assert codes() == before_codes  # one undo: everything as it was before the agent
+        service.redo()
+        _wait_idle(state)
+        assert sorted(codes()) == sorted(after_codes)  # redo: the agent's version again
+        service.undo()
+        _wait_idle(state)
+        assert codes() == before_codes
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
+
+
 def test_the_same_selection_sent_twice_is_echoed_both_times(tmp_path):
     """The page says "sent to AI" only on the server's echo; a repeat of the selection already written must be echoed too."""
     import threading
@@ -363,6 +417,53 @@ def test_the_same_selection_sent_twice_is_echoed_both_times(tmp_path):
         time.sleep(0.5)
         ids = [[item["entity_id"] for item in e["items"]] for e in echoes]
         assert ids[-2:] == [["entity/bracket/face/face_1"], ["entity/bracket/face/face_1"]]
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
+
+
+def test_cell_commands_from_an_agent_request_are_counted_for_it_and_no_other_ones(tmp_path):
+    """The agent's `sca cell` commands carry X-Sca-Agent-Request; only the cells those touched belong to its undo step."""
+    import json
+    import threading
+    import time
+    import urllib.request
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "bracket", "sample")
+    state = WorkspaceState(tmp_path)
+    state.port = 17736
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+
+    def post(op: str, body: dict, agent: str | None = None) -> dict:
+        headers = {"Content-Type": "application/json", **({"X-Sca-Agent-Request": agent} if agent else {})}
+        req = urllib.request.Request(f"http://127.0.0.1:{state.port}/api/cells/{op}", data=json.dumps(body).encode(), headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=120) as response:
+            return json.loads(response.read())
+
+    try:
+        state.start_kernel(path)
+        for _ in range(50):  # the HTTP server comes up in its thread
+            try:
+                urllib.request.urlopen(f"http://127.0.0.1:{state.port}/api/health", timeout=2)
+                break
+            except OSError:
+                time.sleep(0.2)
+        post("insert", {"after": "end", "code": "by_person = 1"})  # someone else (no header)
+        post("insert", {"after": "end", "code": "by_agent = 2"}, agent="5")
+        doomed = next(c["id"] for c in state.cells if c["code"].strip() == "by_person = 1")
+        kept = next(c["id"] for c in state.cells if c["code"].strip() == "by_agent = 2")
+        assert state.requests._touched.get("5") == {kept}
+        post("delete", {"cell": doomed}, agent="5")  # resolved before it is gone
+        assert state.requests._touched["5"] == {kept, doomed}
+        assert "6" not in state.requests._touched
     finally:
         if state.kernel is not None:
             state.kernel.stop()
