@@ -634,6 +634,7 @@ def _call_timeout() -> float:
 
 def _call(url: str, path: str, body: dict | None = None, timeout: float | None = None) -> dict[str, Any]:
     import json
+    import os
     import socket
     import urllib.error
     import urllib.request
