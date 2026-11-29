@@ -66,6 +66,7 @@ class FeatureService:
         self._lock = threading.RLock()
         self._undo: list[list[dict]] = []
         self._redo: list[list[dict]] = []
+        self._applying: list[dict] | None = None  # the steps an undo or redo is applying (off both stacks meanwhile)
         self._notebook: Any = None
 
     # -- reading ----------------------------------------------------------------------------------------------------
@@ -515,8 +516,12 @@ class FeatureService:
             if not self._undo:
                 raise GuiError("nothing to undo")
             steps = self._undo.pop()
-            for step in reversed(steps):
-                self._apply(step, forward=False)
+            self._applying = steps  # off both stacks while it runs: _rename must still reach it
+            try:
+                for step in reversed(steps):
+                    self._apply(step, forward=False)
+            finally:
+                self._applying = None
             self._redo.append(steps)
             return self._result(None, [], "undo")
 
@@ -526,8 +531,12 @@ class FeatureService:
             if not self._redo:
                 raise GuiError("nothing to redo")
             steps = self._redo.pop()
-            for step in steps:
-                self._apply(step, forward=True)
+            self._applying = steps  # off both stacks while it runs: _rename must still reach it
+            try:
+                for step in steps:
+                    self._apply(step, forward=True)
+            finally:
+                self._applying = None
             self._undo.append(steps)
             return self._result(None, [], "redo")
 
@@ -701,7 +710,7 @@ class FeatureService:
             raise GuiError(f"cannot {'redo' if forward else 'undo'}: the notebook changed since ({exc})", conflict=exc.conflict) from exc
 
     def _rename(self, old: str, new: str) -> None:
-        for steps in (*self._undo, *self._redo):
+        for steps in (*self._undo, *self._redo, *([self._applying] if self._applying else [])):
             for step in steps:
                 if step.get("id") == old:
                     step["id"] = new
