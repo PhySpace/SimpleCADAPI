@@ -1442,5 +1442,11 @@
   "Distance between lines": "两线距离",
   "The editor's background service is not answering, so this change was not saved. Start it again (sca edit), then this page reconnects by itself.": "编辑器后台没有响应，这次修改没有保存。请重新启动后台（运行 sca edit），页面会自动重新连上。",
   "The editor's background service has disconnected.": "编辑器后台断开了。",
-  "Changes made now are not saved, and a sketch being drawn cannot be finished. Start the service again (run sca edit in the terminal): this page reconnects by itself. If it does not, reload the page.": "现在做的修改都存不进去，正在画的草图也没法完成。请重新启动后台（在终端里运行 sca edit），页面会自动重新连上；如果没连上，再刷新页面。"
+  "Changes made now are not saved, and a sketch being drawn cannot be finished. Start the service again (run sca edit in the terminal): this page reconnects by itself. If it does not, reload the page.": "现在做的修改都存不进去，正在画的草图也没法完成。请重新启动后台（在终端里运行 sca edit），页面会自动重新连上；如果没连上，再刷新页面。",
+  "{{name}} {{value}} (the code says {{code}})": "{{name}} {{value}}（代码里是 {{code}}）",
+  "{{count}} numbers were tried here and are not in the code yet:": "有 {{count}} 个数值只在编辑器里改了，还没写进代码：",
+  " and {{more}} more": "，还有 {{more}} 个",
+  "The model here uses them; the file itself, a run from the command line, or someone you send it to still uses the code's numbers.": "这里的模型用的是改过的数；但文件本身、用命令行运行、或者把文件发给别人时，用的还是代码里原来的数。",
+  "Write them into the code": "写进代码",
+  "Back to the code's numbers": "改回代码里的数"
 }
