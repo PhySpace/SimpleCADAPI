@@ -149,6 +149,7 @@ export function FeatureTree({
   unsure = [],
   onDismissUnsure,
   onEdit,
+  onEditCode,
   onDelete,
   onUseProduct,
   onUndo,
@@ -169,6 +170,8 @@ export function FeatureTree({
   unsure?: string[];
   onDismissUnsure?: () => void;
   onEdit: (feature: FeatureRow, spec: Spec) => void;
+  /** A step written as code (by the AI or by hand): its numbers tuned in place, else the code mode opened on it. */
+  onEditCode?: (feature: FeatureRow) => void;
   onDelete: (feature: FeatureRow) => void;
   onUseProduct: (body: string) => void;
   onUndo: () => void;
@@ -285,6 +288,7 @@ export function FeatureTree({
               // several solids are open, the banners above the list say so and offer the choice (the product is chosen, never
               // guessed: design-docs/part-holds-one-solid.md).
               const canEdit = Boolean(feature.gui && spec);
+              const codeStep = !feature.gui && Boolean(onEditCode); // a step written as code: its numbers, or the code
               const Icon = feature.gui ? FEATURE_ICONS[feature.gui.spec] : CODE_FEATURE_ICON;
               const sketch = sketches?.infos.find((info) => info.cell === feature.cell);
               const hiddenSketch = sketch ? sketches?.hidden.has(sketch.name) : false;
@@ -368,8 +372,24 @@ export function FeatureTree({
                         {hiddenSketch ? <EyeOff className="text-muted-foreground" /> : <Eye />}
                       </Button>
                     )}
-                    <span title={canEdit ? t("Edit this feature") : t("This step was written as code (by the AI or by hand): to change it, leave the AI a comment, or edit it in code mode")}>
-                      <Button type="button" size="icon" variant="ghost" className="h-6 w-6" disabled={!canEdit || busy} aria-label={t("edit {{name}}", { name: feature.slug })} onClick={() => spec && onEdit(feature, spec)}>
+                    <span
+                      title={
+                        canEdit
+                          ? t("Edit this feature")
+                          : codeStep
+                            ? t("Change this step's numbers (it was written as code, by the AI or by hand: its shape itself is changed in code mode, or by leaving the AI a comment)")
+                            : t("This step was written as code (by the AI or by hand): to change it, leave the AI a comment, or edit it in code mode")
+                      }
+                    >
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        disabled={(!canEdit && !codeStep) || busy}
+                        aria-label={t("edit {{name}}", { name: feature.slug })}
+                        onClick={() => (spec ? onEdit(feature, spec) : codeStep && onEditCode?.(feature))}
+                      >
                         <Pencil />
                       </Button>
                     </span>

@@ -1441,5 +1441,9 @@
   "cuts away from {{names}}": "从{{names}}上切掉一块",
   "joined to {{names}}": "和{{names}}连成一块",
   "keeps only what overlaps {{names}}": "只留下和{{names}}重叠的部分",
-  "{{op}} on {{names}}": "对{{names}}做「{{op}}」"
+  "{{op}} on {{names}}": "对{{names}}做「{{op}}」",
+  "Change this step's numbers (it was written as code, by the AI or by hand: its shape itself is changed in code mode, or by leaving the AI a comment)": "调整这一步的数值（这一步是 AI 或手写的代码：数值可以在这里改；形状本身要在代码模式里改，或者给 AI 留言）",
+  "{{name}} has no numbers to tune here: its code is open in code mode.": "「{{name}}」没有可以在这里调的数值，已切到代码模式，可以直接改它的代码。",
+  "Change it in code (code mode)": "在代码里改（切到代码模式）",
+  "Numbers": "数值"
 }
