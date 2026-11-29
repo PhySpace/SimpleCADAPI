@@ -40,6 +40,37 @@ def feature_words(code: str) -> tuple[str | None, str | None]:
     return (title.group("text") if title else None), (note.group("text") if note else None)
 
 
+def neighbours(ids: list[str], position: int) -> dict[str, list[str]]:
+    """Where a cell sits, for putting it back later: the cells before it (nearest first, ending with "start") and the cells
+    after it (nearest first).  One neighbour is not enough: it may be gone by then (deleted, or brought back under a new id)."""
+    return {"prev": [*reversed(ids[:position]), "start"], "next": list(ids[position + 1 :])}
+
+
+def place(ids: list[str], step: Mapping[str, Any]) -> tuple[str, bool]:
+    """Where to bring a cell back (the id to insert it after, or "start"), and whether its place is not certain.
+
+    The nearest neighbour that still exists wins, on either side; the place is certain when the nearest survivor before it
+    and the nearest survivor after it are still next to each other, so the cell lands between the same cells as before."""
+    present = set(ids)
+    prev = list(step.get("prev") or [step.get("after", "end")])
+    nxt = list(step.get("next") or [])
+    before = next(((i, ref) for i, ref in enumerate(prev) if ref == "start" or ref in present), None)
+    after = next(((i, ref) for i, ref in enumerate(nxt) if ref in present), None)
+    if before is None and after is None:
+        return "end", True
+    def anchor_before(ref: str) -> str:  # inserting before *ref* is inserting after the cell now in front of it
+        at = ids.index(ref)
+        return ids[at - 1] if at else "start"
+    if after is None:  # nothing known after it is left: right after the nearest survivor before it is its place
+        return before[1], False
+    if before is None:
+        return anchor_before(after[1]), True
+    certain = anchor_before(after[1]) == before[1]
+    if certain or before[0] <= after[0]:
+        return before[1], not certain
+    return anchor_before(after[1]), True
+
+
 def cell_changes(before: list[dict], after: list[dict], *, skip: str | None = None) -> list[dict]:
     """The undo steps that take the notebook from *before* to *after* (lists of cells ``{id, code}`` in order).
 
@@ -53,7 +84,7 @@ def cell_changes(before: list[dict], after: list[dict], *, skip: str | None = No
     old_ids, new_ids = [c["id"] for c in old], [c["id"] for c in new]
     old_code = {c["id"]: str(c.get("code", "")) for c in old}
     deleted = [
-        {"kind": "deleted", "id": c["id"], "after": old_ids[i - 1] if i else "start", "code": str(c.get("code", ""))}
+        {"kind": "deleted", "id": c["id"], "after": old_ids[i - 1] if i else "start", **neighbours(old_ids, i), "code": str(c.get("code", ""))}
         for i, c in enumerate(old)
         if c["id"] not in new_ids
     ]
@@ -63,7 +94,7 @@ def cell_changes(before: list[dict], after: list[dict], *, skip: str | None = No
         if c["id"] in old_code and old_code[c["id"]].strip() != str(c.get("code", "")).strip()
     ]
     created = [
-        {"kind": "created", "id": c["id"], "after": new_ids[i - 1] if i else "start", "code": str(c.get("code", ""))}
+        {"kind": "created", "id": c["id"], "after": new_ids[i - 1] if i else "start", **neighbours(new_ids, i), "code": str(c.get("code", ""))}
         for i, c in enumerate(new)
         if c["id"] not in old_code
     ]
@@ -108,6 +139,7 @@ class FeatureService:
         self._undo: list[list[dict]] = []
         self._redo: list[list[dict]] = []
         self._applying: list[dict] | None = None  # the steps an undo or redo is applying (off both stacks meanwhile)
+        self._unsure: list[str] = []  # cells this undo or redo brought back where their place was not certain
         self._notebook: Any = None
 
     # -- reading ----------------------------------------------------------------------------------------------------
@@ -560,13 +592,14 @@ class FeatureService:
                 raise GuiError("nothing to undo")
             steps = self._undo.pop()
             self._applying = steps  # off both stacks while it runs: _rename must still reach it
+            self._unsure = []
             try:
                 for step in reversed(steps):
                     self._apply(step, forward=False)
             finally:
                 self._applying = None
             self._redo.append(steps)
-            return self._result(None, [], "undo")
+            return {**self._result(None, [], "undo"), "unsure": [cell for cell in self._unsure if self._exists(cell)]}
 
     def redo(self) -> dict[str, Any]:
         with self._lock:
@@ -575,13 +608,14 @@ class FeatureService:
                 raise GuiError("nothing to redo")
             steps = self._redo.pop()
             self._applying = steps  # off both stacks while it runs: _rename must still reach it
+            self._unsure = []
             try:
                 for step in steps:
                     self._apply(step, forward=True)
             finally:
                 self._applying = None
             self._undo.append(steps)
-            return self._result(None, [], "redo")
+            return {**self._result(None, [], "redo"), "unsure": [cell for cell in self._unsure if self._exists(cell)]}
 
     def record_changes(self, before: list[dict], after: list[dict], *, only: set[str] | None = None) -> int:
         """Record what changed in the notebook outside a GUI command (a coding agent's edits through the cell commands) as
@@ -709,7 +743,9 @@ class FeatureService:
                     time.sleep(0.2)
         if cell is None:
             raise GuiError("the kernel did not create the cell")
-        return {"kind": "created", "id": cell["id"], "after": anchor, "code": code}
+        ids = [c["id"] for c in self.state.cells]
+        around = neighbours(ids, ids.index(cell["id"])) if cell["id"] in ids else {}
+        return {"kind": "created", "id": cell["id"], "after": anchor, **around, "code": code}
 
     def _edit(self, cell_id: str, old: str, new: str, *, run: bool) -> dict:
         self._command("edit", {"cell": cell_id, "code": new, "base": old, "run": run})
@@ -725,8 +761,9 @@ class FeatureService:
         if expect is not None and code.strip() != expect.strip():
             raise GuiError(f"conflict: the cell {cell_id} was edited since", conflict=True)
         before = cells[position - 1]["id"] if position else "start"
+        around = neighbours([c["id"] for c in cells], position)
         self._command("delete", {"cell": cell_id})
-        return {"kind": "deleted", "id": cell_id, "after": before, "code": code}
+        return {"kind": "deleted", "id": cell_id, "after": before, **around, "code": code}
 
     def _point_product(self, product: Mapping[str, Any], body: str) -> dict:
         cell = self._cell(product["cell"])
@@ -771,8 +808,11 @@ class FeatureService:
         make, drop = (forward and kind == "created") or (not forward and kind == "deleted"), (forward and kind == "deleted") or (not forward and kind == "created")
         try:
             if make:
-                created = self._create(step["after"] if self._exists(step["after"]) else "end", step["code"], run=True)
+                anchor, unsure = place([c["id"] for c in self.state.cells], step)
+                created = self._create(anchor, step["code"], run=True)
                 self._rename(step["id"], created["id"])  # the cell is a new one: every step that names it follows
+                if unsure:
+                    self._unsure.append(created["id"])
             elif drop:
                 self._remove(step["id"], expect=step["code"])
             else:  # edited
@@ -788,6 +828,9 @@ class FeatureService:
                     step["id"] = new
                 if step.get("after") == old:
                     step["after"] = new
+                for key in ("prev", "next"):
+                    if old in step.get(key, ()):
+                        step[key] = [new if ref == old else ref for ref in step[key]]
 
     def _exists(self, ref: str) -> bool:
         return ref in ("start", "end") or any(c["id"] == ref for c in self.state.cells)

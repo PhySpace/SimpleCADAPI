@@ -195,6 +195,8 @@ export function App() {
   dialogRef.current = dialog;
   const [guiBusy, setGuiBusy] = useState(false);
   const [guiError, setGuiError] = useState<string | null>(null);
+  // steps an undo or redo brought back where their old place was not certain: the tree asks the person to check the order
+  const [unsureCells, setUnsureCells] = useState<string[]>([]);
   const modeBeforeDialog = useRef<SelectionMode | null>(null);
 
   // Sketch mode: drawing happens in the viewport (see components/sketch). `plane: null` is the plane choice.
@@ -885,9 +887,11 @@ export function App() {
     async (command: FeatureCommand) => {
       setGuiBusy(true);
       setGuiError(null);
+      setUnsureCells([]);
       try {
         const result = await gui.run(command);
         log.push("ok", command.op === "undo" || command.op === "redo" ? t(command.op) : t("{{op}} {{name}}", { op: t(command.op), name: result.name }));
+        setUnsureCells(result.unsure ?? []);
       } catch (error) {
         setGuiError(error instanceof Error ? error.message : String(error));
       } finally {
@@ -1640,6 +1644,8 @@ export function App() {
                   state={gui.state}
                   busy={guiBusy}
                   error={guiError ?? gui.error}
+                  unsure={unsureCells}
+                  onDismissUnsure={() => setUnsureCells([])}
                   onEdit={handleEditFeature}
                   onDelete={(feature) => void runFeature({ op: "delete", cell: feature.cell })}
                   onUseProduct={(body) => void runFeature({ op: "use_as_product", body })}

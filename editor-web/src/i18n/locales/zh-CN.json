@@ -1432,5 +1432,7 @@
   "{{n}} solid": "{{n}} 个实体",
   "{{n}} solids": "{{n}} 个实体",
   "{{n}} component": "{{n}} 个零部件",
-  "{{n}} components": "{{n}} 个零部件"
+  "{{n}} components": "{{n}} 个零部件",
+  "{{names}} came back, but maybe not in its old place: check the order of the steps.": "{{names}}已经放回去了，但位置可能和原来不一样，请看一下步骤的顺序对不对。",
+  "a step": "一个步骤"
 }
