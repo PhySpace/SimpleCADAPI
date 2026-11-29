@@ -1002,3 +1002,18 @@ def test_the_undo_history_is_kept_across_a_restart_of_the_editor_while_it_fits_t
     finally:
         state.kernel.stop()
         server.should_exit = True
+
+
+def test_a_history_entry_says_what_it_did_for_the_undo_button():
+    from simplecadapi.editor.gui_features import describe_steps
+
+    params = "# ---- params: box ----\nBOX_WIDTH = scad.var(name=\"box_width\", default=20.0)"
+    feature = "# ---- feature: box (build) ----\n# 名称：底板\nbox = scad.make_box_rsolid(BOX_WIDTH, 10, 5)"
+    sphere = "# ---- feature: sphere (add) ----\nsphere = 1"
+    assert describe_steps([{"kind": "created", "id": "a", "code": params}, {"kind": "created", "id": "b", "code": feature}]) == {
+        "op": "add", "names": ["box"], "titles": {"box": "底板"}}
+    assert describe_steps([{"kind": "deleted", "id": "c", "code": sphere}])["op"] == "delete"
+    assert describe_steps([{"kind": "edited", "id": "b", "old": feature, "new": feature}, {"kind": "created", "id": "c", "code": sphere}]) == {
+        "op": "edit", "names": ["box", "sphere"], "titles": {"box": "底板"}}
+    assert describe_steps([{"kind": "edited", "id": "a", "old": params, "new": params}]) == {"op": "numbers", "names": ["box"], "titles": {}}
+    assert describe_steps([]) is None

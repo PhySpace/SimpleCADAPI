@@ -66,6 +66,9 @@ export type FeatureRow = {
   params_cell: string | null;
 };
 
+/** What one entry of the history did (gui_features.describe_steps): features added, removed or changed, or only numbers. */
+export type HistoryLabel = { op: "add" | "delete" | "edit" | "numbers"; names: string[]; titles?: Record<string, string> };
+
 export type FeatureState = {
   features: FeatureRow[];
   bodies: { name: string; produces: string }[];
@@ -84,6 +87,9 @@ export type FeatureState = {
   taken: string[];
   undo: number;
   redo: number;
+  /** What the next undo and redo would change (null: nothing to undo or redo). */
+  undo_label?: HistoryLabel | null;
+  redo_label?: HistoryLabel | null;
 };
 
 /** A stable reference as the server writes it (`scad.ref.face(feature, op, role=...)`; see simplecadapi/ref.py). */
