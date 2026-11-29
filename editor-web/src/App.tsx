@@ -53,7 +53,7 @@ import { EnvelopeSocket, type Envelope } from "@/lib/envelope";
 import { emptyDoc, normalizeDoc } from "@/lib/sketch";
 import { frameFromEntity, frameSpec, type Frame, type PlaneSpec } from "@/lib/sketch-plane";
 import { useFeatures } from "@/lib/useFeatures";
-import { describeSketch, nextSketchSelection, readHidden, sketchCentre, sketchInfos, toggleHidden, writeHidden } from "@/lib/sketch-scene";
+import { describeSketch, nextSketchSelection, readHidden, sketchCentre, sketchInfos, toggleHidden, withParamValues, writeHidden } from "@/lib/sketch-scene";
 import { useSketchShapes } from "@/lib/useSketchShapes";
 import type { Vec3 } from "@/lib/sketch-plane";
 import { PALETTES } from "@/scene/theme";
@@ -227,7 +227,10 @@ export function App() {
     () => sketchInfos(gui.state.features).map((info) => ({ ...info, doc: { ...info.doc, plane: resolvePlane(info.doc.plane, workplanes) } })),
     [gui.state.features, workplanes],
   );
-  const sketchShapes = useSketchShapes(sketchList);
+  // drawn as the model is built: with the sliders' current values (a value tried and not yet written into the code too)
+  const paramValues = useMemo(() => new Map(params.flatMap((param) => (typeof param.value === "number" ? [[param.id, param.value] as const] : []))), [params]);
+  const sketchesAsBuilt = useMemo(() => sketchList.map((info) => withParamValues(info, paramValues)), [sketchList, paramValues]);
+  const sketchShapes = useSketchShapes(sketchesAsBuilt);
   const [hiddenSketches, setHiddenSketches] = useState<Set<string>>(() => new Set());
   const hiddenRef = useRef(hiddenSketches);
   hiddenRef.current = hiddenSketches;
