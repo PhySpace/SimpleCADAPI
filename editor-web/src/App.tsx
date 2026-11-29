@@ -51,7 +51,7 @@ import { SURFACE_NODE_PREFIX, isSurfaceNode, parsePreview, previewSummary, type 
 import { closedLoop, gordonFamilies, loopNormal } from "@/lib/curve-net";
 import { EnvelopeSocket, type Envelope } from "@/lib/envelope";
 import { emptyDoc, normalizeDoc } from "@/lib/sketch";
-import { frameFromEntity, type PlaneSpec } from "@/lib/sketch-plane";
+import { frameFromEntity, frameSpec, type Frame, type PlaneSpec } from "@/lib/sketch-plane";
 import { useFeatures } from "@/lib/useFeatures";
 import { describeSketch, nextSketchSelection, readHidden, sketchCentre, sketchInfos, toggleHidden, writeHidden } from "@/lib/sketch-scene";
 import { useSketchShapes } from "@/lib/useSketchShapes";
@@ -1033,8 +1033,35 @@ export function App() {
       return;
     }
     setBarNote(null);
-    beginSketch({ mode: "new", name: "", plane: resolved.frame, doc: emptyDoc(resolved.frame) });
-  }, [resolveFace, startSketch, beginSketch]);
+    // The sketch follows the face: a workplane on the face first (it names the face by reference, so it moves with it), the
+    // sketch on that workplane (its cell writes plane=<workplane>).  A frame of numbers would stay where the face was.
+    const request = workplaneRequest([face]);
+    let plane: Frame = resolved.frame;
+    if (request) {
+      setGuiBusy(true);
+      setGuiError(null);
+      try {
+        const selections = Object.fromEntries(Object.entries(request.selections).map(([slot, items]) => [slot, items.map(pickedPayload)]));
+        const result = await gui.run({ op: "add", spec: "workplane", values: { method: request.method }, selections });
+        assertCellRan(result);
+        log.push("ok", t("added {{name}}", { name: result.name }));
+        // the kernel reports the workplane's own frame after the run: draw on it (until then, the face's frame, same plane)
+        const deadline = Date.now() + 5000;
+        let made = workplanesRef.current.find((wp) => wp.name === result.name);
+        while (!made && Date.now() < deadline) {
+          await new Promise((resolve) => window.setTimeout(resolve, 100));
+          made = workplanesRef.current.find((wp) => wp.name === result.name);
+        }
+        plane = made ? workplanePlane(made) : frameSpec({ workplane: result.name, ...resolved.frame });
+      } catch (error) {
+        setGuiError(error instanceof Error ? error.message : String(error));
+        return;
+      } finally {
+        setGuiBusy(false);
+      }
+    }
+    beginSketch({ mode: "new", name: "", plane, doc: emptyDoc(plane) });
+  }, [resolveFace, startSketch, beginSketch, gui.run, log.push]);
 
   /** "Workplane from selection" (Space): the workplane cell of the constructor the selection names; it becomes the active
    * workplane and the camera turns to it once the kernel reports its frame. */

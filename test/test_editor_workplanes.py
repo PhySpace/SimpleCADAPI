@@ -150,3 +150,25 @@ def test_the_server_sends_the_workplanes_when_they_change(tmp_path):
     state._push_workplanes(None)  # the kernel said nothing: nothing to send
     assert [m for m in sent if m["type"] == "workplanes"] == [{"type": "workplanes", "workplanes": frames}]
     assert state.latest["workplanes"]["workplanes"] == frames  # replayed to a page that connects later
+
+
+def test_a_sketch_drawn_on_a_face_through_its_workplane_follows_the_face_when_the_body_moves():
+    """What "Sketch on this face" writes: a workplane cell on the picked face, then the sketch on that workplane.  Moved
+    and made taller, the body takes the sketch along (a frame of numbers would leave it where the face used to be)."""
+    picked = {"face": [_picked_face(_base(), "base.face.top")]}
+    plane = F.render_feature("workplane", "wp", {"body": "base", "method": "face"}, bodies=BODIES, selections=picked, known_slugs={"base"})
+    frame = {"origin": [0.0, 0.0, 5.0], "x_axis": [1.0, 0.0, 0.0], "y_axis": [0.0, 1.0, 0.0]}
+    sketch = F.render_feature("sketch", "boss", {"sketch": {**RECT_SKETCH, "plane": {"workplane": "wp", **frame}}}, bodies={})
+
+    def sketch_bounds(base):
+        scope = {"scad": scad}
+        with scad.GraphSession(graph_id=f"follow_{id(base)}"):
+            scope["base"] = base
+            _run(plane, scope)
+            _run(sketch, scope)
+        return scope["boss"]._bounds()
+
+    here = sketch_bounds(scad.make_box_rsolid(10.0, 20.0, 5.0, tag_prefix="base"))
+    moved = sketch_bounds(scad.make_box_rsolid(10.0, 20.0, 8.0, (44.0, 0.0, 0.0), tag_prefix="base"))
+    assert abs(here[2] - 5.0) < 1e-6 and abs(moved[2] - 8.0) < 1e-6  # on the top face, wherever it is
+    assert abs((moved[0] - here[0]) - 44.0) < 1e-6  # moved along with the body
