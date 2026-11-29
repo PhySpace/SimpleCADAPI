@@ -21,6 +21,7 @@ import { TagSplits, parseTagSplits, type TagSplit } from "@/components/TagSplits
 import { NewNotebookPrompt } from "@/components/NewNotebookPrompt";
 import { FloatingPanels } from "@/components/FloatingPanels";
 import { OperationPanel } from "@/components/OperationPanel";
+import { UnsavedParams } from "@/components/UnsavedParams";
 import { PressPullHandle } from "@/components/PressPullHandle";
 import { addPick, featureParams, pickSlot, quickStart, refLabel, removePick } from "@/lib/operation-session";
 import { createSettler, SETTLE_MS } from "@/lib/settle";
@@ -1784,6 +1785,13 @@ export function App() {
                   </>
                 )}
               </TabsList>
+              {!session && (
+                <UnsavedParams
+                  params={params}
+                  onWrite={(names) => socketRef.current?.send({ type: "param.commit", names })}
+                  onRevert={(names) => socketRef.current?.send({ type: "param.revert", names })}
+                />
+              )}
               <TabsContent value="features" className="flex min-h-0 flex-col">
                 <FeatureTree
                   catalog={gui.catalog}
