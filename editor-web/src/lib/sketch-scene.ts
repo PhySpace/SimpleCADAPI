@@ -10,6 +10,7 @@ import {
   choiceFromDoc,
   circleRadius,
   findLoops,
+  isDimensional,
   normalizeDoc,
   pointInPolygon,
   reconcileChoice,
@@ -62,6 +63,28 @@ export function sketchInfos(features: readonly FeatureRow[]): SketchInfo[] {
     });
   }
   return out;
+}
+
+/** The sketch as the model builds it: each driving dimension takes its slider's current value, which may be a value tried in
+ * the editor and not yet written into the code (the params cell names the sliders as sketch_doc.render does:
+ * `<SLUG>_<KIND>_<TARGETS>`, `_2` added on a repeat).  Without it the outline is drawn at the code's number while the body is
+ * built from the slider's, and the two disagree. */
+export function withParamValues(info: SketchInfo, values: ReadonlyMap<string, number>): SketchInfo {
+  const taken = new Set<string>();
+  let changed = false;
+  const constraints = info.doc.constraints.map((constraint) => {
+    if (!isDimensional(constraint.kind) || constraint.driving === false) return constraint;
+    let name = `${info.slug}_${constraint.kind}_${constraint.targets.map((id) => id.replace(/\./g, "_")).join("_")}`.toUpperCase();
+    while (taken.has(name)) name += "_2";
+    taken.add(name);
+    const value = values.get(name);
+    if (value === undefined || value === constraint.value) return constraint;
+    changed = true;
+    return { ...constraint, value };
+  });
+  if (!changed) return info;
+  const doc = { ...info.doc, constraints };
+  return { ...info, doc, key: docKey(doc) };
 }
 
 // -- the solve cache -----------------------------------------------------------------------------------------------------------

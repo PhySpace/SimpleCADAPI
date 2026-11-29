@@ -14,6 +14,7 @@ import {
   sketchShape,
   stableStringify,
   toggleHidden,
+  withParamValues,
   writeHidden,
 } from "@/lib/sketch-scene";
 
@@ -245,5 +246,29 @@ describe("hitting a sketch in the viewport", () => {
   });
   it("ignores points behind the camera", () => {
     expect(hitSketches([square("a", 100)], () => null, 50, 3, 7)).toBeNull();
+  });
+});
+
+describe("a sketch drawn as the model builds it", () => {
+  const doc: SketchDoc = {
+    ...emptyDoc(),
+    constraints: [
+      { id: "c1", kind: "length", targets: ["l0"], value: 40 },
+      { id: "c2", kind: "length", targets: ["l1"], value: 20 },
+      { id: "c3", kind: "length", targets: ["l1"], value: 20, driving: false },
+      { id: "c4", kind: "horizontal", targets: ["l0"] },
+    ],
+  };
+  const info = { name: "plate", slug: "plate", cell: "x", doc, key: "k", usedBy: [], built: true, status: "idle" } as unknown as Parameters<typeof withParamValues>[0];
+
+  it("takes each dimension's slider value, by the name the params cell gives it", () => {
+    const out = withParamValues(info, new Map([["PLATE_LENGTH_L0", 70]]));
+    expect(out.doc.constraints.map((c) => c.value)).toEqual([70, 20, 20, undefined]);
+    expect(out.key).not.toBe(info.key); // solved again
+  });
+
+  it("leaves the sketch as it is when the sliders say what the code says", () => {
+    expect(withParamValues(info, new Map([["PLATE_LENGTH_L0", 40]]))).toBe(info);
+    expect(withParamValues(info, new Map())).toBe(info);
   });
 });
