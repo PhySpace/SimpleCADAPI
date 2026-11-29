@@ -540,6 +540,22 @@ class FeatureService:
             self._undo.append(steps)
             return self._result(None, [], "redo")
 
+    def follow(self, changes: Mapping[str, tuple[str, str]]) -> None:
+        """Cells the person changed through the GUI outside a command (a slider's value kept into its params cell): the
+        history takes the new code as the cell's, so undo and redo go on from it.  ``changes`` maps a cell id to
+        (old code, new code); a step remembers a cell's code only where it equals the old one.  An edit made in the code
+        itself does not come here: undoing over that is still refused, never forced."""
+        with self._lock:
+            for steps in (*self._undo, *self._redo):
+                for step in steps:
+                    change = changes.get(step.get("id", ""))
+                    if change is None:
+                        continue
+                    old, new = change
+                    for key in ("code", "old", "new"):
+                        if isinstance(step.get(key), str) and step[key].strip() == old.strip():
+                            step[key] = new
+
     # -- internals ------------------------------------------------------------------------------------------------------
     def _sync(self) -> None:
         """History belongs to one open notebook."""

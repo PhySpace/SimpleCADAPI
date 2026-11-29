@@ -1565,6 +1565,8 @@ class WorkspaceState:
             for cell_id, code in changed.items():
                 kernel.edit_cell(cell_id, code)
             kernel.wait_idle()
+            # the person kept the value through the GUI: undo and redo follow it (an edit in the code is not this)
+            self.features.follow({cell_id: (codes[cell_id], code) for cell_id, code in changed.items()})
         for name in names:
             saved.pop(name, None)
         write_saved_params(config, saved)

@@ -291,6 +291,49 @@ def test_the_commands_add_edit_undo_and_redo_against_the_real_editor(tmp_path):
         server.should_exit = True
 
 
+def test_numbers_tuned_on_the_sliders_and_kept_do_not_break_undo_and_redo(tmp_path):
+    """Keeping a slider's value writes it into the params cell; that is the person's own GUI edit, so undo and redo follow it."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+    from simplecadapi.runtime.params import write_saved_params
+
+    path = create_notebook(tmp_path, "bracket", "sample")
+    state = WorkspaceState(tmp_path)
+    state.port = 17733
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        service = state.features
+        before = [c["code"] for c in state.cells]
+        service.add({"spec": "hole", "values": {"position": [0.0, 0.0, 10.0], "direction": "-z", "diameter": 8.0, "depth": 12.0}})
+        _wait_idle(state)
+        # the slider moved and the person kept it (Enter): the value goes into the source
+        write_saved_params(state.config, {"HOLE_DIAMETER": 9.0})
+        state._commit(state.kernel, ["HOLE_DIAMETER"], revert=False)
+        _wait_idle(state)
+        assert "default=9.0" in path.read_text()
+
+        service.undo()
+        _wait_idle(state)
+        assert [c["code"] for c in state.cells] == before
+        service.redo()
+        _wait_idle(state)
+        assert "default=9.0" in path.read_text()  # redo brings back what was kept, not the first default
+        service.undo()
+        _wait_idle(state)
+        assert [c["code"] for c in state.cells] == before
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
+
+
 def test_a_blank_notebook_gets_its_product_with_the_first_feature(tmp_path):
     import threading
 
