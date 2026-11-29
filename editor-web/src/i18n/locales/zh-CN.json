@@ -1439,5 +1439,8 @@
   "The {{shape}} is no longer a hole.": "「{{shape}}」不再是孔了。",
   "Horizontal distance": "水平距离",
   "Vertical distance": "竖直距离",
-  "Distance between lines": "两线距离"
+  "Distance between lines": "两线距离",
+  "The editor's background service is not answering, so this change was not saved. Start it again (sca edit), then this page reconnects by itself.": "编辑器后台没有响应，这次修改没有保存。请重新启动后台（运行 sca edit），页面会自动重新连上。",
+  "The editor's background service has disconnected.": "编辑器后台断开了。",
+  "Changes made now are not saved, and a sketch being drawn cannot be finished. Start the service again (run sca edit in the terminal): this page reconnects by itself. If it does not, reload the page.": "现在做的修改都存不进去，正在画的草图也没法完成。请重新启动后台（在终端里运行 sca edit），页面会自动重新连上；如果没连上，再刷新页面。"
 }

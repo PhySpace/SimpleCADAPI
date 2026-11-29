@@ -64,6 +64,7 @@ import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selec
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
 import { fetchStepFaces, stepHighlight, type StepFaces } from "@/lib/feature-faces";
+import { useBackendDown } from "@/lib/backend-link";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
@@ -98,6 +99,7 @@ const CODE_TABS = ["notebook", "module"];
 
 export function App() {
   const { language } = useI18n(); // a change of language renders the whole editor again
+  const backendDown = useBackendDown();
   const viewRef = useRef<SceneView | null>(null);
   // Whether a model of the open notebook is on screen (it may be the last run's,
   // restored while the kernel boots): then nothing is being waited for.
@@ -1892,6 +1894,15 @@ export function App() {
         }}
       />
       <ExportDialog state={exportState} onClose={() => setExportState(null)} />
+      {backendDown && (
+        // the background service cannot be reached: say what that means and what to do, once, at the top
+        <div role="alert" className="border-b-2 border-fail bg-fail/15 px-4 py-2 text-[13px]" data-testid="backend-down">
+          <p className="font-semibold text-fail">{t("The editor's background service has disconnected.")}</p>
+          <p className="text-foreground">
+            {t("Changes made now are not saved, and a sketch being drawn cannot be finished. Start the service again (run sca edit in the terminal): this page reconnects by itself. If it does not, reload the page.")}
+          </p>
+        </div>
+      )}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ResizablePanelGroup className="min-h-0 flex-1">
