@@ -61,6 +61,7 @@ import { assertCellRan, cellFailure, isCellCommand, pickedPayload, suggestName, 
 import { useRunLog } from "@/lib/runlog";
 import { useTheme } from "@/lib/theme";
 import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selection";
+import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
 import { Boxes, Cable, Play, Square } from "lucide-react";
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
@@ -144,6 +145,8 @@ export function App() {
   const [cells, setCells] = useState<NotebookCell[]>([]);
   const [features, setFeatures] = useState<NotebookFeature[]>([]);
   const [picked, setPicked] = useState<Omit<SelectionItem, "variable">[]>([]);
+  const [syncState, setSyncState] = useState<SyncState>("idle");
+  const sentSelection = useRef<string | null>(null);
   // The notebook's workplanes as the kernel reported them, and the one Space made (or chose) last: new sketches go on it.
   const [workplanes, setWorkplanes] = useState<WorkplaneFrame[]>([]);
   const [tagSplits, setTagSplits] = useState<TagSplit[]>([]);
@@ -460,6 +463,12 @@ export function App() {
       );
     });
 
+    // The server took the selection: it is in the notebook and the agent's snapshot.
+    socket.on("selection", (envelope) => {
+      const items = Array.isArray(envelope["items"]) ? (envelope["items"] as { entity_id?: unknown; node_id?: unknown }[]) : [];
+      setSyncState((state) => afterEcho(state, sentSelection.current, selectionKey(items)));
+    });
+
     // Messages of the server.  Errors go to the log (the dock opens on one), not the header.
     socket.on("status", (envelope) => {
       if (typeof envelope["error"] === "string") {
@@ -613,6 +622,11 @@ export function App() {
     if (needsDetails && item.entityId) {
       item.pending = true;
       socketRef.current?.send({ type: "entity.info", entity_id: item.entityId, node_id: item.nodeId });
+      // a reply that never comes must not hold the pick back from the agent for ever: send it without its details
+      const entityId = item.entityId;
+      window.setTimeout(() => {
+        setPicked((previous) => previous.map((other) => (other.entityId === entityId && other.pending ? { ...other, pending: false } : other)));
+      }, SYNC_TIMEOUT_MS);
     }
     setPicked((previous) => {
       if (!result.additive) return [item];
@@ -664,8 +678,14 @@ export function App() {
     }
     // The notebook gets the selection when every picked entity is described.
     const waiting = selection.some((item) => item.pending);
+    const payload = selectionPayload(selection);
+    setSyncState(payload.length ? "syncing" : "idle");
+    let lost = 0;
     const send = window.setTimeout(() => {
-      if (!waiting) socketRef.current?.send({ type: "selection.set", items: selectionPayload(selection) });
+      if (waiting) return;
+      sentSelection.current = selectionKey(payload);
+      socketRef.current?.send({ type: "selection.set", items: payload });
+      if (payload.length) lost = window.setTimeout(() => setSyncState((state) => (state === "syncing" ? "failed" : state)), SYNC_TIMEOUT_MS);
     }, 40);
     const snapshot = window.setTimeout(() => {
       const png = viewRef.current?.snapshotPng();
@@ -673,6 +693,7 @@ export function App() {
     }, 600);
     return () => {
       window.clearTimeout(send);
+      window.clearTimeout(lost);
       window.clearTimeout(snapshot);
     };
   }, [selection]);
@@ -1707,7 +1728,6 @@ export function App() {
     () => [...selection, ...livePickedSurfaces.map((name) => ({ nodeId: SURFACE_NODE_PREFIX + name, entityId: null }))],
     [selection, livePickedSurfaces],
   );
-  const inspectorPanel = <Inspector selection={selection} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
   // the names the feature tree shows (# 名称：…, or the operation in the person's language), for notices about a step
   const stepNames = useMemo(() => {
     const names = new Map(cellTitles);
@@ -1720,6 +1740,7 @@ export function App() {
     // the names are translated: a change of language makes them again
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cellTitles, gui.state.features, gui.catalog, language]);
+  const inspectorPanel = <Inspector selection={selection} sync={syncState} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">

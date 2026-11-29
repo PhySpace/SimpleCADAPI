@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { JsonTree } from "@/components/JsonTree";
 import type { SelectionItem } from "@/lib/selection";
+import type { SyncState } from "@/lib/selection-sync";
 import { MANUAL_MODE } from "@/lib/manual-mode";
 import { measureItem, measureMany, measurePair, type MeasureRow } from "@/lib/measure";
 import { t } from "@/i18n";
@@ -9,13 +10,18 @@ import { t } from "@/i18n";
 /** Right-hand inspector: what is selected in the viewport, each item with
  * the variable the selection cell assigns it to and its data as a tree. */
 /** `sketches`: the named values picked with the sketch selection mode, sketches and 3D curves (`kind`: the badge). */
-export function Inspector({ selection, sketches = [] }: { selection: SelectionItem[]; sketches?: { name: string; kind?: "sketch" | "curve" | "surface"; rows: { label: string; value: string }[] }[] }) {
+export function Inspector({ selection, sketches = [], sync = "idle" }: { selection: SelectionItem[]; sync?: SyncState; sketches?: { name: string; kind?: "sketch" | "curve" | "surface"; rows: { label: string; value: string }[] }[] }) {
   const count = selection.length + sketches.length;
   return (
     <div className="flex h-full flex-col">
       <div className="flex h-9 shrink-0 cursor-move items-center justify-between gap-2 border-b-2 border-border pl-3 pr-10" data-drag-handle title={t("Drag to move · double-click to put it back")}>
         <span className="label shrink-0 text-foreground">{t("selection")}</span>
         <span className="flex items-center gap-2">
+          {selection.length > 0 && sync !== "idle" && (
+            <span data-testid="selection-sync" className={`label truncate ${sync === "failed" ? "text-destructive" : sync === "synced" ? "text-foreground" : ""}`}>
+              {sync === "synced" ? t("sent to AI ✓") : sync === "failed" ? t("not sent to AI, pick again") : t("sending to AI…")}
+            </span>
+          )}
           {count > 0 && <span className="label">{count}</span>}
         </span>
       </div>
