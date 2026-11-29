@@ -63,7 +63,7 @@ import { useTheme } from "@/lib/theme";
 import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selection";
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
-import { fetchFeatureFaces, type FaceRef } from "@/lib/feature-faces";
+import { fetchStepFaces, stepHighlight, type StepFaces } from "@/lib/feature-faces";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
@@ -1577,54 +1577,74 @@ export function App() {
   };
   handleEditFeatureRef.current = handleEditFeature;
 
-  // A step of the tree shown on the model: the faces it left on the finished part (found by their tags), while the pointer is
-  // on its row or pinned by a click on it.  Only a highlight: the selection (what the AI is given) stays as it is.
-  const [pinnedFeature, setPinnedFeature] = useState<string | null>(null);
-  const [hoverFeature, setHoverFeature] = useState<string | null>(null);
-  const activeFeature = hoverFeature ?? pinnedFeature;
-  // asked of the server once per step and model (the live model carries no tags); null while the answer is on its way
-  const [activeFaces, setActiveFaces] = useState<FaceRef[] | null>(null);
-  const featureFaceCache = useRef(new Map<string, FaceRef[]>());
+  // A step of the tree shown on the model: the faces it made on the finished part (found by the recorded history), while
+  // the pointer is on its row or pinned by a click on it (both by cell).  Only a highlight: the selection (what the AI is
+  // given) stays as it is.
+  const [pinnedStep, setPinnedStep] = useState<string | null>(null);
+  const [hoverStep, setHoverStep] = useState<string | null>(null);
+  const activeStep = hoverStep ?? pinnedStep;
+  // asked of the server once per step and model (the live model carries no history); null while the answer is on its way
+  const [activeFound, setActiveFound] = useState<StepFaces | null>(null);
+  const stepFaceCache = useRef(new Map<string, StepFaces>());
   useEffect(() => {
-    featureFaceCache.current.clear(); // a new model: new faces
+    stepFaceCache.current.clear(); // a new model: new faces
   }, [sceneVersion]);
   useEffect(() => {
-    if (!activeFeature) {
-      setActiveFaces(null);
+    if (!activeStep) {
+      setActiveFound(null);
       return;
     }
-    const known = featureFaceCache.current.get(activeFeature);
+    const known = stepFaceCache.current.get(activeStep);
     if (known) {
-      setActiveFaces(known);
+      setActiveFound(known);
       return;
     }
-    setActiveFaces(null);
+    setActiveFound(null);
     let live = true;
-    void fetchFeatureFaces(activeFeature)
-      .catch(() => [])
-      .then((faces) => {
-        featureFaceCache.current.set(activeFeature, faces);
-        if (live) setActiveFaces(faces);
+    void fetchStepFaces(activeStep)
+      .catch(() => ({ faces: [], nodes: [] }))
+      .then((found) => {
+        stepFaceCache.current.set(activeStep, found);
+        if (live) setActiveFound(found);
       });
     return () => {
       live = false;
     };
-  }, [activeFeature, sceneVersion]);
+  }, [activeStep, sceneVersion]);
+  const activeHighlight = useMemo(() => {
+    if (!activeFound || !activeStep) return null;
+    // a step that made the part on screen without faces of its own (a move, a scale) lights up the part as a whole
+    const shownPart = gui.state.product?.body ?? gui.state.tip;
+    const step = gui.state.features.find((feature) => feature.cell === activeStep);
+    return stepHighlight(activeFound, Boolean(step && shownPart && step.makes.includes(shownPart)));
+  }, [activeFound, activeStep, gui.state.product, gui.state.tip, gui.state.features]);
   useEffect(() => {
     const view = viewRef.current;
-    if (!view || !activeFaces?.length) return;
-    for (const face of activeFaces) view.addMark(face.nodeId, face.entityId, FEATURE_FACE_COLOR);
-    return () => activeFaces.forEach((face) => view.removeMark(`${face.nodeId}::${face.entityId}`));
-  }, [activeFaces]);
+    if (!view || !activeHighlight) return;
+    // a whole part is marked by its solid entity (a mark without an entity draws nothing)
+    const solids = activeHighlight.wholeNodes.flatMap((nodeId) => {
+      const node = view.nodes.find((item) => item.node_id === nodeId);
+      return (view.sidecarFor(node)?.entities ?? []).filter((entity) => entity.kind === "solid").map((entity) => ({ node: nodeId, entity: entity.entity_id }));
+    });
+    const marks = [...activeHighlight.faces.map((face) => ({ node: face.nodeId, entity: face.entityId })), ...solids];
+    for (const mark of marks) view.addMark(mark.node, mark.entity, FEATURE_FACE_COLOR);
+    return () => marks.forEach((mark) => view.removeMark(`${mark.node}::${mark.entity}`));
+  }, [activeHighlight]);
   // another notebook: what the tree showed or said was about the old one
   useEffect(() => {
-    setPinnedFeature(null);
-    setHoverFeature(null);
+    setPinnedStep(null);
+    setHoverStep(null);
     setUnsureCells([]);
   }, [currentPath]);
   const treeShow = useMemo<TreeShow>(
-    () => ({ pinned: pinnedFeature, hover: hoverFeature, faces: activeFaces?.length ?? null, onPin: setPinnedFeature, onHover: setHoverFeature }),
-    [pinnedFeature, hoverFeature, activeFaces],
+    () => ({
+      pinned: pinnedStep,
+      hover: hoverStep,
+      found: activeHighlight ? { faces: activeHighlight.faces.length, whole: activeHighlight.whole } : null,
+      onPin: setPinnedStep,
+      onHover: setHoverStep,
+    }),
+    [pinnedStep, hoverStep, activeHighlight],
   );
   const treeSketches = useMemo<TreeSketches>(
     () => ({

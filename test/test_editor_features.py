@@ -874,17 +874,9 @@ def test_undo_puts_a_deleted_step_back_in_its_place_and_says_when_that_place_is_
         server.should_exit = True
 
 
-def test_a_feature_tag_names_that_features_faces_only():
-    from simplecadapi.runtime.live import is_feature_tag
-
-    assert is_feature_tag("box.top", "box")
-    assert not is_feature_tag("box_2.top", "box")
-    assert not is_feature_tag("face.box.top", "box")
-    assert not is_feature_tag("box", "box")
-
-
-def test_the_faces_a_feature_left_on_the_model_are_found_by_their_tags(tmp_path):
-    """The feature tree lights up a step's faces: the box's six faces (the cut keeps their tags), the hole's wall for the cut."""
+def test_the_faces_a_step_made_on_the_model_are_found_by_its_recorded_history(tmp_path):
+    """The feature tree lights up a step's faces: the box's six (the cut keeps them), the hole's wall for the cut, none for a
+    scale (it made no face of its own; the part's nodes come back to light it up whole), and code written by hand alike."""
     import threading
 
     import uvicorn
@@ -905,15 +897,22 @@ def test_the_faces_a_feature_left_on_the_model_are_found_by_their_tags(tmp_path)
         _wait_idle(state)
         service.add({"spec": "cylinder", "values": {"radius": 5.0, "height": 30.0, "origin": [0.0, 0.0, -10.0], "operation": "cut", "target": "box"}})
         _wait_idle(state)
+        service.add({"spec": "scale", "values": {"body": "cylinder", "factor": 0.5}})
+        _wait_idle(state)
         state.settle()  # builds the preview the faces are looked up in, as a settle after a run does
         _wait_idle(state)
-        box = state.kernel.feature_faces("box")
-        hole = state.kernel.feature_faces("cylinder")
-        assert len({face["entity_id"] for face in box}) == 6
-        assert len({face["entity_id"] for face in hole}) == 1
-        assert all(face["entity_id"].split("/face/")[1].startswith("face_") for face in box + hole)
-        assert not {face["entity_id"] for face in box} & {face["entity_id"] for face in hole}
-        assert state.kernel.feature_faces("fillet") == []
+
+        def faces(slug):
+            cell = next(f["cell"] for f in service.snapshot()["features"] if f["slug"] == slug)
+            key = next(c["key"] for c in state.cells if c["id"] == cell)
+            return state.kernel.step_faces([key, key.split(".", 1)[0]])
+
+        box, hole, scale = faces("box"), faces("cylinder"), faces("scale")
+        assert len({face["entity_id"] for face in box["faces"]}) == 6
+        assert len({face["entity_id"] for face in hole["faces"]}) == 1
+        assert not {face["entity_id"] for face in box["faces"]} & {face["entity_id"] for face in hole["faces"]}
+        assert scale["faces"] == [] and scale["nodes"]
+        assert state.kernel.step_faces(["nothing_made_this"]) == {"faces": [], "nodes": box["nodes"]}
     finally:
         if state.kernel is not None:
             state.kernel.stop()

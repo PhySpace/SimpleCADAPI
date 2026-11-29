@@ -2183,19 +2183,22 @@ def create_app(state: WorkspaceState) -> Starlette:
         return JSONResponse({"ok": True, "request": made})
 
     async def feature_faces(request: Request) -> JSONResponse:
-        """``?slug=``: the faces of the model on screen that this feature made (by their tags), for the feature tree to
-        light up; ``{"faces": [{node_id, entity_id}]}``, empty when none can be told apart."""
-        slug = request.query_params.get("slug", "")
-        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", slug):
-            return JSONResponse({"error": "slug: a feature's name"}, status_code=400)
+        """``?cell=``: the faces of the model on screen that this step made (by the recorded history), for the feature tree
+        to light up: ``{"faces": [{node_id, entity_id}], "nodes": [...]}``, no faces when it made none of the finished part
+        (``nodes``: the scene nodes of the part, to light it up whole for a step that moved or scaled it)."""
+        cell = next((c for c in state.cells if c["id"] == request.query_params.get("cell", "")), None)
+        if cell is None or not cell.get("key"):
+            return JSONResponse({"error": "cell: the id of a cell of the open notebook"}, status_code=400)
         kernel = state.kernel
         if kernel is None:
-            return JSONResponse({"faces": []})
+            return JSONResponse({"faces": [], "nodes": []})
         try:
-            faces = await asyncio.to_thread(kernel.feature_faces, slug)
+            # a feature cell records under its slug (runtime/cells.py feature_of_key), any other cell under its key
+            key = str(cell["key"])
+            found = await asyncio.to_thread(kernel.step_faces, [key, key.split(".", 1)[0]])
         except Exception as error:  # noqa: BLE001 - a highlight that fails says nothing is shown
-            return JSONResponse({"faces": [], "error": str(error)[:200]})
-        return JSONResponse({"faces": faces})
+            return JSONResponse({"faces": [], "nodes": [], "error": str(error)[:200]})
+        return JSONResponse(found)
 
     async def features_state(request: Request) -> JSONResponse:
         """The features of the open notebook, its bodies, the product, and the defaults a form opens with."""
