@@ -948,3 +948,57 @@ def test_a_value_kept_right_after_it_was_sent_is_the_one_written(tmp_path):
         if state.kernel is not None:
             state.kernel.stop()
         server.should_exit = True
+
+
+def test_the_undo_history_is_kept_across_a_restart_of_the_editor_while_it_fits_the_notebook(tmp_path):
+    """Restarted, the editor still undoes what was done before; a notebook changed elsewhere since starts a new history."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "plate", "part")
+
+    def editor(port):
+        state = WorkspaceState(tmp_path)
+        state.port = port
+        server = uvicorn.Server(uvicorn.Config(create_app(state), port=port, log_level="error"))
+        threading.Thread(target=server.run, daemon=True).start()
+        state.hub.attach_loop(__import__("asyncio").new_event_loop())
+        state.start_kernel(path)
+        return state, server
+
+    state, server = editor(17739)
+    try:
+        before = path.read_text()
+        state.features.add({"spec": "box", "values": {"width": 20.0, "height": 10.0, "depth": 5.0}})
+        _wait_idle(state)
+        # a pick writes the selection cell, which is in no history: it must not make the history look stale
+        state.cell_command("insert", {"code": "# ---- selection ----\nselected_item = None", "run": False})
+        _wait_idle(state)
+    finally:
+        state.kernel.stop()
+        server.should_exit = True
+
+    state, server = editor(17740)  # the editor started again
+    try:
+        assert state.features.snapshot()["undo"] == 1
+        state.features.undo()
+        _wait_idle(state)
+        assert "make_box_rsolid" not in path.read_text()
+        state.features.redo()
+        _wait_idle(state)
+        assert "make_box_rsolid" in path.read_text()
+    finally:
+        state.kernel.stop()
+        server.should_exit = True
+
+    path.write_text(before)  # changed outside the editor (by hand, or by an agent with the editor closed)
+    state, server = editor(17741)
+    try:
+        assert state.features.snapshot()["undo"] == 0
+    finally:
+        state.kernel.stop()
+        server.should_exit = True
