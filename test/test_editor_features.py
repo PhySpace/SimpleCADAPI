@@ -917,3 +917,34 @@ def test_the_faces_a_step_made_on_the_model_are_found_by_its_recorded_history(tm
         if state.kernel is not None:
             state.kernel.stop()
         server.should_exit = True
+
+
+def test_a_value_kept_right_after_it_was_sent_is_the_one_written(tmp_path):
+    """A number typed and Enter at once: the keep must write that number, not the one before (it may still be in the slider
+    batch when the keep arrives)."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "bracket", "sample")
+    state = WorkspaceState(tmp_path)
+    state.port = 17738
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        state.features.add({"spec": "hole", "values": {"position": [0.0, 0.0, 10.0], "direction": "-z", "diameter": 8.0, "depth": 12.0}})
+        _wait_idle(state)
+        state._rebuild_min_interval = 0.5  # a slow batch, so the keep surely arrives while the value is still on its way
+        state._enqueue_params(state.kernel, {"HOLE_DIAMETER": 9.5})
+        state._commit(state.kernel, ["HOLE_DIAMETER"], revert=False)
+        _wait_idle(state)
+        assert "default=9.5" in path.read_text()
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
