@@ -1473,5 +1473,9 @@
   "{{count}} × {{shape}}": "{{count}} 个{{shape}}",
   "Click inside a shape to make it the outline; Shift+click makes it a hole or not.": "点击某个形状里面，把它设为外轮廓；按住 Shift 点击，把它设为孔或取消孔。",
   "outline: {{shape}}": "外轮廓：{{shape}}",
-  "hole: {{shape}}": "孔：{{shape}}"
+  "hole: {{shape}}": "孔：{{shape}}",
+  "Missed the point by a little: click right on it to pick it.": "差一点没点中那个点：要选它，请正好点在点上。",
+  "The outline is now the {{shape}}. Not what you meant? Click inside the other shape.": "外轮廓换成了「{{shape}}」，拉伸时会做成这个形状。不是你想要的？点一下原来那个形状里面就能换回来。",
+  "The {{shape}} is now a hole.": "「{{shape}}」现在是孔了。",
+  "The {{shape}} is no longer a hole.": "「{{shape}}」不再是孔了。"
 }
