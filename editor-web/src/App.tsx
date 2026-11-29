@@ -9,7 +9,7 @@ import { selectionAnchorMm } from "@/lib/selection-anchor";
 import { SketchScene } from "@/components/SketchScene";
 import { CommandBar } from "@/components/CommandBar";
 import { FEATURE_ICONS } from "@/components/feature-icons";
-import { FeatureTree, type TreeSketches } from "@/components/FeatureTree";
+import { FeatureTree, type TreeShow, type TreeSketches } from "@/components/FeatureTree";
 import { assemblyCommands, commandsFromSpecs, fitScore, plainLabel, selectionContext, selectionHint, visibleCommands, whenFor, type Command } from "@/lib/commands";
 import { ModeSwitch, type EditorMode } from "@/components/ModeSwitch";
 import { MANUAL_MODE } from "@/lib/manual-mode";
@@ -63,6 +63,7 @@ import { useTheme } from "@/lib/theme";
 import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selection";
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
+import { fetchFeatureFaces, type FaceRef } from "@/lib/feature-faces";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
@@ -91,6 +92,8 @@ const MODES = ALL_MODES.filter((item) => MANUAL_MODE || item.mode !== "sketch");
  * selection into the notebook (see `selection.set`). */
 /** The tabs of each mode; the workspace tab is in both (opening or making a notebook is not a code-only thing). */
 const MANUAL_TABS = ["features", "assembly"];
+/** The faces of the step the feature tree points at (blue: apart from the orange of the selection). */
+const FEATURE_FACE_COLOR = "#2f6fe4";
 const CODE_TABS = ["notebook", "module"];
 
 export function App() {
@@ -1574,6 +1577,55 @@ export function App() {
   };
   handleEditFeatureRef.current = handleEditFeature;
 
+  // A step of the tree shown on the model: the faces it left on the finished part (found by their tags), while the pointer is
+  // on its row or pinned by a click on it.  Only a highlight: the selection (what the AI is given) stays as it is.
+  const [pinnedFeature, setPinnedFeature] = useState<string | null>(null);
+  const [hoverFeature, setHoverFeature] = useState<string | null>(null);
+  const activeFeature = hoverFeature ?? pinnedFeature;
+  // asked of the server once per step and model (the live model carries no tags); null while the answer is on its way
+  const [activeFaces, setActiveFaces] = useState<FaceRef[] | null>(null);
+  const featureFaceCache = useRef(new Map<string, FaceRef[]>());
+  useEffect(() => {
+    featureFaceCache.current.clear(); // a new model: new faces
+  }, [sceneVersion]);
+  useEffect(() => {
+    if (!activeFeature) {
+      setActiveFaces(null);
+      return;
+    }
+    const known = featureFaceCache.current.get(activeFeature);
+    if (known) {
+      setActiveFaces(known);
+      return;
+    }
+    setActiveFaces(null);
+    let live = true;
+    void fetchFeatureFaces(activeFeature)
+      .catch(() => [])
+      .then((faces) => {
+        featureFaceCache.current.set(activeFeature, faces);
+        if (live) setActiveFaces(faces);
+      });
+    return () => {
+      live = false;
+    };
+  }, [activeFeature, sceneVersion]);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !activeFaces?.length) return;
+    for (const face of activeFaces) view.addMark(face.nodeId, face.entityId, FEATURE_FACE_COLOR);
+    return () => activeFaces.forEach((face) => view.removeMark(`${face.nodeId}::${face.entityId}`));
+  }, [activeFaces]);
+  // another notebook: what the tree showed or said was about the old one
+  useEffect(() => {
+    setPinnedFeature(null);
+    setHoverFeature(null);
+    setUnsureCells([]);
+  }, [currentPath]);
+  const treeShow = useMemo<TreeShow>(
+    () => ({ pinned: pinnedFeature, hover: hoverFeature, faces: activeFaces?.length ?? null, onPin: setPinnedFeature, onHover: setHoverFeature }),
+    [pinnedFeature, hoverFeature, activeFaces],
+  );
   const treeSketches = useMemo<TreeSketches>(
     () => ({
       infos: sketchList,
@@ -1653,6 +1705,7 @@ export function App() {
                   onUndo={undo}
                   onRedo={redo}
                   sketches={treeSketches}
+                  show={treeShow}
                 />
               </TabsContent>
               <TabsContent value="assembly" className="min-h-0">

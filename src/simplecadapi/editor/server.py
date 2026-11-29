@@ -2193,6 +2193,21 @@ def create_app(state: WorkspaceState) -> Starlette:
             return JSONResponse({"ok": False, "error": str(error)}, status_code=400)
         return JSONResponse({"ok": True, "request": made})
 
+    async def feature_faces(request: Request) -> JSONResponse:
+        """``?slug=``: the faces of the model on screen that this feature made (by their tags), for the feature tree to
+        light up; ``{"faces": [{node_id, entity_id}]}``, empty when none can be told apart."""
+        slug = request.query_params.get("slug", "")
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", slug):
+            return JSONResponse({"error": "slug: a feature's name"}, status_code=400)
+        kernel = state.kernel
+        if kernel is None:
+            return JSONResponse({"faces": []})
+        try:
+            faces = await asyncio.to_thread(kernel.feature_faces, slug)
+        except Exception as error:  # noqa: BLE001 - a highlight that fails says nothing is shown
+            return JSONResponse({"faces": [], "error": str(error)[:200]})
+        return JSONResponse({"faces": faces})
+
     async def features_state(request: Request) -> JSONResponse:
         """The features of the open notebook, its bodies, the product, and the defaults a form opens with."""
         return JSONResponse(await asyncio.to_thread(state.features.snapshot))
@@ -2479,6 +2494,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         Route("/api/assembly/parts", assembly_parts, methods=["GET"]),
         Route("/api/requests", requests_list, methods=["GET"]),
         Route("/api/requests", requests_submit, methods=["POST"]),
+        Route("/api/features/faces", feature_faces, methods=["GET"]),
         Route("/api/features", features_state, methods=["GET"]),
         Route("/api/features", features_command, methods=["POST"]),
         Route("/api/workspace", workspace_list, methods=["GET"]),

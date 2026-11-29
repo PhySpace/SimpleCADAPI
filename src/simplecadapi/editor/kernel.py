@@ -705,6 +705,22 @@ class MarimoKernel:
                     return None
         return None
 
+    def feature_faces(self, slug: str) -> list[dict]:
+        """The faces of the scene last previewed that the feature *slug* made (by their tags), as ``{node_id, entity_id}``."""
+        result = self.execute(
+            "import json as _json\n"
+            "from simplecadapi.runtime.live import preview_feature_faces as _faces\n"
+            f"print('SCA-FACES', _json.dumps(_faces({slug!r})))\n"
+        )
+        for line in (result.get("log") or "").splitlines():
+            if line.startswith("SCA-FACES "):
+                try:
+                    faces = json.loads(line[len("SCA-FACES "):])
+                except json.JSONDecodeError:
+                    return []
+                return faces if isinstance(faces, list) else []
+        return []
+
     def refine_preview(self, keys: list[str], linear_tolerance: float, angular_tolerance: float) -> bytes | None:
         """The parts *keys* of the scene last previewed, tessellated at the given tolerances (level of detail): an
         encoded preview with no nodes, or ``None`` when the kernel has no preview or the call failed."""

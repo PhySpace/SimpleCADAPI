@@ -1435,5 +1435,6 @@
   "{{names}} came back, but maybe not in its old place: check the order of the steps.": "{{names}}已经放回去了，但位置可能和原来不一样，请看一下步骤的顺序对不对。",
   "a step": "一个步骤",
   "There are {{count}} separate shapes, and a part is one piece. Which one is the part?": "现在有 {{count}} 个互不相连的形状，但一个零件只能是一整块。哪个是零件？",
-  "To make them one piece, join them: Boolean → Union.": "想让它们连成一整块：用「布尔运算 → 合并」。"
+  "To make them one piece, join them: Boolean → Union.": "想让它们连成一整块：用「布尔运算 → 合并」。",
+  "This step left no faces that can be told apart on the model (a fillet, for example, or a step written as code).": "这一步在模型上没有留下认得出的面（比如圆角，或者用代码写的步骤），所以没法标出来。"
 }
