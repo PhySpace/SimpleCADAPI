@@ -1583,41 +1583,42 @@ export function App() {
   const [pinnedStep, setPinnedStep] = useState<string | null>(null);
   const [hoverStep, setHoverStep] = useState<string | null>(null);
   const activeStep = hoverStep ?? pinnedStep;
-  // asked of the server once per step and model (the live model carries no history); null while the answer is on its way
-  const [activeFound, setActiveFound] = useState<StepFaces | null>(null);
-  const stepFaceCache = useRef(new Map<string, StepFaces>());
+  // Asked of the server once per step and model (the live model carries no history), kept per step: what is shown for one
+  // row is never another row's answer (an answer still on its way is no answer yet).
+  const [stepFaces, setStepFaces] = useState<ReadonlyMap<string, StepFaces>>(new Map());
+  const askedSteps = useRef(new Set<string>());
+  const faceVersion = useRef(sceneVersion);
   useEffect(() => {
-    stepFaceCache.current.clear(); // a new model: new faces
+    faceVersion.current = sceneVersion; // a new model: new faces
+    askedSteps.current = new Set();
+    setStepFaces(new Map());
   }, [sceneVersion]);
   useEffect(() => {
-    if (!activeStep) {
-      setActiveFound(null);
-      return;
+    for (const cell of [pinnedStep, hoverStep]) {
+      if (!cell || stepFaces.has(cell) || askedSteps.current.has(cell)) continue;
+      askedSteps.current.add(cell);
+      const version = faceVersion.current;
+      void fetchStepFaces(cell)
+        .catch(() => ({ faces: [], nodes: [] }))
+        .then((found) => {
+          if (faceVersion.current === version) setStepFaces((previous) => new Map(previous).set(cell, found));
+        });
     }
-    const known = stepFaceCache.current.get(activeStep);
-    if (known) {
-      setActiveFound(known);
-      return;
-    }
-    setActiveFound(null);
-    let live = true;
-    void fetchStepFaces(activeStep)
-      .catch(() => ({ faces: [], nodes: [] }))
-      .then((found) => {
-        stepFaceCache.current.set(activeStep, found);
-        if (live) setActiveFound(found);
-      });
-    return () => {
-      live = false;
-    };
-  }, [activeStep, sceneVersion]);
-  const activeHighlight = useMemo(() => {
-    if (!activeFound || !activeStep) return null;
-    // a step that made the part on screen without faces of its own (a move, a scale) lights up the part as a whole
-    const shownPart = gui.state.product?.body ?? gui.state.tip;
-    const step = gui.state.features.find((feature) => feature.cell === activeStep);
-    return stepHighlight(activeFound, Boolean(step && shownPart && step.makes.includes(shownPart)));
-  }, [activeFound, activeStep, gui.state.product, gui.state.tip, gui.state.features]);
+  }, [pinnedStep, hoverStep, stepFaces]);
+  const highlightOf = useCallback(
+    (cell: string | null) => {
+      const found = cell ? stepFaces.get(cell) : undefined;
+      if (!found) return null;
+      // a step that made the part on screen without faces of its own (a move, a scale) lights up the part as a whole
+      const shownPart = gui.state.product?.body ?? gui.state.tip;
+      const step = gui.state.features.find((feature) => feature.cell === cell);
+      return stepHighlight(found, Boolean(step && shownPart && step.makes.includes(shownPart)));
+    },
+    [stepFaces, gui.state.product, gui.state.tip, gui.state.features],
+  );
+  // the model shows the row under the pointer, else the clicked one; the clicked row's own note is about the clicked row
+  const activeHighlight = useMemo(() => highlightOf(activeStep), [highlightOf, activeStep]);
+  const pinnedHighlight = useMemo(() => highlightOf(pinnedStep), [highlightOf, pinnedStep]);
   useEffect(() => {
     const view = viewRef.current;
     if (!view || !activeHighlight) return;
@@ -1640,11 +1641,11 @@ export function App() {
     () => ({
       pinned: pinnedStep,
       hover: hoverStep,
-      found: activeHighlight ? { faces: activeHighlight.faces.length, whole: activeHighlight.whole } : null,
+      found: pinnedHighlight ? { faces: pinnedHighlight.faces.length, whole: pinnedHighlight.whole } : null,
       onPin: setPinnedStep,
       onHover: setHoverStep,
     }),
-    [pinnedStep, hoverStep, activeHighlight],
+    [pinnedStep, hoverStep, pinnedHighlight],
   );
   const treeSketches = useMemo<TreeSketches>(
     () => ({
