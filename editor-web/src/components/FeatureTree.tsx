@@ -118,7 +118,8 @@ function FailureNote({ name, texts }: { name: string; texts: string[] }) {
 
 /** The sketches of the notebook as the tree shows them: visibility (an eye), selection and the hover shared with the viewport. */
 /** A step pointed at in the tree, shown on the model (App finds its faces): `pinned` by a click, `hover` while the pointer is on
- * its row (by cell); `found`: what was lit up for the step shown (null: not known yet), its own faces or the whole part. */
+ * its row (by cell); `found`: what is lit up for the pinned step (null: not known yet), its own faces or the whole part.
+ * Hovering only lights up the model; the text of the rows changes on a click alone, so nothing moves under the pointer. */
 export type TreeShow = {
   pinned: string | null;
   hover: string | null;
@@ -292,7 +293,7 @@ export function FeatureTree({
               // a step that is not a sketch: pointed at, its faces light up on the model
               const pinned = !sketch && show?.pinned === feature.cell;
               const hovered = !sketch && show?.hover === feature.cell;
-              // while the pointer is on another row, that row is the one shown: the pinned one steps back (no double marking)
+              // while the pointer is on another row, the model shows that one: the pinned row's bar steps back (no double marking)
               const shownHere = hovered || (pinned && !show?.hover);
               return (
                 <li
@@ -390,7 +391,7 @@ export function FeatureTree({
                       <Trash2 />
                     </Button>
                   </div>
-                  {shownHere && show?.found && show.found.faces === 0 && (
+                  {pinned && show?.found && show.found.faces === 0 && (
                     <p className="mt-1 pl-[22px] text-[11px] text-muted-foreground" data-testid="tree-no-faces">
                       {show.found.whole
                         ? t("This step made no new faces: it changed the whole part (moved or scaled it, for example), so the whole part is lit up.")
