@@ -219,3 +219,26 @@ def test_only_the_cells_the_agents_own_commands_touched_go_into_its_undo_step(tm
     # nothing touched (the agent changed nothing, or only the person edited meanwhile): nothing is recorded
     service._record_changes(8, [{"id": "a", "code": "a = 0"}], state.notebook)
     assert len(state.features.calls) == 1
+
+
+@pytest.mark.parametrize("tag", [None, "7"])
+def test_sca_sends_the_request_id_of_the_agent_that_runs_it_and_nothing_without_one(tag, monkeypatch):
+    # the real `sca` call, not a stand-in: it must work with and without the variable the editor sets for its agent
+    import io
+
+    from simplecadapi.editor import cli
+
+    sent = {}
+
+    class Opener:
+        def open(self, request, timeout=None):
+            sent.update({k.lower(): v for k, v in request.header_items()})
+            return io.BytesIO(b'{"ok": true}')
+
+    monkeypatch.setattr(cli, "_opener", lambda: Opener())
+    if tag is None:
+        monkeypatch.delenv("SCA_AGENT_REQUEST", raising=False)
+    else:
+        monkeypatch.setenv("SCA_AGENT_REQUEST", tag)
+    assert cli._call("http://127.0.0.1:1", "/api/cells") == {"ok": True}
+    assert sent.get("x-sca-agent-request") == tag
