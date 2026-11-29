@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { ChevronsRight, ScanSearch } from "lucide-react";
 
+import { useFloatingDrag } from "@/lib/useFloatingDrag";
 import { useSizeTransition } from "@/lib/useSizeTransition";
 import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
@@ -55,12 +56,19 @@ export function FloatingPanels({
 }) {
   const [inspectorOpen, setInspectorOpen] = useRemembered("sca.floating.inspector");
   const inspectorBox = useSizeTransition<HTMLDivElement>(inspectorOpen);
+  // the person moves these out of each other's way: the inspector by its header, the notice anywhere on it
+  const inspectorDrag = useFloatingDrag("sca.floating.inspector.at");
+  const noticeDrag = useFloatingDrag("sca.floating.notice.at", { anywhere: true });
   return (
     <div inert={locked} className={cn("pointer-events-none absolute inset-0 z-[5]", locked && "opacity-40")} data-testid="floating-panels">
       {!task && leftNotice && <div className="pointer-events-none absolute left-2 top-14 flex w-[min(420px,45%)] flex-col">{leftNotice}</div>}
       <div className="pointer-events-none absolute bottom-16 right-2 top-[156px] flex w-[min(300px,34%)] flex-col items-end gap-2">
         <div
-          ref={inspectorBox}
+          {...inspectorDrag.bind}
+          ref={(element: HTMLDivElement | null) => {
+            inspectorBox.current = element;
+            inspectorDrag.bind.ref(element);
+          }}
           className={cn(CARD, "relative flex flex-col overflow-hidden", inspectorOpen ? "max-h-[70%] w-full" : "hover:bg-accent")}
           data-testid={inspectorOpen ? "floating-inspector" : undefined}
         >
@@ -84,7 +92,11 @@ export function FloatingPanels({
             </button>
           )}
         </div>
-        {rightNotice && <div className="w-full">{rightNotice}</div>}
+        {rightNotice && (
+          <div className="pointer-events-auto w-full cursor-move" title={t("Drag to move · double-click to put it back")} {...noticeDrag.bind}>
+            {rightNotice}
+          </div>
+        )}
       </div>
       {!task && (
         <div className={cn(CARD, "scroll-row absolute left-1/2 top-2 max-w-[calc(100%-1rem)] -translate-x-1/2 items-center gap-1 px-1 py-1")} data-testid="selection-kinds">

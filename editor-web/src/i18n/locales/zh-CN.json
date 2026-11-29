@@ -1359,6 +1359,7 @@
   "Total length": "总长度",
   "vertex": "顶点",
   "component": "组件",
+  "Drag to move · double-click to put it back": "拖动可移动 · 双击放回原处",
   "{{kind}} at ({{at}}), {{size}} {{unit}}": "{{kind}}，位置 ({{at}})，{{size}} {{unit}}",
   "cylinder": "圆柱面",
   "bspline": "自由曲面",

@@ -13,9 +13,11 @@ export function Inspector({ selection, sketches = [] }: { selection: SelectionIt
   const count = selection.length + sketches.length;
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b-2 border-border pl-3 pr-10">
-        <span className="label text-foreground">{t("selection")}</span>
-        {count > 0 && <span className="label">{count}</span>}
+      <div className="flex h-9 shrink-0 cursor-move items-center justify-between gap-2 border-b-2 border-border pl-3 pr-10" data-drag-handle title={t("Drag to move · double-click to put it back")}>
+        <span className="label shrink-0 text-foreground">{t("selection")}</span>
+        <span className="flex items-center gap-2">
+          {count > 0 && <span className="label">{count}</span>}
+        </span>
       </div>
       <ScrollArea className="min-h-0 flex-1">
         {count === 0 ? (
