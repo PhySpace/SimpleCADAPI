@@ -203,28 +203,30 @@ export function FeatureTree({
         <UndoRedo state={state} busy={busy} onUndo={onUndo} onRedo={onRedo} />
       </div>
       {stale && state.tip && (
-        <div className="flex items-center gap-2 border-b-2 border-focus bg-accent px-3 py-1.5 text-[11px]">
-          <span className="min-w-0 flex-1">
-            {t("The finished part is the result of {{name}}.", { name: bodyName(stale.body) })}
-          </span>
-          <Button type="button" size="sm" className="h-6 px-2" disabled={busy} onClick={() => onUseProduct(state.tip as string)}>
+        <div className="space-y-1.5 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]">
+          <p>{t("The finished part is the result of {{name}}.", { name: bodyName(stale.body) })}</p>
+          <Button type="button" size="sm" className="h-7 px-2.5" disabled={busy} onClick={() => onUseProduct(state.tip as string)}>
             {t("use {{body}} instead", { body: bodyName(state.tip as string) })}
           </Button>
         </div>
       )}
       {!state.product && state.open.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2 border-b-2 border-focus bg-accent px-3 py-1.5 text-[11px]">
-          <span className="min-w-0 flex-1">{t("{{count}} solids are open, and a Part holds exactly one solid. Choose the part:", { count: state.open.length })}</span>
-          {state.open.map((body) => (
-            <Button key={body} type="button" size="sm" className="h-6 px-2" disabled={busy} onClick={() => onUseProduct(body)}>
-              {t("use {{body}}", { body: bodyName(body) })}
-            </Button>
-          ))}
+        // the words on their own lines, the choices under them: side by side, a narrow panel squeezed the text into a column
+        <div className="space-y-1.5 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]" data-testid="tree-choose-part">
+          <p>{t("There are {{count}} separate shapes, and a part is one piece. Which one is the part?", { count: state.open.length })}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {state.open.map((body) => (
+              <Button key={body} type="button" size="sm" className="h-7 px-2.5" disabled={busy} onClick={() => onUseProduct(body)}>
+                {t("use {{body}}", { body: bodyName(body) })}
+              </Button>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground">{t("To make them one piece, join them: Boolean → Union.")}</p>
         </div>
       )}
       {error && <div className="border-b border-fail px-3 py-1 text-[11px] text-fail" title={error}>{plainGuiError(error)}</div>}
       {unsure.length > 0 && (
-        <div className="flex items-start gap-2 border-b border-focus bg-accent px-3 py-1 text-[11px]" data-testid="tree-unsure">
+        <div className="flex items-start gap-2 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]" data-testid="tree-unsure">
           <span className="min-w-0 flex-1">
             {t("{{names}} came back, but maybe not in its old place: check the order of the steps.", {
               names: unsureNames(unsure).join(t(", ")),
