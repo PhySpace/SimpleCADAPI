@@ -1289,5 +1289,10 @@
   "{{who}}: the drive is a number": "{{who}}：驱动值必须是数字",
   "{{who}}: the lower limit must be below the upper one": "{{who}}：下限必须小于上限",
   "{{who}}: {{field}} is required": "{{who}}：需要填写{{field}}",
-  "{{who}}: {{field}} must be greater than zero": "{{who}}：{{field}}必须大于零"
+  "{{who}}: {{field}} must be greater than zero": "{{who}}：{{field}}必须大于零",
+  "rectangle": "矩形",
+  "Rectangle: one corner, then the opposite corner (four lines kept horizontal and vertical)": "矩形：先点一个角，再点对角（四条边自动保持水平和竖直）",
+  "Click the first corner.": "点击第一个角。",
+  "Click the opposite corner.": "点击对角。",
+  "Width and height: must not be zero": "宽和高：不能为零"
 }

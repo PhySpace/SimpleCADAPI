@@ -4,12 +4,12 @@
 import type { Spot } from "@/lib/sketch";
 import { t } from "@/i18n";
 
-export type TypedTool = "point" | "line" | "circle" | "arc" | "spline";
-export type TypedDraft = { tool: "line"; from: Spot } | { tool: "circle"; center: Spot } | { tool: "arc"; center: Spot; start?: Spot } | { tool: "spline"; points: Spot[] } | null;
+export type TypedTool = "point" | "line" | "rect" | "circle" | "arc" | "spline";
+export type TypedDraft = { tool: "line"; from: Spot } | { tool: "rect"; from: Spot } | { tool: "circle"; center: Spot } | { tool: "arc"; center: Spot; start?: Spot } | { tool: "spline"; points: Spot[] } | null;
 /** A field of typed entry; `label` is an English key of the translation table. */
 export type TypedField = { name: string; label: string; unit: "mm" | "deg" };
 /** What a typed click keeps as a driving dimension of the entity it makes (a typed length stays that length). */
-export type TypedDims = { length?: number; radius?: number };
+export type TypedDims = { length?: number; radius?: number; width?: number; height?: number };
 
 const XY: TypedField[] = [
   { name: "x", label: "X", unit: "mm" },
@@ -20,6 +20,7 @@ const XY: TypedField[] = [
 export function typedFields(tool: string, draft: TypedDraft): TypedField[] | null {
   if (tool === "point" || tool === "spline") return XY;
   if (tool === "line") return draft?.tool === "line" ? [{ name: "length", label: "Length", unit: "mm" }, { name: "angle", label: "Angle", unit: "deg" }] : XY;
+  if (tool === "rect") return draft?.tool === "rect" ? [{ name: "width", label: "Width", unit: "mm" }, { name: "height", label: "Height", unit: "mm" }] : XY;
   if (tool === "circle") return draft?.tool === "circle" ? [{ name: "radius", label: "Radius", unit: "mm" }] : XY;
   if (tool === "arc") {
     if (draft?.tool !== "arc") return XY;
@@ -61,6 +62,12 @@ export function typedTarget(
     if (!(values.length > 0)) return { error: t("Length: must be greater than zero") };
     const [x0, y0] = at(draft.from);
     return { spot: { x: x0 + values.length * Math.cos(rad(values.angle)), y: y0 + values.length * Math.sin(rad(values.angle)) }, dims: { length: values.length } };
+  }
+  if (draft?.tool === "rect") {
+    // a negative size goes the other way from the first corner; the dimension keeps its length
+    if (!values.width || !values.height) return { error: t("Width and height: must not be zero") };
+    const [x0, y0] = at(draft.from);
+    return { spot: { x: x0 + values.width, y: y0 + values.height }, dims: { width: Math.abs(values.width), height: Math.abs(values.height) } };
   }
   if (draft?.tool === "circle") {
     if (!(values.radius > 0)) return { error: t("Radius: must be greater than zero") };
