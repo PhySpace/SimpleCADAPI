@@ -1,4 +1,5 @@
 import { Eye, EyeOff, Pencil, Redo2, Trash2, Undo2 } from "lucide-react";
+import { rowClick } from "@/lib/tree-click";
 import { plainGuiError, sdkErrorParts } from "@/lib/plain-label";
 import { useEffect, useRef, useState } from "react";
 
@@ -122,7 +123,8 @@ export type TreeSketches = {
   selected: readonly string[];
   hover: string | null;
   onToggleHidden: (name: string) => void;
-  onSelect: (name: string, additive: boolean) => void;
+  /** Pick a row (Ctrl/Cmd: add or take out); null clears the selection. */
+  onSelect: (name: string | null, additive: boolean) => void;
   onHover: (name: string | null) => void;
 };
 
@@ -207,8 +209,14 @@ export function FeatureTree({
           ))}
         </div>
       )}
-      <ScrollArea className="min-h-0 flex-1">
       {error && <div className="border-b border-fail px-3 py-1 text-[11px] text-fail" title={error}>{plainGuiError(error)}</div>}
+      <ScrollArea
+        className="min-h-0 flex-1"
+        onClick={(event) => {
+          // a click on the empty part of the list (not on a row or a button) clears what the tree picked
+          if (!(event.target as HTMLElement).closest("li, button")) sketches?.onSelect(null, false);
+        }}
+      >
         {state.features.length === 0 ? (
           <p className="px-3 py-3 text-[11px] text-muted-foreground">{t("No features yet. Add a Box or another operation from the command bar; each one becomes an ordinary cell in the notebook.")}</p>
         ) : (
@@ -237,7 +245,9 @@ export function FeatureTree({
                   onMouseLeave={sketch ? () => sketches?.onHover(null) : undefined}
                   onClick={sketch ? (event) => {
                     if ((event.target as HTMLElement).closest("button")) return;
-                    sketches?.onSelect(sketch.name, event.ctrlKey || event.metaKey);
+                    const click = rowClick(sketch.name, sketches?.selected ?? [], event.ctrlKey || event.metaKey);
+                    if (click.kind === "clear") sketches?.onSelect(null, false); // the picked row again: nothing picked
+                    else sketches?.onSelect(sketch.name, click.additive);
                   } : undefined}
                 >
                   <div className="flex items-center gap-2">
