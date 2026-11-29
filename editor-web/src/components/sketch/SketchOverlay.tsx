@@ -324,6 +324,11 @@ export function SketchOverlay({
     );
     const cur: P = [cursor.x, cursor.y];
     if (draft.tool === "line") return both(line(spotPos(draft.from), cur));
+    if (draft.tool === "rect") {
+      // the four sides in plane coordinates (the overlay's polyline projects them), so the outline follows the plane in 3D
+      const [x0, y0] = spotPos(draft.from);
+      return both(polyline([[x0, y0], [cur[0], y0], [cur[0], cur[1]], [x0, cur[1]], [x0, y0]]));
+    }
     if (draft.tool === "spline") {
       // the pen path so far and on to the cursor (while a press pulls out handles, the cursor is the handle's tip); the curve
       // is the SDK's once the path is made

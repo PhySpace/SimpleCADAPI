@@ -1445,5 +1445,10 @@
   "Change this step's numbers (it was written as code, by the AI or by hand: its shape itself is changed in code mode, or by leaving the AI a comment)": "调整这一步的数值（这一步是 AI 或手写的代码：数值可以在这里改；形状本身要在代码模式里改，或者给 AI 留言）",
   "{{name}} has no numbers to tune here: its code is open in code mode.": "「{{name}}」没有可以在这里调的数值，已切到代码模式，可以直接改它的代码。",
   "Change it in code (code mode)": "在代码里改（切到代码模式）",
-  "Numbers": "数值"
+  "Numbers": "数值",
+  "rectangle": "矩形",
+  "Rectangle: one corner, then the opposite corner (four lines kept horizontal and vertical)": "矩形：先点一个角，再点对角（四条边自动保持水平和竖直）",
+  "Click the first corner.": "点击第一个角。",
+  "Click the opposite corner.": "点击对角。",
+  "Width and height: must not be zero": "宽和高：不能为零"
 }

@@ -55,8 +55,8 @@ describe("translations", () => {
       ...Object.values(CONSTRAINT_SHORT),
       ...Object.values(CONSTRAINT_INFO).map((info) => info.label),
       ...Object.values(CORNER_WORD).map((word) => word.label),
-      ...["point", "line", "circle", "arc", "spline"].flatMap((tool) =>
-        [null, { tool: "line", from: { x: 0, y: 0 } }, { tool: "circle", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 }, start: { x: 1, y: 0 } }].flatMap(
+      ...["point", "line", "rect", "circle", "arc", "spline"].flatMap((tool) =>
+        [null, { tool: "line", from: { x: 0, y: 0 } }, { tool: "rect", from: { x: 0, y: 0 } }, { tool: "circle", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 }, start: { x: 1, y: 0 } }].flatMap(
           (draft) => (typedFields(tool, draft as Parameters<typeof typedFields>[1]) ?? []).map((field) => field.label),
         ),
       ),

@@ -4,6 +4,7 @@ import {
   LatestSolver,
   addArc,
   addCircle,
+  addRectangle,
   addConstraint,
   addLine,
   applicableConstraints,
@@ -115,6 +116,35 @@ describe("drawing", () => {
     const gone = removePoint(doc, "p1");
     expect(gone.entities.map((e) => e.id)).toEqual(["l2", "l3"]);
     expect(gone.points.map((p) => p.id)).not.toContain("p1");
+  });
+});
+
+describe("rectangle", () => {
+  it("closes four lines on the first corner, each kept horizontal or vertical", () => {
+    const made = addRectangle(emptyDoc(), { x: 0, y: 0 }, { x: 30, y: 20 }, { auto: false, construction: false })!;
+    expect(made.lineIds).toHaveLength(4);
+    expect(made.doc.points).toHaveLength(4);
+    const kinds = made.doc.constraints.map((c) => c.kind).sort();
+    expect(kinds).toEqual(["horizontal", "horizontal", "vertical", "vertical"]);
+    const first = made.doc.entities.find((e) => e.id === made.lineIds[0])!;
+    const last = made.doc.entities.find((e) => e.id === made.lineIds[3])!;
+    expect(last.end).toBe(first.start);
+    expect(made.width).toBe(made.lineIds[0]);
+    expect(made.height).toBe(made.lineIds[1]);
+  });
+
+  it("joins the far corner to an existing point it snapped onto instead of making a new one there", () => {
+    const start = ensurePoint(emptyDoc(), { x: 40, y: 25 });
+    const made = addRectangle(start.doc, { x: 0, y: 0 }, { x: 39.98, y: 25.01, pointId: start.id }, { auto: false, construction: false })!;
+    expect(made.doc.points).toHaveLength(4); // the existing point and three new corners, no duplicate on top of it
+    const far = made.doc.entities.find((e) => e.id === made.lineIds[1])!;
+    expect(far.end).toBe(start.id);
+    expect(made.doc.points.find((p) => p.id === start.id)).toMatchObject({ x: 40, y: 25 });
+  });
+
+  it("refuses corners that span no area", () => {
+    expect(addRectangle(emptyDoc(), { x: 0, y: 0 }, { x: 0, y: 5 }, opts)).toBeNull();
+    expect(addRectangle(emptyDoc(), { x: 0, y: 0 }, { x: 5, y: 0 }, opts)).toBeNull();
   });
 });
 

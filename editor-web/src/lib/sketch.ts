@@ -273,6 +273,38 @@ export function addCircle(doc: SketchDoc, center: Spot, rim: { x: number; y: num
   return { doc: { ...ensured.doc, entities: [...ensured.doc.entities, entity] }, id };
 }
 
+/** A rectangle from one corner to the opposite one: four lines in a closed chain, each kept horizontal or vertical (always,
+ * whatever `auto` says: that is what makes it a rectangle when the solver moves a corner).  `width` is the line along x,
+ * `height` the one along y, for a typed size to dimension.  Null when the corners do not span an area. */
+export function addRectangle(
+  doc: SketchDoc,
+  corner: Spot,
+  opposite: Spot,
+  opts: DrawOptions,
+): { doc: SketchDoc; lineIds: string[]; width: string; height: string } | null {
+  const c0 = doc.points.find((p) => p.id === corner.pointId);
+  const x0 = c0 ? c0.x : corner.x;
+  const y0 = c0 ? c0.y : corner.y;
+  // a far corner snapped onto an existing point is that point (the rectangle is joined to it), not a new one on top of it
+  const c1 = doc.points.find((p) => p.id === opposite.pointId);
+  const x1 = c1 ? c1.x : round(opposite.x);
+  const y1 = c1 ? c1.y : round(opposite.y);
+  if (!(Math.abs(x1 - x0) > 1e-6) || !(Math.abs(y1 - y0) > 1e-6)) return null;
+  const square = { ...opts, auto: true, thresholdDeg: 0.001 };
+  const first = ensurePoint(doc, corner);
+  let next = first.doc;
+  let from = first.id;
+  const lineIds: string[] = [];
+  for (const spot of [{ x: x1, y: y0 }, { x: x1, y: y1, pointId: c1?.id }, { x: x0, y: y1 }, { x: x0, y: y0, pointId: first.id }] as Spot[]) {
+    const made = addLine(next, from, spot, square);
+    if (!made) return null;
+    next = made.doc;
+    from = made.endId;
+    lineIds.push(made.lineId);
+  }
+  return { doc: next, lineIds, width: lineIds[0], height: lineIds[1] };
+}
+
 /** An arc (counter-clockwise from start to end): the start point sets the radius, the end is projected onto the circle. */
 export function addArc(doc: SketchDoc, center: Spot, start: Spot, end: { x: number; y: number }, opts: DrawOptions): { doc: SketchDoc; id: string } | null {
   const c0 = doc.points.find((p) => p.id === center.pointId);
