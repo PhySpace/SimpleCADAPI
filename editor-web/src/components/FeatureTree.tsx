@@ -8,19 +8,50 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { plainLabel } from "@/lib/commands";
+import { historyWords } from "@/lib/history-words";
 import { candidateLabel, fetchRefStatus, refState, refTone, type Catalog, type FeatureRow, type FeatureState, type RefStatus, type Spec } from "@/lib/features";
 import type { SketchInfo } from "@/lib/sketch-scene";
 import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
 
-/** Undo and redo with their counts. */
-export function UndoRedo({ state, busy, onUndo, onRedo }: { state: Pick<FeatureState, "undo" | "redo">; busy?: boolean; onUndo: () => void; onRedo: () => void }) {
+/** Undo and redo with their counts; each says on hover what it would change (`undoWords`, `redoWords`). */
+export function UndoRedo({
+  state,
+  busy,
+  onUndo,
+  onRedo,
+  undoWords,
+  redoWords,
+}: {
+  state: Pick<FeatureState, "undo" | "redo">;
+  busy?: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
+  undoWords?: string | null;
+  redoWords?: string | null;
+}) {
   return (
     <span className="flex items-center gap-1">
-      <Button type="button" size="sm" variant="outline" className="h-6 px-1.5" disabled={busy || state.undo === 0} title={t("Undo the last feature change (Ctrl/Cmd+Z)")} onClick={onUndo}>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-6 px-1.5"
+        disabled={busy || state.undo === 0}
+        title={undoWords ? t("Undo: {{what}} (Ctrl/Cmd+Z)", { what: undoWords }) : t("Undo the last feature change (Ctrl/Cmd+Z)")}
+        onClick={onUndo}
+      >
         <Undo2 /> {t("undo")} {state.undo > 0 && <span className="text-muted-foreground">{state.undo}</span>}
       </Button>
-      <Button type="button" size="sm" variant="outline" className="h-6 px-1.5" disabled={busy || state.redo === 0} title={t("Redo (Ctrl/Cmd+Shift+Z)")} onClick={onRedo}>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        className="h-6 px-1.5"
+        disabled={busy || state.redo === 0}
+        title={redoWords ? t("Redo: {{what}} (Ctrl/Cmd+Shift+Z)", { what: redoWords }) : t("Redo (Ctrl/Cmd+Shift+Z)")}
+        onClick={onRedo}
+      >
         <Redo2 /> {t("redo")} {state.redo > 0 && <span className="text-muted-foreground">{state.redo}</span>}
       </Button>
     </span>
@@ -154,6 +185,7 @@ export function FeatureTree({
   onUseProduct,
   onUndo,
   onRedo,
+  historyNote,
   onRepairRef,
   sketches,
   show,
@@ -176,8 +208,12 @@ export function FeatureTree({
   onUseProduct: (body: string) => void;
   onUndo: () => void;
   onRedo: () => void;
+  /** What the last undo or redo did ("已撤销：添加「球体」"), shown for a moment. */
+  historyNote?: string | null;
 }) {
   const [armed, setArmed] = useState<string | null>(null);
+  const undoWords = historyWords(state.undo_label, state.features, catalog);
+  const redoWords = historyWords(state.redo_label, state.features, catalog);
   const armTimer = useRef<number | null>(null);
   useEffect(() => () => void (armTimer.current !== null && window.clearTimeout(armTimer.current)), []);
   const arm = (cell: string) => {
@@ -227,8 +263,16 @@ export function FeatureTree({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex items-center justify-between border-b border-border px-2 py-1.5">
         <span className="label">{t("features")} {state.features.length > 0 && `(${state.features.length})`}</span>
-        <UndoRedo state={state} busy={busy} onUndo={onUndo} onRedo={onRedo} />
+        <UndoRedo state={state} busy={busy} onUndo={onUndo} onRedo={onRedo} undoWords={undoWords} redoWords={redoWords} />
       </div>
+      {(historyNote || undoWords) && (
+        // what the undo button would take back, said before it is pressed; after an undo or redo, what it did
+        <p className="border-b border-border px-2 py-1 text-[11px] text-muted-foreground" data-testid="history-words">
+          {historyNote && <span className="font-medium text-foreground">{historyNote}</span>}
+          {historyNote && undoWords && " · "}
+          {undoWords && t("next undo: {{what}}", { what: undoWords })}
+        </p>
+      )}
       {stale && state.tip && (
         <div className="space-y-1.5 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]">
           <p>{t("The finished part is the result of {{name}}.", { name: bodyName(stale.body) })}</p>

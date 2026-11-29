@@ -832,7 +832,7 @@
   "Underhead fillet radius": "头下圆角半径",
   "Undo": "撤销",
   "Undo the last feature change (Ctrl/Cmd+Z)": "撤销上一次特征修改（Ctrl/Cmd+Z）",
-  "Undo the last sketch edit (Ctrl/Cmd+Z)": "撤销上一次草图修改（Ctrl/Cmd+Z）",
+  "Undo the last sketch edit (Ctrl/Cmd+Z)": "撤销草图里的上一笔（Ctrl/Cmd+Z）：只撤这个草图里画的线、加的尺寸；整个草图要等点“完成”后，用左边特征树上的撤销",
   "Unfold": "展开",
   "Unfold every cell": "展开所有单元",
   "Unground component": "取消固定组件",
@@ -1452,5 +1452,16 @@
   "Change this step's numbers (it was written as code, by the AI or by hand: its shape itself is changed in code mode, or by leaving the AI a comment)": "调整这一步的数值（这一步是 AI 或手写的代码：数值可以在这里改；形状本身要在代码模式里改，或者给 AI 留言）",
   "{{name}} has no numbers to tune here: its code is open in code mode.": "「{{name}}」没有可以在这里调的数值，已切到代码模式，可以直接改它的代码。",
   "Change it in code (code mode)": "在代码里改（切到代码模式）",
-  "Numbers": "数值"
+  "Numbers": "数值",
+  "add {{names}}": "添加{{names}}",
+  "delete {{names}}": "删除{{names}}",
+  "change the numbers of {{names}}": "改{{names}}的数值",
+  "change some numbers": "改了一些数值",
+  "change {{names}}": "修改{{names}}",
+  "a change": "一处修改",
+  "Undo: {{what}} (Ctrl/Cmd+Z)": "撤销：{{what}}（Ctrl/Cmd+Z）",
+  "Redo: {{what}} (Ctrl/Cmd+Shift+Z)": "重做：{{what}}（Ctrl/Cmd+Shift+Z）",
+  "next undo: {{what}}": "下一次撤销：{{what}}",
+  "Undone: {{what}}": "已撤销：{{what}}",
+  "Redone: {{what}}": "已重做：{{what}}"
 }

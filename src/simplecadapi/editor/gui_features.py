@@ -53,6 +53,46 @@ def feature_words(code: str) -> tuple[str | None, str | None]:
     return (title.group("text") if title else None), words
 
 
+_FEATURE_HEADER = re.compile(r"^\s*#\s*-{2,}\s*feature:\s*(?P<slug>[A-Za-z][A-Za-z0-9_]*)", re.MULTILINE)
+_PARAMS_SLUG = re.compile(r"^\s*#\s*-{3,}\s*params:\s*(?P<slug>[A-Za-z][A-Za-z0-9_]*)", re.MULTILINE)
+
+
+def describe_steps(steps: list[dict] | None) -> dict[str, Any] | None:
+    """What one entry of the history did, for the undo and redo buttons to say: ``op`` is ``add`` (features made), ``delete``
+    (features removed), ``edit`` (features changed, or several kinds at once) or ``numbers`` (only a params cell changed);
+    ``names`` are the features' slugs, ``titles`` their written names (``# 名称：…``) where they have one."""
+    if not steps:
+        return None
+    found: dict[str, list[str]] = {"created": [], "deleted": [], "edited": []}
+    numbers: list[str] = []
+    titles: dict[str, str] = {}
+    for step in steps:
+        code = str(step.get("code") or step.get("new") or step.get("old") or "")
+        feature = _FEATURE_HEADER.search(code)
+        if feature is None:
+            params = _PARAMS_SLUG.search(code)
+            if params and params.group("slug") not in numbers:
+                numbers.append(params.group("slug"))
+            continue
+        slug = feature.group("slug")
+        title = feature_words(code)[0]
+        if title:
+            titles[slug] = title
+        bucket = found.get(str(step.get("kind")))
+        if bucket is not None and slug not in bucket:
+            bucket.append(slug)
+    created, deleted, edited = found["created"], found["deleted"], found["edited"]
+    if created and not deleted and not edited:
+        op, names = "add", created
+    elif deleted and not created and not edited:
+        op, names = "delete", deleted
+    elif created or deleted or edited:
+        op, names = "edit", list(dict.fromkeys([*edited, *created, *deleted]))
+    else:
+        op, names = "numbers", numbers
+    return {"op": op, "names": names, "titles": titles}
+
+
 def neighbours(ids: list[str], position: int) -> dict[str, list[str]]:
     """Where a cell sits, for putting it back later: the cells before it (nearest first, ending with "start") and the cells
     after it (nearest first).  One neighbour is not enough: it may be gone by then (deleted, or brought back under a new id)."""
@@ -283,6 +323,9 @@ class FeatureService:
             "taken": sorted(taken),
             "undo": len(self._undo),
             "redo": len(self._redo),
+            # what the next undo and redo would change, for the buttons to say it ("撤销：添加「球体」")
+            "undo_label": describe_steps(self._undo[-1]) if self._undo else None,
+            "redo_label": describe_steps(self._redo[-1]) if self._redo else None,
         }
 
     @staticmethod

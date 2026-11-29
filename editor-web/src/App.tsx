@@ -66,6 +66,7 @@ import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/
 import { cn } from "@/lib/utils";
 import { fetchStepFaces, stepHighlight, type StepFaces } from "@/lib/feature-faces";
 import { useBackendDown } from "@/lib/backend-link";
+import { historyWords } from "@/lib/history-words";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
@@ -203,6 +204,13 @@ export function App() {
   const [guiError, setGuiError] = useState<string | null>(null);
   // steps an undo or redo brought back where their old place was not certain: the tree asks the person to check the order
   const [unsureCells, setUnsureCells] = useState<string[]>([]);
+  // what the last undo or redo did, under the undo buttons for a few seconds
+  const [historyNote, setHistoryNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!historyNote) return;
+    const timer = window.setTimeout(() => setHistoryNote(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [historyNote]);
   const modeBeforeDialog = useRef<SelectionMode | null>(null);
 
   // Sketch mode: drawing happens in the viewport (see components/sketch). `plane: null` is the plane choice.
@@ -912,9 +920,14 @@ export function App() {
       setGuiBusy(true);
       setGuiError(null);
       setUnsureCells([]);
+      // what an undo or redo is about to change, in words, said once it is done ("已撤销：添加「球体」")
+      const doing =
+        command.op === "undo" ? historyWords(gui.state.undo_label, gui.state.features, gui.catalog) : command.op === "redo" ? historyWords(gui.state.redo_label, gui.state.features, gui.catalog) : null;
       try {
         const result = await gui.run(command);
-        log.push("ok", command.op === "undo" || command.op === "redo" ? t(command.op) : t("{{op}} {{name}}", { op: t(command.op), name: result.name }));
+        const done = doing ? (command.op === "undo" ? t("Undone: {{what}}", { what: doing }) : t("Redone: {{what}}", { what: doing })) : null;
+        log.push("ok", done ?? (command.op === "undo" || command.op === "redo" ? t(command.op) : t("{{op}} {{name}}", { op: t(command.op), name: result.name })));
+        setHistoryNote(done);
         setUnsureCells(result.unsure ?? []);
       } catch (error) {
         setGuiError(error instanceof Error ? error.message : String(error));
@@ -922,7 +935,7 @@ export function App() {
         setGuiBusy(false);
       }
     },
-    [gui.run, log.push],
+    [gui.run, gui.state, gui.catalog, log.push],
   );
   const undo = useCallback(() => void runFeature({ op: "undo" }), [runFeature]);
   const redo = useCallback(() => void runFeature({ op: "redo" }), [runFeature]);
@@ -1781,6 +1794,7 @@ export function App() {
                   onRepairRef={(cell, slot, index, choice) => void runFeature({ op: "ref_repair", cell, slot, index, choice })}
                   onUndo={undo}
                   onRedo={redo}
+                  historyNote={historyNote}
                   sketches={treeSketches}
                   show={treeShow}
                 />
