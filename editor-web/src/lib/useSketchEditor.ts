@@ -136,6 +136,8 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
   const [snapOn, setSnapOn] = useState(true);
   const [construction, setConstructionMode] = useState(false);
   const [choice, setChoice] = useState<Choice>({ outer: null, inner: [], chosen: false });
+  /** The choice before the outline last changed by a click: clicking back into the old outline brings back its holes too. */
+  const choiceBefore = useRef<Choice | null>(null);
   const [edits, setEdits] = useState(0);
   const [editNote, setEditNote] = useState<EditNote | null>(null);
   const [editBusy, setEditBusy] = useState(false);
@@ -779,14 +781,35 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
         return "press";
       }
       const loop = loopAt(loops, world);
+      // A click just beside a point missed it: points are small and aimed at, so a near miss inside a loop is a missed pick,
+      // never a silent change of what the sketch makes.  Only in a loop with room around the point: in a small one (a hole
+      // a few millimetres across) every click inside is near its centre, and must still choose it.
+      const xs = loop?.polygon.map((p) => p[0]) ?? [];
+      const ys = loop?.polygon.map((p) => p[1]) ?? [];
+      const roomy = loop ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) > 8 * tol : false;
+      if (loop && roomy && hitTest(d, result, world, tol * 2, hidden)?.kind === "point") {
+        if (!shiftKey) setSelection([]);
+        setEditNote({ tone: "fail", text: t("Missed the point by a little: click right on it to pick it.") });
+        return "handled";
+      }
       if (loop && d.output === "wire") {
         setWireKey(loop.key); // a closed loop as the wire
         setSelection([]);
         return "handled";
       }
       if (loop) {
-        setChoice((c) => pickLoop(c, loop.key, shiftKey));
+        let next = pickLoop(choice, loop.key, shiftKey);
+        if (!shiftKey && next.outer !== choice.outer) {
+          if (choiceBefore.current?.outer === loop.key) next = { ...choiceBefore.current, chosen: true }; // back, holes and all
+          choiceBefore.current = choice;
+        }
+        setChoice(next);
         if (!shiftKey) setSelection([]);
+        // what the sketch makes changed: say so, in shapes, and how to change it back
+        const shape = t(loop.shape.key, loop.shape.values);
+        if (next.outer !== choice.outer) setEditNote({ tone: "ok", text: t("The outline is now the {{shape}}. Not what you meant? Click inside the other shape.", { shape }) });
+        else if (next.inner.length > choice.inner.length) setEditNote({ tone: "ok", text: t("The {{shape}} is now a hole.", { shape }) });
+        else if (next.inner.length < choice.inner.length) setEditNote({ tone: "ok", text: t("The {{shape}} is no longer a hole.", { shape }) });
         return "handled";
       }
       if (!shiftKey) setSelection([]);
