@@ -91,7 +91,7 @@ const MANUAL_TABS = ["features", "assembly"];
 const CODE_TABS = ["notebook", "module"];
 
 export function App() {
-  useI18n(); // a change of language renders the whole editor again
+  const { language } = useI18n(); // a change of language renders the whole editor again
   const viewRef = useRef<SceneView | null>(null);
   // Whether a model of the open notebook is on screen (it may be the last run's,
   // restored while the kernel boots): then nothing is being waited for.
@@ -1708,6 +1708,18 @@ export function App() {
     [selection, livePickedSurfaces],
   );
   const inspectorPanel = <Inspector selection={selection} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
+  // the names the feature tree shows (# 名称：…, or the operation in the person's language), for notices about a step
+  const stepNames = useMemo(() => {
+    const names = new Map(cellTitles);
+    for (const feature of gui.state.features) {
+      const spec = feature.gui ? gui.catalog?.specs.find((item) => item.id === feature.gui?.spec) : undefined;
+      const name = feature.title || (spec ? t(plainLabel(spec.id, spec.label)) : "");
+      if (name) names.set(feature.cell, name);
+    }
+    return names;
+    // the names are translated: a change of language makes them again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cellTitles, gui.state.features, gui.catalog, language]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -1914,7 +1926,7 @@ export function App() {
                     task={taskOpen}
                     locked={sketching || moving}
                     leftNotice={!taskOpen && viewRef.current ? <TagSplits docked view={viewRef.current} splits={tagSplits} sceneVersion={sceneVersion} /> : null}
-                    rightNotice={partial && !sketching ? <PartialNotice docked partial={partial} titles={cellTitles} /> : null}
+                    rightNotice={partial && !sketching ? <PartialNotice docked partial={partial} titles={stepNames} /> : null}
                   />
                 )}
                 {sketchSession && viewRef.current && (

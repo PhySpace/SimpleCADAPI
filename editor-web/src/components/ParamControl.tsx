@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { plainParamLabel } from "@/lib/plain-label";
 
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
@@ -43,7 +44,7 @@ export function ParamControl({
   useEffect(() => {
     if (!dragging.current) setDrag(null);
   }, [param.value]);
-  const label = param.label || param.id;
+  const label = plainParamLabel(param.label || param.id);
   const title = [param.comment, ...(param.issues ?? [])].filter(Boolean).join("\n") || undefined;
   const ink = param.modified ? "text-focus" : "text-name";
   if (param.control === "toggle") {
