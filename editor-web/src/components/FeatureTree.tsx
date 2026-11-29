@@ -118,11 +118,11 @@ function FailureNote({ name, texts }: { name: string; texts: string[] }) {
 
 /** The sketches of the notebook as the tree shows them: visibility (an eye), selection and the hover shared with the viewport. */
 /** A step pointed at in the tree, shown on the model (App finds its faces): `pinned` by a click, `hover` while the pointer is on
- * its row (by slug); `faces`: how many faces of the shown step were found (null: not known yet). */
+ * its row (by cell); `found`: what was lit up for the step shown (null: not known yet), its own faces or the whole part. */
 export type TreeShow = {
   pinned: string | null;
   hover: string | null;
-  faces: number | null;
+  found: { faces: number; whole: boolean } | null;
   onPin: (slug: string | null) => void;
   onHover: (slug: string | null) => void;
 };
@@ -279,8 +279,9 @@ export function FeatureTree({
               const selectedSketch = sketch ? sketches?.selected.includes(sketch.name) : false;
               const hoveredSketch = sketch ? sketches?.hover === sketch.name : false;
               // a step that is not a sketch: pointed at, its faces light up on the model
-              const pinned = !sketch && show?.pinned === feature.slug;
-              const hovered = !sketch && show?.hover === feature.slug;
+              const pinned = !sketch && show?.pinned === feature.cell;
+              const hovered = !sketch && show?.hover === feature.cell;
+              // while the pointer is on another row, that row is the one shown: the pinned one steps back (no double marking)
               const shownHere = hovered || (pinned && !show?.hover);
               return (
                 <li
@@ -293,14 +294,15 @@ export function FeatureTree({
                     "border-b border-border px-3 py-2",
                     (sketch || show) && "cursor-pointer",
                     (hoveredSketch || hovered) && "bg-accent",
-                    (selectedSketch || pinned) && "border-l-4 border-l-focus bg-accent",
+                    selectedSketch && "border-l-4 border-l-focus bg-accent",
+                    pinned && (shownHere ? "border-l-4 border-l-focus bg-accent" : "border-l-4 border-l-border"),
                   )}
-                  onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : () => show?.onHover(feature.slug)}
+                  onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : () => show?.onHover(feature.cell)}
                   onMouseLeave={sketch ? () => sketches?.onHover(null) : () => show?.onHover(null)}
                   onClick={(event) => {
                     if ((event.target as HTMLElement).closest("button")) return;
                     if (!sketch) {
-                      show?.onPin(pinned ? null : feature.slug); // the shown row again: nothing shown
+                      show?.onPin(pinned ? null : feature.cell); // the shown row again: nothing shown
                       return;
                     }
                     const click = rowClick(sketch.name, sketches?.selected ?? [], event.ctrlKey || event.metaKey);
@@ -368,9 +370,11 @@ export function FeatureTree({
                       <Trash2 />
                     </Button>
                   </div>
-                  {shownHere && pinned && show?.faces === 0 && (
+                  {shownHere && show?.found && show.found.faces === 0 && (
                     <p className="mt-1 pl-[22px] text-[11px] text-muted-foreground" data-testid="tree-no-faces">
-                      {t("This step left no faces that can be told apart on the model (a fillet, for example, or a step written as code).")}
+                      {show.found.whole
+                        ? t("This step made no new faces: it changed the whole part (moved or scaled it, for example), so the whole part is lit up.")
+                        : t("None of the faces this step made are left on the finished part (a later step cut them away or covered them).")}
                     </p>
                   )}
                   {failed && <FailureNote name={name} texts={errorTexts(feature)} />}

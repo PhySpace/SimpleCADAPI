@@ -23,7 +23,7 @@ import time
 import urllib.error
 import urllib.request
 from dataclasses import dataclass
-from collections.abc import Iterable, Mapping, Set as AbstractSet
+from collections.abc import Iterable, Mapping, Sequence, Set as AbstractSet
 from typing import Any
 
 from ..artifacts.assembly_io import attached_definition
@@ -474,39 +474,51 @@ def live_tag_splits() -> list[dict[str, Any]]:
     return scene_tag_splits(_last_preview) if _last_preview is not None else []
 
 
-def is_feature_tag(tag: str, slug: str) -> bool:
-    """Whether *tag* names a face made by the feature *slug*: the editor's features tag their faces ``<slug>.<role>``
-    (``box.top``, ``cylinder.side``); ``box_2.top`` and ``face.box.top`` are not the box's."""
+def face_birth(face: Any, solid: Any) -> str | None:
+    """The step (the key of the notebook cell) whose code made *face*, from the solid's recorded history: each cell runs in a
+    recording session named after it, and a face keeps the name of the step it was born in through later booleans, moves
+    and scaling.  ``None`` when the solid has no recorded history (an imported body)."""
 
-    return tag.startswith(f"{slug}.")
+    from ..topology.element_ref import stable_anchor_of
+
+    try:
+        return str(stable_anchor_of(face, solid)["feature"])
+    except Exception:  # noqa: BLE001 - no history: no step to name
+        return None
 
 
-def scene_feature_faces(scene: PreviewScene, slug: str) -> list[dict[str, str]]:
-    """The faces of *scene* that the feature *slug* made, found by their tags (which survive later booleans): per face and
-    scene node drawing it, ``node_id`` and ``entity_id``.  The editor lights them up when the person points at the step in
-    the feature tree.  A feature that tags no faces (a fillet, code written by hand) finds none."""
+def scene_step_faces(scene: PreviewScene, names: Sequence[str]) -> dict[str, list]:
+    """The faces of *scene* that a step made (see :func:`face_birth`), the step given by the *names* it is recorded under
+    (a feature cell's slug, ``flange``, or another cell's key): per face and scene node drawing it,
+    ``node_id`` and ``entity_id``.  The editor lights them up when the person points at the step in the feature tree.
+    A step that made no face of the finished part (it only moved or scaled it, or what it made was cut away) finds none.
+    ``{"faces": [...], "nodes": [...]}``: ``nodes`` are the scene nodes drawing the solids, for lighting up a whole part
+    (a step that moved or scaled it made no face of its own)."""
 
     from .._cpp import ql
 
+    wanted = {name for name in names if name}
     out: list[dict[str, str]] = []
-    for key, solid in scene.solids.items():
-        definition, body = scene.definitions[key], scene.bodies.get(key)
+    drawn: list[str] = []
+    for part, solid in scene.solids.items():
+        definition, body = scene.definitions[part], scene.bodies.get(part)
         prefix = f"entity/{definition}/" if body is None else f"entity/{definition}/body:{body}/"
-        nodes = [node.node_id for node in scene.nodes if node.part_key == key]
+        nodes = [node.node_id for node in scene.nodes if node.part_key == part]
+        drawn.extend(nodes)
         try:
             faces = ql.faces().resolve(solid)
         except Exception:  # noqa: BLE001 - a highlight never breaks the preview
             continue
         for face in faces:
-            if any(is_feature_tag(tag, slug) for tag in face._list_tags()):
+            if face_birth(face, solid) in wanted:
                 out.extend({"node_id": node_id, "entity_id": f"{prefix}face/{face.topo_id}"} for node_id in nodes)
-    return out
+    return {"faces": out, "nodes": drawn}
 
 
-def preview_feature_faces(slug: str) -> list[dict[str, str]]:
-    """:func:`scene_feature_faces` of the scene last previewed in this kernel (empty before the first preview)."""
+def preview_step_faces(names: Sequence[str]) -> dict[str, list]:
+    """:func:`scene_step_faces` of the scene last previewed in this kernel (nothing before the first preview)."""
 
-    return scene_feature_faces(_last_preview, slug) if _last_preview is not None else []
+    return scene_step_faces(_last_preview, names) if _last_preview is not None else {"faces": [], "nodes": []}
 
 
 def preview_entity_info(entity_id: str) -> dict[str, Any] | None:
