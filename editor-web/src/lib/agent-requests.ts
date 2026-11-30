@@ -1,21 +1,30 @@
 /** Requests left for the coding agent on picked geometry (server: editor/agent_requests.py). */
 
 export type AgentRequestState = "working" | "done" | "failed";
+/** Something the server says to a person: English text with {{name}} slots, translated and filled on the page. */
+export type Words = { text: string; vars?: Record<string, string> };
 export type AgentRequest = {
   id: number;
   note: string;
-  /** What was picked, in words ("1 个面"). */
+  /** What was picked, in English words ("1 face"); `counts` says it in the person's language. */
   targets: string;
+  counts?: Record<string, number>;
   state: AgentRequestState;
-  /** The agent's one sentence when done, or why it failed. */
+  /** The agent's one sentence when done, or why it failed (in English when the editor gave the reason: see `reason`). */
   summary: string | null;
+  reason?: Words;
   created: number;
   notebook: string;
   /** How far it has come: an index of `phases` (the stages the server names), and what the agent did so far. */
   phase?: number;
   phases?: string[];
-  steps?: string[];
+  steps?: (string | Words)[];
 };
+
+/** A server's words in the person's language (plain strings come from older editors and are shown through `t` too). */
+export function say(t: (key: string, vars?: Record<string, string | number>) => string, words: string | Words): string {
+  return typeof words === "string" ? t(words) : t(words.text, words.vars);
+}
 
 /** Whether a key press in the request box sends it: Enter without Shift, and never while an input method is composing (the
  * Enter that picks a pinyin candidate is not a send). */
@@ -36,7 +45,14 @@ const KIND_WORD: Record<string, string> = { face: "个面", edge: "条边", vert
 export function describeTargets(items: readonly { kind: string }[]): string {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
-  return [...counts].map(([kind, n]) => `${n} ${KIND_WORD[kind] ?? kind}`).join("、");
+  return describeCounts(Object.fromEntries(counts));
+}
+
+/** The same from counts per kind (what the server keeps for a request). */
+export function describeCounts(counts: Record<string, number>): string {
+  return Object.entries(counts)
+    .map(([kind, n]) => `${n} ${KIND_WORD[kind] ?? kind}`)
+    .join("、");
 }
 
 /** The list with one request put in: replaced where it is (same id), else added; oldest first. */

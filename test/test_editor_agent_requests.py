@@ -22,6 +22,9 @@ from simplecadapi.editor.agent_requests import (
     describe_step,
     describe_targets,
     parse_result,
+    spoken,
+    target_counts,
+    words,
 )
 
 TOP_FACE = {
@@ -79,9 +82,10 @@ def _wait(service: AgentRequests, request_id: int, timeout: float = 20.0) -> dic
 
 
 def test_the_picked_items_are_described_in_a_persons_words():
-    assert describe_targets([TOP_FACE]) == "1 个面"
-    assert describe_targets([TOP_FACE, {"kind": "edge"}, {"kind": "edge"}]) == "1 个面、2 条边"
-    assert describe_targets([]) == "整个零件"
+    assert describe_targets([TOP_FACE]) == "1 face"
+    assert describe_targets([TOP_FACE, {"kind": "edge"}, {"kind": "edge"}]) == "1 face, 2 edges"
+    assert describe_targets([]) == "the whole part"
+    assert target_counts([TOP_FACE, {"kind": "edge"}, {"kind": "edge"}]) == {"face": 1, "edge": 2}
 
 
 def test_the_prompt_carries_the_request_and_the_picks_as_ql(tmp_path):
@@ -99,12 +103,13 @@ def test_the_agents_answer_is_read_from_its_json_or_its_text():
 
 
 def test_the_agents_tool_calls_become_steps_in_a_persons_words_with_their_stage():
-    assert describe_step("Skill", {}, False) == ("阅读 SimpleCAD 使用手册", 0)
-    assert describe_step("Bash", {"command": "sca cell get 15"}, False) == ("读第 15 步的代码", 1)
-    assert describe_step("Bash", {"command": "sca cell put 15 <<'EOF'"}, False) == ("修改第 15 步", 2)
-    assert describe_step("Bash", {"command": "sca cell insert --after 9"}, False) == ("写入新的一步", 2)
-    assert describe_step("Bash", {"command": "sca cell ls"}, False) == ("查看零件有哪些步骤", 1)
-    assert describe_step("Bash", {"command": "sca cell ls"}, True) == ("检查有没有报错", 3)
+    assert describe_step("Skill", {}, False) == (words("Reading the SimpleCAD manual"), 0)
+    assert describe_step("Bash", {"command": "sca cell get 15"}, False) == (words("Reading the code of step {{n}}", n=15), 1)
+    assert describe_step("Bash", {"command": "sca cell put 15 <<'EOF'"}, False) == (words("Changing step {{n}}", n=15), 2)
+    assert describe_step("Bash", {"command": "sca cell insert --after 9"}, False) == (words("Writing a new step"), 2)
+    assert describe_step("Bash", {"command": "sca cell ls"}, False) == (words("Looking at the part's steps"), 1)
+    assert describe_step("Bash", {"command": "sca cell ls"}, True) == (words("Checking for errors"), 3)
+    assert spoken(words("Reading the code of step {{n}}", n=15)) == "Reading the code of step 15"
 
 
 def test_a_request_runs_the_agent_with_only_the_editors_cell_commands_and_reports_done(tmp_path, monkeypatch):
@@ -116,7 +121,7 @@ def test_a_request_runs_the_agent_with_only_the_editors_cell_commands_and_report
     service = AgentRequests(state)
 
     made = service.submit("加一个凸台", [TOP_FACE])
-    assert made["state"] == "working" and made["targets"] == "1 个面"
+    assert made["state"] == "working" and made["targets"] == "1 face" and made["counts"] == {"face": 1}
     done = _wait(service, made["id"])
 
     assert done["state"] == "done" and "凸台" in done["summary"]
@@ -125,7 +130,8 @@ def test_a_request_runs_the_agent_with_only_the_editors_cell_commands_and_report
     allowed = argv[argv.index("--allowedTools") + 1 : argv.index("--disallowedTools")]
     assert allowed == list(ALLOWED_TOOLS) and "Edit" not in allowed and "Write" not in allowed
     assert set(DENIED_TOOLS) <= set(argv[argv.index("--disallowedTools") + 1 :])
-    assert done["steps"] == ["阅读 SimpleCAD 使用手册", "读第 9 步的代码", "写入新的一步", "检查有没有报错"]
+    assert [spoken(step) for step in done["steps"]] == [
+        "Reading the SimpleCAD manual", "Reading the code of step 9", "Writing a new step", "Checking for errors"]
     assert done["phase"] == len(PHASES) - 1 and done["phases"] == list(PHASES)
     pushed = [m["request"] for m in state.hub.messages if m["type"] == "request"]
     assert [r["phase"] for r in pushed] == [0, 0, 1, 2, 3, 4]  # the bar only moves forward, step by step
@@ -145,7 +151,7 @@ def test_an_agent_that_fails_is_reported_with_its_reason(tmp_path, monkeypatch):
 
 def test_an_empty_request_is_refused_before_any_agent_runs(tmp_path):
     service = AgentRequests(_State(tmp_path))
-    with pytest.raises(ValueError, match="写一句话"):
+    with pytest.raises(ValueError, match="one sentence"):
         service.submit("   ", [TOP_FACE], run=False)
     assert service.list() == []
 
@@ -178,7 +184,8 @@ def test_request_ids_go_on_after_a_restart_and_a_request_cut_short_says_so(tmp_p
     kept = again.list()
     assert [r["id"] for r in kept] == [1, 2]
     assert kept[0]["state"] == "done"
-    assert kept[1]["state"] == "failed" and "中断" in kept[1]["summary"]
+    assert kept[1]["state"] == "failed" and "cut this request short" in kept[1]["summary"]
+    assert kept[1]["reason"]["text"].startswith("The editor restarted")
     assert again.submit("第三条", [TOP_FACE], run=False)["id"] == 3  # never an id a page has seen
 
 
@@ -192,8 +199,12 @@ def test_a_steps_name_and_note_for_a_person_are_read_from_its_comment_lines():
 
 
 def test_the_prompt_asks_the_agent_for_a_name_and_a_note_and_the_known_roles(tmp_path):
+    from simplecadapi.editor.gui_features import feature_words
+
     prompt = build_prompt(tmp_path / "plate.py", tmp_path, "加一个凸台", [TOP_FACE])
-    assert "# 名称：" in prompt and "# 说明：" in prompt
+    assert "# name: <" in prompt and "# note: <" in prompt
+    # and what it writes is read back as the step's name and note
+    assert feature_words("# ---- feature: boss (add) ----\n# name: 凸台\n# note: 在顶面加一个凸台\nboss = 1\n") == ("凸台", "在顶面加一个凸台")
     assert "modifier" in prompt
 
 

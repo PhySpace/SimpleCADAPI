@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clock, describeTargets, isSendKey, isAgentRequest, mergeRequest, type AgentRequest } from "@/lib/agent-requests";
+import { clock, describeCounts, describeTargets, isSendKey, isAgentRequest, mergeRequest, say, type AgentRequest } from "@/lib/agent-requests";
 
 const request = (id: number, state: AgentRequest["state"] = "working"): AgentRequest => ({
   id, note: "加一个凸台", targets: "1 个面", state, summary: null, created: 0, notebook: "plate.py",
@@ -54,5 +54,17 @@ describe("isSendKey", () => {
     expect(isSendKey({ key: "Enter", shiftKey: false, isComposing: true })).toBe(false);
     expect(isSendKey({ key: "Process", shiftKey: false, keyCode: 229 })).toBe(false);
     expect(isSendKey({ key: "Enter", shiftKey: false, keyCode: 229 })).toBe(false);
+  });
+});
+
+describe("what the server says", () => {
+  const t = (key: string, vars?: Record<string, string | number>) => `[${key}]${vars ? JSON.stringify(vars) : ""}`;
+  it("goes through the translation with its slots, plain strings too", () => {
+    expect(say(t, { text: "Changing step {{n}}", vars: { n: "3" } })).toBe('[Changing step {{n}}]{"n":"3"}');
+    expect(say(t, "Writing a new step")).toBe("[Writing a new step]");
+  });
+  it("counts per kind read like a picked list", () => {
+    expect(describeCounts({ face: 1, edge: 2 })).toBe("1 个面、2 条边");
+    expect(describeCounts({})).toBe("");
   });
 });

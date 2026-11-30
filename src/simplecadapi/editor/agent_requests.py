@@ -30,37 +30,53 @@ from .selection import selection_cell_code
 ALLOWED_TOOLS = ("Bash(sca cell:*)", "Bash(sca snapshot:*)", "Bash(sca ops:*)", "Read", "Glob", "Grep", "Skill")
 DENIED_TOOLS = ("Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch")
 TIMEOUT_S = 600
-_KIND_WORD = {"face": "面", "edge": "边", "vertex": "顶点", "solid": "实体", "component": "组件"}
-PHASES = ("理解需求", "查看零件", "修改模型", "检查结果", "完成")
+_KIND_WORD = {"face": "face", "edge": "edge", "vertex": "vertex", "solid": "solid", "component": "component"}
+PHASES = ("Understanding the request", "Looking at the part", "Changing the model", "Checking the result", "Done")
 """The stages a request goes through, for the page's progress bar (an agent cannot say how many steps it will take)."""
 MAX_STEPS = 12
 
+Words = dict[str, Any]
+"""Something said to a person: ``{"text": <English, with {{name}} slots>, "vars": {...}}``. The page translates the text
+(its locale table is keyed by the English) and fills the slots; the library itself stays English."""
 
-def describe_step(tool: str, tool_input: Mapping[str, Any], wrote: bool) -> tuple[str, int]:
+
+def words(text: str, **values: Any) -> Words:
+    return {"text": text, "vars": {key: str(value) for key, value in values.items()}}
+
+
+def spoken(said: Words) -> str:
+    """The English sentence of *said*, its slots filled (for logs, the CLI and other readers of the request)."""
+    text = str(said.get("text", ""))
+    for key, value in (said.get("vars") or {}).items():
+        text = text.replace("{{" + key + "}}", str(value))
+    return text
+
+
+def describe_step(tool: str, tool_input: Mapping[str, Any], wrote: bool) -> tuple[Words, int]:
     """One tool call of the agent in a person's words, and the stage it belongs to (an index of PHASES)."""
     if tool == "Bash":
         command = str(tool_input.get("command", "")).strip()
-        words = command.split()
+        parts = command.split()
         if command.startswith("sca cell ls"):
-            return ("检查有没有报错", 3) if wrote else ("查看零件有哪些步骤", 1)
+            return (words("Checking for errors"), 3) if wrote else (words("Looking at the part's steps"), 1)
         if command.startswith("sca cell get"):
-            return (f"读第 {words[3]} 步的代码" if len(words) > 3 else "读一步的代码"), 1
+            return (words("Reading the code of step {{n}}", n=parts[3]) if len(parts) > 3 else words("Reading the code of a step")), 1
         if command.startswith("sca cell insert"):
-            return "写入新的一步", 2
+            return words("Writing a new step"), 2
         if command.startswith("sca cell put"):
-            return (f"修改第 {words[3]} 步" if len(words) > 3 else "修改一步"), 2
+            return (words("Changing step {{n}}", n=parts[3]) if len(parts) > 3 else words("Changing a step")), 2
         if command.startswith("sca cell run"):
-            return "重新运行，检查结果", 3
+            return words("Running again to check the result"), 3
         if command.startswith("sca snapshot"):
-            return "查看你选中了什么", 1
+            return words("Looking at what you picked"), 1
         if command.startswith("sca ops"):
-            return "查 SimpleCAD 的用法", 1
-        return "运行命令", 1
+            return words("Looking up how SimpleCAD does it"), 1
+        return words("Running a command"), 1
     if tool == "Skill":
-        return "阅读 SimpleCAD 使用手册", 0
+        return words("Reading the SimpleCAD manual"), 0
     if tool in ("Read", "Glob", "Grep"):
-        return "查阅资料", 1
-    return f"使用工具 {tool}", 1
+        return words("Reading up"), 1
+    return words("Using the tool {{tool}}", tool=tool), 1
 
 
 PROMPT = """You are working inside the SimpleCAD editor on the notebook {notebook} (workspace {workspace}). A person picked \
@@ -84,10 +100,11 @@ overwrite the person's own edits:
 Never edit the file directly, never change the `# ---- selection ----` cell, and change only what the request needs.
 
 Use the simplecadapi skill for the SDK. Follow the notebook's conventions: the numbers a person may want to tune go in their \
-own params cell as scad.var(...) with a Chinese comment and label (`# ui: slider(min, max, step=..., label="中文名")`), then \
+own params cell as scad.var(...) with a Chinese comment and label (`# ui: slider(min, max, step=..., label="<Chinese name>")`), then \
 a feature cell headed `# ---- feature: <name> (<role>) ----` that reads them (<role> is one of build, add, subtract, \
 modifier, intersect). Right under that header write two comment lines for the person, in plain Chinese: \
-`# 名称：<2–6 个字，比如 法兰、居中、凸台>` and `# 说明：<一句话，这一步做了什么>`. When you change an existing feature cell, \
+`# name: <2 to 6 Chinese characters, such as the Chinese for flange, centre or boss>` and `# note: <one Chinese sentence: \
+what this step does>`. When you change an existing feature cell, \
 keep those two lines true (add them if it has none). Keep design intent: derive positions and sizes \
 from the existing parameters instead of hard-coding coordinates wherever you can.
 
@@ -98,14 +115,18 @@ could not do it, say why in one Chinese sentence.
 
 
 def describe_targets(items: Sequence[Mapping[str, Any]]) -> str:
-    """The picked items in a person's words: "1 个面、2 条边"."""
+    """The picked items in words: "1 face, 2 edges" (the page says it in the person's language from :func:`target_counts`)."""
+    parts = [f"{n} {_KIND_WORD.get(kind, kind)}{'' if n == 1 else 's'}" for kind, n in target_counts(items).items()]
+    return ", ".join(parts) or "the whole part"
+
+
+def target_counts(items: Sequence[Mapping[str, Any]]) -> dict[str, int]:
+    """How many of each kind were picked, in the order they first appear."""
     counts: dict[str, int] = {}
     for item in items:
         kind = str(item.get("kind", ""))
         counts[kind] = counts.get(kind, 0) + 1
-    units = {"edge": "条", "face": "个", "vertex": "个", "solid": "个", "component": "个"}
-    parts = [f"{n} {units.get(kind, '个')}{_KIND_WORD.get(kind, kind)}" for kind, n in counts.items()]
-    return "、".join(parts) or "整个零件"
+    return counts
 
 
 def agent_command() -> list[str] | None:
@@ -158,7 +179,8 @@ class AgentRequests:
         for item in items:
             if item.get("state") == "working":
                 item["state"] = "failed"
-                item["summary"] = "编辑器重启，这条留言被中断了，请重新发送"
+                item["reason"] = words("The editor restarted and cut this request short: please send it again")
+                item["summary"] = spoken(item["reason"])
         return items
 
     def touch(self, request_id: str | int, cells: set[str]) -> None:
@@ -176,16 +198,17 @@ class AgentRequests:
         """Record a request and start its agent run (in a thread); refuses an empty note or a closed notebook."""
         note = (note or "").strip()
         if not note:
-            raise ValueError("请写一句话告诉 AI 要做什么")
+            raise ValueError("Write one sentence telling the AI what to do")
         notebook = getattr(self.state, "notebook", None)
         if notebook is None:
-            raise ValueError("编辑器还没有打开零件")
+            raise ValueError("The editor has no part open yet")
         picked = [dict(item) for item in items if isinstance(item, Mapping)]
         with self._lock:
             request = {
                 "id": self._next,
                 "note": note,
                 "targets": describe_targets(picked),
+                "counts": target_counts(picked),
                 "state": "working",
                 "summary": None,
                 "phase": 0,
@@ -206,7 +229,7 @@ class AgentRequests:
         with self._queue:
             command = agent_command()
             if command is None:
-                self._finish(request_id, False, "没有找到 AI 助手（claude 命令）：请先安装 Claude Code")
+                self._fail(request_id, words("No AI assistant found (the claude command): install Claude Code first"))
                 return
             workspace = Path(getattr(self.state, "workspace", notebook.parent))
             before = self._cells()  # what the notebook was, so the undo button can take the agent's edits back in one step
@@ -222,7 +245,7 @@ class AgentRequests:
                 process = subprocess.Popen(argv, cwd=workspace, env=self._env(request_id), stdout=subprocess.PIPE, stderr=errors, text=True)
             except OSError as error:
                 errors.close()
-                self._finish(request_id, False, f"AI 助手启动失败：{error}")
+                self._fail(request_id, words("The AI assistant could not start: {{error}}", error=error))
                 return
             timer = threading.Timer(TIMEOUT_S, process.kill)
             timer.start()
@@ -242,15 +265,22 @@ class AgentRequests:
             self._record_changes(request_id, before, notebook)  # whatever it did, even cut short, undoes in one step
             if process.returncode not in (0, None) and process.returncode < 0:
                 errors.close()
-                self._finish(request_id, False, f"AI 超过 {TIMEOUT_S // 60} 分钟还没做完，已停止")
+                self._fail(request_id, words("The AI was not done after {{minutes}} minutes and was stopped", minutes=TIMEOUT_S // 60))
                 return
             ok, message = parse_result(last)
             if process.returncode != 0 and not message:
                 errors.seek(0)
-                message = errors.read().strip()[-300:] or f"AI 助手异常退出（{process.returncode}）"
+                message = errors.read().strip()[-300:]
+                if not message:
+                    errors.close()
+                    self._fail(request_id, words("The AI assistant stopped unexpectedly ({{code}})", code=process.returncode))
+                    return
                 ok = False
             errors.close()
-            self._finish(request_id, ok, message or "AI 没有说明做了什么")
+            if not message:  # parse_result never says ok without a message
+                self._fail(request_id, words("The AI did not say what it did"))
+                return
+            self._finish(request_id, ok, message)
 
     def _on_event(self, request_id: int, line: str, wrote: bool) -> bool:
         """One line of the agent's stream: its tool calls become steps (and move the stage on); returns whether it wrote."""
@@ -320,13 +350,19 @@ class AgentRequests:
             pass  # an installed `sca` on PATH does the same
         return env
 
-    def _finish(self, request_id: int, ok: bool, message: str) -> None:
+    def _fail(self, request_id: int, reason: Words) -> None:
+        """End a request with a reason the editor itself gives (the page says it in the person's language)."""
+        self._finish(request_id, False, spoken(reason), reason)
+
+    def _finish(self, request_id: int, ok: bool, message: str, reason: Words | None = None) -> None:
         with self._lock:
             request = next((item for item in self.items if item["id"] == request_id), None)
             if request is None:
                 return
             request["state"] = "done" if ok else "failed"
             request["summary"] = message
+            if reason is not None:
+                request["reason"] = reason
             if ok:
                 request["phase"] = len(PHASES) - 1
             snapshot = dict(request)
@@ -342,4 +378,4 @@ class AgentRequests:
             pass
 
 
-__all__ = ["PHASES", "AgentRequests", "describe_step", "ALLOWED_TOOLS", "DENIED_TOOLS", "agent_command", "build_prompt", "describe_targets", "parse_result"]
+__all__ = ["PHASES", "AgentRequests", "Words", "describe_step", "spoken", "target_counts", "words", "ALLOWED_TOOLS", "DENIED_TOOLS", "agent_command", "build_prompt", "describe_targets", "parse_result"]

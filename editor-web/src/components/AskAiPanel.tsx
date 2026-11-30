@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { clock, isSendKey, type AgentRequest } from "@/lib/agent-requests";
+import { clock, describeCounts, isSendKey, say, type AgentRequest } from "@/lib/agent-requests";
 import { useFloatingDrag } from "@/lib/useFloatingDrag";
 import { cn } from "@/lib/utils";
 
@@ -90,7 +90,7 @@ export function AskAiPanel({
           <>
             <Loader2 className="size-3.5 animate-spin text-focus" />
             <span>{t("AI is working")}</span>
-            {phase && <span className="text-focus">· {phase}</span>}
+            {phase && <span className="text-focus">· {t(phase)}</span>}
             <span className="tabular-nums text-muted-foreground">· {clock(now - current.created)}</span>
           </>
         ) : (
@@ -111,7 +111,7 @@ export function AskAiPanel({
       await onSubmit(note.trim());
       setNote("");
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : String(failure));
+      setError(t(failure instanceof Error ? failure.message : String(failure)));
     } finally {
       setSending(false);
     }
@@ -182,7 +182,7 @@ export function AskAiPanel({
                   <XCircle className="mt-0.5 size-3.5 shrink-0 text-fail" />
                 )}
                 <span className="min-w-0 flex-1 break-words">
-                  <span className="text-muted-foreground">[{item.targets}]</span> {item.note}
+                  <span className="text-muted-foreground">[{item.counts ? describeCounts(item.counts) || t("the whole part") : item.targets}]</span> {item.note}
                 </span>
               </div>
               {item.state === "working" ? (
@@ -198,7 +198,7 @@ export function AskAiPanel({
                       title={open ? t("Click to fold") : t("Click to read it all")}
                       onClick={() => setExpanded((all) => ({ ...all, [item.id]: !open }))}
                     >
-                      {item.summary}
+                      {item.reason ? say(t, item.reason) : item.summary}
                     </button>
                   );
                 })()
@@ -221,7 +221,7 @@ function Progress({ item, elapsed }: { item: AgentRequest; elapsed: number }) {
     <div className="flex flex-col gap-1 pl-5" data-testid="ask-ai-progress">
       {phases.length > 0 && (
         <>
-          <div className="flex gap-0.5" role="progressbar" aria-valuemin={0} aria-valuemax={phases.length - 1} aria-valuenow={phase} aria-valuetext={phases[phase]}>
+          <div className="flex gap-0.5" role="progressbar" aria-valuemin={0} aria-valuemax={phases.length - 1} aria-valuenow={phase} aria-valuetext={t(phases[phase])}>
             {phases.slice(0, -1).map((name, index) => (
               <div key={name} className="h-1.5 flex-1 overflow-hidden bg-muted">
                 <div
@@ -233,7 +233,7 @@ function Progress({ item, elapsed }: { item: AgentRequest; elapsed: number }) {
           </div>
           <div className="flex justify-between text-[10px] text-muted-foreground">
             <span>
-              {t("Now")}：<span className="text-focus">{phases[phase]}</span>
+              {t("Now")}：<span className="text-focus">{t(phases[phase])}</span>
             </span>
             <span className="tabular-nums">
               {t("Elapsed")} {clock(elapsed)}
@@ -246,9 +246,9 @@ function Progress({ item, elapsed }: { item: AgentRequest; elapsed: number }) {
         {steps.slice(-5).map((step, index, shown) => {
           const current = index === shown.length - 1;
           return (
-            <li key={`${index}-${step}`} className={cn("flex items-center gap-1", current ? "text-foreground" : "text-muted-foreground")}>
+            <li key={`${index}-${typeof step === "string" ? step : step.text}`} className={cn("flex items-center gap-1", current ? "text-foreground" : "text-muted-foreground")}>
               {current ? <Loader2 className="size-3 shrink-0 animate-spin text-focus" /> : <Check className="size-3 shrink-0 text-pass" />}
-              {step}
+              {say(t, step)}
             </li>
           );
         })}
