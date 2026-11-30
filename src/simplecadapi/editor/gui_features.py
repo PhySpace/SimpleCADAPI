@@ -41,8 +41,8 @@ def feature_words(code: str) -> tuple[str | None, str | None]:
     """A feature cell's name and one-line note for a person, from its ``# name: ...`` and ``# note: ...`` comment lines
     (or the same tags in Chinese).
 
-    Without a ``# 说明：`` line the note is the cell's first plain comment line (what code written by hand or by an agent
-    usually opens with: "法兰 = 圆盘 + 中间凸台…"), so the tree can say what the step does; the header and machine comments
+    Without a note line the note is the cell's first plain comment line (what code written by hand or by an agent
+    usually opens with: "flange = disc + boss"), so the tree can say what the step does; the header and machine comments
     (``# gui:``, ``# noqa`` …) are not notes."""
     title, note = _TITLE.search(code), _NOTE.search(code)
     words = note.group("text") if note else None
