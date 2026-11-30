@@ -63,7 +63,7 @@ _PARAMS_SLUG = re.compile(r"^\s*#\s*-{3,}\s*params:\s*(?P<slug>[A-Za-z][A-Za-z0-
 def describe_steps(steps: list[dict] | None) -> dict[str, Any] | None:
     """What one entry of the history did, for the undo and redo buttons to say: ``op`` is ``add`` (features made), ``delete``
     (features removed), ``edit`` (features changed, or several kinds at once) or ``numbers`` (only a params cell changed);
-    ``names`` are the features' slugs, ``titles`` their written names (``# 名称：…``) where they have one."""
+    ``names`` are the features' slugs, ``titles`` their written names (``# name: ...``) where they have one."""
     if not steps:
         return None
     found: dict[str, list[str]] = {"created": [], "deleted": [], "edited": []}
@@ -326,7 +326,7 @@ class FeatureService:
             "taken": sorted(taken),
             "undo": len(self._undo),
             "redo": len(self._redo),
-            # what the next undo and redo would change, for the buttons to say it ("撤销：添加「球体」")
+            # what the next undo and redo would change, for the buttons to say it ("Undo: add Sphere")
             "undo_label": describe_steps(self._undo[-1]) if self._undo else None,
             "redo_label": describe_steps(self._redo[-1]) if self._redo else None,
         }
