@@ -27,12 +27,15 @@ _PARAMS_HEADER = re.compile(r"^#\s*-{3,}\s*params\b[^\n]*", re.MULTILINE)
 _PARAMS_FOR = re.compile(r"^#\s*-{3,}\s*params:\s*(?P<slug>[a-z][a-z0-9_]*)\s*-{3,}\s*$")
 _PRODUCT_BODY = re.compile(r"(\bbody\s*=\s*)([A-Za-z_][A-Za-z0-9_]*)")
 _ROLES_WITH_BODIES = {"build", "add", "subtract", "modifier", "intersect"}
-_TITLE = re.compile(r"^\s*#\s*(?:名称|name)\s*[:：]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
-_NOTE = re.compile(r"^\s*#\s*(?:说明|note)\s*[:：]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+# The tags a person writes over a feature cell: ``# name: ...`` / ``# note: ...``, or the Chinese words for "name" and
+# "note" with an ASCII or a full-width colon (escaped here: the library's source stays English).
+_TITLE = re.compile(r"^\s*#\s*(?:\u540d\u79f0|name)\s*[:\uff1a]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_NOTE = re.compile(r"^\s*#\s*(?:\u8bf4\u660e|note)\s*[:\uff1a]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
 
 
 def feature_words(code: str) -> tuple[str | None, str | None]:
-    """A feature cell's name and one-line note for a person, from its ``# 名称：…`` and ``# 说明：…`` comment lines."""
+    """A feature cell's name and one-line note for a person, from its ``# name: ...`` and ``# note: ...`` comment lines
+    (or the same tags in Chinese)."""
     title, note = _TITLE.search(code), _NOTE.search(code)
     return (title.group("text") if title else None), (note.group("text") if note else None)
 
