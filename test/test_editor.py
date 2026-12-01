@@ -1659,3 +1659,28 @@ class DeleteNotebookTest(unittest.TestCase):
             self.assertIn("only notebook", refused.json()["error"])
             self.assertTrue(first.exists())
             self.assertEqual(client.post("/api/workspace/delete", json={"path": "../x.py"}).status_code, 400)
+
+
+class ExportedFileTest(unittest.TestCase):
+    """The page's "save as" downloads an exported file under its own name, a Chinese one too (review of #103)."""
+
+    def test_a_non_ascii_name_is_sent_in_the_rfc_5987_form(self) -> None:
+        from starlette.testclient import TestClient
+
+        from simplecadapi.editor.server import create_app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            first = create_notebook(root, "first", "sample")
+            out = root / "out" / "法兰.step"
+            out.parent.mkdir()
+            out.write_bytes(b"ISO-10303-21;")
+            state = WorkspaceState(root, first)
+            state.exported_files = {"法兰.step": out}
+            client = TestClient(create_app(state))
+            reply = client.get("/api/export/file/%E6%B3%95%E5%85%B0.step")
+            self.assertEqual(reply.status_code, 200)
+            self.assertEqual(reply.content, b"ISO-10303-21;")
+            disposition = reply.headers["content-disposition"]
+            self.assertIn("filename*=UTF-8''%E6%B3%95%E5%85%B0.step", disposition)
+            self.assertTrue(disposition.isascii())

@@ -1834,6 +1834,17 @@ def _upstream_of(cells: list[dict]) -> dict[str, set[str]]:
     return {cid: walk(cid) for cid in refs}
 
 
+
+def _attachment(name: str) -> str:
+    """A ``Content-Disposition`` that downloads *name* under its own name, also when it is not ASCII (a Chinese notebook
+    name): HTTP headers are Latin-1, so the name goes as RFC 5987 ``filename*``, with an ASCII ``filename`` for old
+    clients."""
+    from urllib.parse import quote
+
+    fallback = name.encode("ascii", "replace").decode("ascii").replace('"', "_").replace("\\", "_")
+    return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
 def _module_code(code: str) -> str:
     """marimo's code_mode compiles cell code as a MODULE: a ``return`` in the
     cell's own scope (normal in marimo's file format) is a SyntaxError there.
@@ -2117,7 +2128,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         return Response(
             content=path.read_bytes(),
             media_type="application/octet-stream",
-            headers={"Content-Disposition": f'attachment; filename="{path.name}"'},
+            headers={"Content-Disposition": _attachment(path.name)},
         )
 
     async def api_cells(request: Request) -> JSONResponse:
