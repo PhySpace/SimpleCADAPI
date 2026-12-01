@@ -819,11 +819,39 @@ class WorkspaceState:
             # The open notebook is rewritten by the editor on every edit; only its
             # appearing or vanishing counts.
             open_path = self.notebook
+            appeared = sorted(set(current) - set(known))
             changed = set(current) ^ set(known)
             changed |= {p for p in current if p in known and current[p] != known[p] and p != open_path}
             known = current
             if changed:
                 self.hub.broadcast({"type": "workspace.changed"})
+            if open_path is None and appeared:
+                self._open_first_of(appeared)
+
+    def _open_first_of(self, paths: list[Path]) -> None:
+        """With no notebook open, open the first SimpleCAD notebook of *paths* (new in the workspace).
+
+        An editor started on an empty workspace waits; the notebook an agent then makes (``sca new``) is the one the
+        person is waiting to see, so it is opened as if they had clicked it.
+        """
+        for path in paths:
+            try:
+                if read_notebook_config(path) is None:
+                    continue
+            except Exception:  # noqa: BLE001 - a malformed header: not one to open by itself
+                continue
+            rel_path = path.relative_to(self.workspace).as_posix()
+            generation = self.reserve_switch()
+            self.announce_opening(path)
+
+            def run() -> None:
+                try:
+                    self.open_notebook(rel_path, generation)
+                except Exception as exc:  # noqa: BLE001 - said to the page; the person can open it from the list
+                    self.hub.broadcast(said_status("error", "could not open the file: {{reason}}", reason=exc))
+
+            threading.Thread(target=run, name="notebook-appeared", daemon=True).start()  # the watch goes on meanwhile
+            return
 
     def _workspace_stamps(self) -> dict[Path, int]:
         import os

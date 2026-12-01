@@ -119,6 +119,8 @@ export function App() {
   const [sharedMode, setSharedMode] = useState<EditorMode>(MANUAL_MODE ? "manual" : "code"); // the mode the workspace tab is shown in
   const mode: EditorMode = MANUAL_TABS.includes(leftTab) ? "manual" : CODE_TABS.includes(leftTab) ? "code" : sharedMode;
   if (mode !== sharedMode) setSharedMode(mode);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const lastTab = useRef<Record<EditorMode, string>>({ manual: "features", code: "notebook" });
   lastTab.current[mode] = leftTab;
   // A mode change slides the left column like the switch's thumb: the two modes' panels sit side by side on one strip
@@ -400,6 +402,8 @@ export function App() {
       refreshFeatures();
       setNotebook(String(envelope["notebook"] ?? ""));
       setCurrentPath((envelope["path"] as string) ?? null);
+      // whoever opened it (a click in the file list, an agent's `sca cell open`), show its steps, not the file list
+      setLeftTab((tab) => (tab === "workspace" ? (modeRef.current === "manual" ? "features" : "notebook") : tab));
       setStatus(`${t("opening {{name}}", { name: envelope["notebook"] })}…`);
       setLoading(t("opening {{name}}", { name: envelope["notebook"] }));
       log.resetBatch();
@@ -1948,7 +1952,6 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cellTitles, gui.state.features, gui.catalog, language]);
   const inspectorPanel = <Inspector selection={selection} sync={syncState} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
-
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <div inert={sketching} className={cn(sketching && "opacity-50")}>
