@@ -1,3 +1,5 @@
+**课程团队入口** · [四人开发规则](docs/course-parallel-development-rules.zh-CN.md) · [模块分工与验收](docs/course-project-tasks.zh-CN.md) · [设计稿模板](docs/组员独立设计说明.md)
+
 <p align="center">
   <img src="img/repocover.png" alt="SimpleCADAPI repository cover">
 </p>
