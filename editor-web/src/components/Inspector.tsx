@@ -28,10 +28,15 @@ export function Inspector({ selection, sketches = [], sync = "idle" }: { selecti
       <ScrollArea className="min-h-0 flex-1">
         {count === 0 ? (
           <p className="p-3 text-[11px] text-muted-foreground">
-            {MANUAL_MODE
-              ? t("Click a solid, face, edge, vertex, sketch, 3D curve or surface in the viewport (pick the kind with the chips). Ctrl/Cmd+click adds to the selection; picked model items are written to the notebook as")
-              : t("Click a solid, face, edge or vertex in the viewport (pick the kind with the chips). Ctrl/Cmd+click adds to the selection; picked model items are written to the notebook as")}{" "}
-            <span className="text-name">selected_item</span>.
+            {MANUAL_MODE ? (
+              // a person picking for themselves: the variable the pick is written to is the agent's business
+              t("Click a solid, face, edge, vertex, sketch, 3D curve or surface on the model (pick the kind with the chips above). Ctrl/Cmd+click picks more than one.")
+            ) : (
+              <>
+                {t("Click a solid, face, edge or vertex in the viewport (pick the kind with the chips). Ctrl/Cmd+click adds to the selection; picked model items are written to the notebook as")}{" "}
+                <span className="text-name">selected_item</span>.
+              </>
+            )}
           </p>
         ) : (
           <ul>

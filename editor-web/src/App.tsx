@@ -1792,7 +1792,7 @@ export function App() {
                   <>
                     <TabsTrigger value="features">{t("features")}</TabsTrigger>
                     <TabsTrigger value="assembly">{t("assembly")}</TabsTrigger>
-                    <TabsTrigger value="workspace">{t("workspace")}</TabsTrigger>
+                    <TabsTrigger value="workspace">{t("files")}</TabsTrigger>
                   </>
                 ) : (
                   <>
