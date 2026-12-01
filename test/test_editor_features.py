@@ -1017,3 +1017,27 @@ def test_a_history_entry_says_what_it_did_for_the_undo_button():
         "op": "edit", "names": ["box", "sphere"], "titles": {"box": "底板"}}
     assert describe_steps([{"kind": "edited", "id": "a", "old": params, "new": params}]) == {"op": "numbers", "names": ["box"], "titles": {}}
     assert describe_steps([]) is None
+
+
+def test_a_number_kept_first_thing_after_a_restart_keeps_the_saved_history(tmp_path):
+    """Restarted, the person keeps a slider's number into the code before anything read the history: follow() must read
+    it first, not save an empty one over it (review of #107)."""
+    from types import SimpleNamespace
+
+    from simplecadapi.editor.gui_features import FeatureService
+    from simplecadapi.runtime.config import read_notebook_config
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "plate", "part")
+    cells = [{"id": "p", "code": "# ---- params: box ----\nBOX_WIDTH = scad.var(name=\"box_width\", default=20.0)"}, {"id": "b", "code": "box = 1"}]
+    state = SimpleNamespace(notebook=path, config=read_notebook_config(path), cells=[dict(c) for c in cells])
+    before = FeatureService(state)
+    before._sync()
+    before._record([{"kind": "created", "id": "b", "after": "p", "code": "box = 1"}])
+    kept = before._history_file()
+    assert kept is not None and kept.is_file()
+
+    again = FeatureService(SimpleNamespace(notebook=path, config=state.config, cells=[dict(c) for c in cells]))  # restarted
+    again.follow({"p": (cells[0]["code"], cells[0]["code"].replace("20.0", "25.0"))})
+    assert kept.is_file(), "the history kept beside the notebook was deleted"
+    assert len(again._undo) == 1

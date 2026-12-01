@@ -699,6 +699,9 @@ class FeatureService:
         (old code, new code); a step remembers a cell's code only where it equals the old one.  An edit made in the code
         itself does not come here: undoing over that is still refused, never forced."""
         with self._lock:
+            # the history kept beside the notebook first: after a restart nothing may have read it yet, and saving an
+            # empty one would delete it
+            self._sync()
             for steps in (*self._undo, *self._redo):
                 for step in steps:
                     change = changes.get(step.get("id", ""))
@@ -789,13 +792,15 @@ class FeatureService:
             return
         try:
             if not self._undo and not self._redo:
-                path.unlink(missing_ok=True)
+                if self._kept_loaded:  # emptied here; one never read (it did not fit the cells yet) is left alone
+                    path.unlink(missing_ok=True)
                 return
             path.parent.mkdir(parents=True, exist_ok=True)
             cells = [{"id": c["id"], "code": str(c.get("code", ""))} for c in self.state.cells]  # to map the ids back after a restart
             temporary = path.with_suffix(".json.tmp")
             temporary.write_text(json.dumps({"schema": 2, "cells": cells, "undo": self._undo, "redo": self._redo}), encoding="utf-8")
             temporary.replace(path)
+            self._seen = self._cells_now()  # the ids just written are the ones a reload of the file is compared with
         except OSError:
             pass  # the history still works for this run; it is only not kept
 
