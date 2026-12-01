@@ -39,7 +39,7 @@ export function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-const KIND_WORD: Record<string, string> = { face: "个面", edge: "条边", vertex: "个顶点", solid: "个实体", component: "个组件" };
+const KIND_WORD: Record<string, string> = { face: "个面", edge: "条边", vertex: "个顶点", solid: "个实体", component: "个零部件" };
 
 /** What is picked, in a person's words ("1 个面、2 条边"); empty when nothing is. */
 export function describeTargets(items: readonly { kind: string }[]): string {
