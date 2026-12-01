@@ -81,6 +81,7 @@ function statusWord(feature: FeatureRow): string {
   if (isFailed(feature)) return t("Failed");
   if (feature.status === "running") return t("Running");
   if (feature.status === "queued") return t("Waiting to run");
+  if (feature.status === "stale") return t("Changed, not run yet");
   if (feature.status === "done" || feature.status === "ok" || feature.status === "idle") return t("Ran fine");
   return t("Not run yet");
 }
@@ -198,9 +199,12 @@ export function FeatureTree({
   onRepairRef,
   sketches,
   show,
+  unrun,
 }: {
   sketches?: TreeSketches;
   show?: TreeShow;
+  /** Cells of the notebook written but not run yet (any cell: a numbers cell is not a step of the tree). */
+  unrun?: number;
   /** Write a choice into a reference of a feature's selection (`ref_repair`); without it, no repair buttons. */
   onRepairRef?: (cell: string, slot: string, index: number, choice: number) => void;
   catalog: Catalog | null;
@@ -232,6 +236,9 @@ export function FeatureTree({
   };
 
   const stale = state.product && state.tip && state.product.body !== state.tip ? state.product : null;
+  // steps written but not run yet (an agent writing with --no-run): the model on screen is the last run's, and what the
+  // steps make is not known yet, so the part question below would be asked about guesses
+  const waiting = unrun ?? state.features.filter((feature) => feature.status === "stale").length;
 
   /** A feature's name for a person: its operation in their language (Box → 方块), numbered when the operation repeats; a
    * feature with a written name (`# 名称：…`) shows that, other code its own name. */
@@ -290,7 +297,12 @@ export function FeatureTree({
           </Button>
         </div>
       )}
-      {!state.product && state.open.length > 1 && (
+      {waiting > 0 && (
+        <div className="border-b-2 border-focus bg-accent px-3 py-2 text-[12px]" data-testid="tree-waiting">
+          {t("{{count}} step(s) written but not run yet: the model shows the last run.", { count: waiting })}
+        </div>
+      )}
+      {waiting === 0 && !state.product && state.open.length > 1 && (
         // the words on their own lines, the choices under them: side by side, a narrow panel squeezed the text into a column
         <div className="space-y-1.5 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]" data-testid="tree-choose-part">
           <p>{t("There are {{count}} separate shapes, and a part is one piece. Which one is the part?", { count: state.open.length })}</p>

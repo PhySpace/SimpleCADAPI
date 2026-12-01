@@ -1815,6 +1815,7 @@ export function App() {
               )}
               <TabsContent value="features" className="flex min-h-0 flex-col">
                 <FeatureTree
+                  unrun={cells.filter((cell) => cell.status === "stale").length}
                   catalog={gui.catalog}
                   state={gui.state}
                   busy={guiBusy}

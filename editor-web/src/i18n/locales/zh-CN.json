@@ -1560,5 +1560,7 @@
   "Not run yet": "还没运行",
   "Delete {{name}}? Another file opens.": "删除 {{name}}？会改为打开另一个文件。",
   "Delete {{name}}?": "删除 {{name}}？",
-  "Delete {{name}}": "删除 {{name}}"
+  "Delete {{name}}": "删除 {{name}}",
+  "{{count}} step(s) written but not run yet: the model shows the last run.": "有 {{count}} 步写好了还没运行，模型显示的是上一次运行的结果。",
+  "Changed, not run yet": "改过了，还没运行"
 }

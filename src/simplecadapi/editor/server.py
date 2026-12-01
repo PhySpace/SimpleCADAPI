@@ -747,6 +747,7 @@ class WorkspaceState:
         self._begin_run()
         self.push_cells()
         touched: list[str] = []
+        saved_only = False
         try:
             if op == "edit":
                 cell = self._find_cell(body.get("cell"))
@@ -757,6 +758,7 @@ class WorkspaceState:
                     return {"error": "conflict: the cell changed since you read it", "theirs": cell["code"]}
                 if code.strip() != _module_code(cell["code"]).strip():
                     run = bool(body.get("run", True))
+                    saved_only = not run
                     (kernel.edit_cell if run else kernel.save_cell)(cell["id"], code)
                     if run:
                         # The edit runs the cell itself; the sweep adds the
@@ -782,6 +784,8 @@ class WorkspaceState:
                     return {"error": "the kernel did not create the cell"}
                 if body.get("run", True):
                     kernel.run_until_settled([created])
+                else:
+                    saved_only = True
                 touched = [created]
             elif op == "delete":
                 cell = self._find_cell(body.get("cell"))
@@ -797,7 +801,11 @@ class WorkspaceState:
             return {"error": str(exc.args[0])}
         kernel.wait_idle()
         self.push_cells()
-        self.schedule_settle()
+        if not saved_only:
+            # Written, not run (`--no-run`): the edited cell's old values are gone from the kernel, so a model built
+            # now would lack what it made. No settle then: the page keeps the last model and says which steps wait
+            # (their state, pushed above); the run that follows publishes the new model.
+            self.schedule_settle()
         report = self.cells_report(refresh=False)
         report["touched"] = [c["index"] for c in report["cells"] if c["id"] in touched]
         return report
