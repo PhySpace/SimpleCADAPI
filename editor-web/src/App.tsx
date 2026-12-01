@@ -971,11 +971,24 @@ export function App() {
     } else beginSketch({ mode: "new", name: "", plane: null, doc: emptyDoc() });
   }, [beginSketch, noNotebook]);
   const endSketch = useCallback(() => {
+    madeForSketch.current = null;
     setSketchSession(null);
     setSketchNotice(null);
     if (modeBeforeSketch.current !== null) setSelectionMode(modeBeforeSketch.current);
     modeBeforeSketch.current = null;
   }, []);
+  // "Sketch on this face" adds a workplane first: a sketch given up removes it, so nothing is left of what was not drawn
+  // (the removal is one step of the history, like any other: undo brings the workplane back)
+  const madeForSketch = useRef<{ name: string; cell: string } | null>(null);
+  const cancelSketch = useCallback(() => {
+    const made = madeForSketch.current;
+    endSketch();
+    if (!made) return;
+    void gui
+      .run({ op: "delete", cell: made.cell })
+      .then(() => log.push("info", t("the sketch was cancelled: its workplane {{name}} was taken back", { name: made.name })))
+      .catch(() => undefined); // it stays in the tree, where the person can delete or undo it
+  }, [endSketch, gui.run, log.push]);
   /** Finish: the add or edit command; rejects with the server's message (shown in the sketch bar), leaves sketch mode on success.
    * With `after.extrude` ("finish and extrude") the new sketch is selected and the extrude form opens on it. */
   const submitSketch = useCallback(
@@ -1073,6 +1086,7 @@ export function App() {
           made = workplanesRef.current.find((wp) => wp.name === result.name);
         }
         plane = made ? workplanePlane(made) : frameSpec({ workplane: result.name, ...resolved.frame });
+        madeForSketch.current = result.cell ? { name: result.name, cell: result.cell.id } : null;
       } catch (error) {
         setGuiError(error instanceof Error ? error.message : String(error));
         return;
@@ -1080,7 +1094,9 @@ export function App() {
         setGuiBusy(false);
       }
     }
+    const made = madeForSketch.current;
     beginSketch({ mode: "new", name: "", plane, doc: emptyDoc(plane) });
+    madeForSketch.current = made; // beginSketch does not end a sketch, but keep it explicit: this session made it
   }, [resolveFace, startSketch, beginSketch, gui.run, log.push]);
 
   /** "Workplane from selection" (Space): the workplane cell of the constructor the selection names; it becomes the active
@@ -2142,7 +2158,7 @@ export function App() {
                     workplanes={workplanes.map((wp) => ({ name: wp.name, plane: workplanePlane(wp) }))}
                     onPlane={choosePlane}
                     onSubmit={submitSketch}
-                    onExit={endSketch}
+                    onExit={cancelSketch}
                   />
                 )}
               </div>

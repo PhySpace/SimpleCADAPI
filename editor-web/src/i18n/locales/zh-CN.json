@@ -1480,5 +1480,6 @@
   "The {{shape}} is no longer a hole.": "「{{shape}}」不再是孔了。",
   "Horizontal distance": "水平距离",
   "Vertical distance": "竖直距离",
-  "Distance between lines": "两线距离"
+  "Distance between lines": "两线距离",
+  "the sketch was cancelled: its workplane {{name}} was taken back": "草图已取消，为它建的基准面 {{name}} 也一起删掉了"
 }
