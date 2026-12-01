@@ -94,6 +94,8 @@ const MODES = ALL_MODES.filter((item) => MANUAL_MODE || item.mode !== "sketch");
 const MANUAL_TABS = ["features", "assembly"];
 /** The faces of the step the feature tree points at (blue: apart from the orange of the selection). */
 const FEATURE_FACE_COLOR = "#2f6fe4";
+/** How long the pointer rests on a step's row before its faces are asked of the kernel. */
+const HOVER_ASK_MS = 100;
 const CODE_TABS = ["notebook", "module"];
 
 export function App() {
@@ -1608,18 +1610,26 @@ export function App() {
     askedSteps.current = new Set();
     setStepFaces(new Map());
   }, [sceneVersion]);
+  const askFaces = useCallback((cell: string | null) => {
+    if (!cell || askedSteps.current.has(cell)) return;
+    askedSteps.current.add(cell);
+    const version = faceVersion.current;
+    void fetchStepFaces(cell)
+      .catch(() => ({ faces: [], nodes: [] }))
+      .then((found) => {
+        if (faceVersion.current === version) setStepFaces((previous) => new Map(previous).set(cell, found));
+      });
+  }, []);
+  // a clicked step is asked at once; a row the pointer passes over only once it rests there a moment, so sweeping down a
+  // long tree does not queue a kernel call per row
   useEffect(() => {
-    for (const cell of [pinnedStep, hoverStep]) {
-      if (!cell || stepFaces.has(cell) || askedSteps.current.has(cell)) continue;
-      askedSteps.current.add(cell);
-      const version = faceVersion.current;
-      void fetchStepFaces(cell)
-        .catch(() => ({ faces: [], nodes: [] }))
-        .then((found) => {
-          if (faceVersion.current === version) setStepFaces((previous) => new Map(previous).set(cell, found));
-        });
-    }
-  }, [pinnedStep, hoverStep, stepFaces]);
+    if (pinnedStep && !stepFaces.has(pinnedStep)) askFaces(pinnedStep);
+  }, [pinnedStep, stepFaces, askFaces]);
+  useEffect(() => {
+    if (!hoverStep || stepFaces.has(hoverStep)) return;
+    const timer = window.setTimeout(() => askFaces(hoverStep), HOVER_ASK_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoverStep, stepFaces, askFaces]);
   const highlightOf = useCallback(
     (cell: string | null) => {
       const found = cell ? stepFaces.get(cell) : undefined;
