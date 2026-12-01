@@ -253,3 +253,48 @@ def test_sca_sends_the_request_id_of_the_agent_that_runs_it_and_nothing_without_
         monkeypatch.setenv("SCA_AGENT_REQUEST", tag)
     assert cli._call("http://127.0.0.1:1", "/api/cells") == {"ok": True}
     assert sent.get("x-sca-agent-request") == tag
+
+
+def test_a_closed_notebook_drops_the_undo_step_without_an_error(tmp_path):
+    """The person closed the notebook while the agent ran (state.notebook is None): nothing to record, and no TypeError."""
+    state = _State(tmp_path)
+    state.features = _Features()
+    state.cells = [{"id": "a", "code": "a = 1"}]
+    service = AgentRequests(state)
+    service.touch(3, {"a"})
+    notebook = state.notebook
+    state.notebook = None
+    service._record_changes(3, [{"id": "a", "code": "a = 0"}], notebook)
+    assert state.features.calls == []
+
+
+def test_an_agent_cut_off_by_the_timeout_is_reported_as_timed_out(tmp_path, monkeypatch):
+    """The timer's own flag says it stopped the agent (a killed process's return code is 1 on Windows, not negative)."""
+    import simplecadapi.editor.agent_requests as module
+
+    script = tmp_path / "slow.py"
+    script.write_text("import time\ntime.sleep(30)\n", encoding="utf-8")
+    monkeypatch.setenv("SCA_AGENT_CMD", f"{sys.executable} {script}")
+    monkeypatch.setattr(module, "TIMEOUT_S", 0.5)
+    service = AgentRequests(_State(tmp_path))
+    done = _wait(service, service.submit("加一个凸台", [TOP_FACE])["id"], timeout=15.0)
+    assert done["state"] == "failed" and done["reason"]["text"].startswith("The AI was not done after")
+
+
+def test_the_agents_stream_is_read_as_utf8_whatever_the_locale(tmp_path, monkeypatch):
+    """Chinese in the stream decodes as UTF-8 (on Windows the default code page would be GBK)."""
+    script = tmp_path / "utf8.py"
+    result = json.dumps({"type": "result", "result": "已在顶面加了凸台", "is_error": False}, ensure_ascii=False)
+    script.write_text(f"import sys\nsys.stdout.buffer.write(({result!r} + '\\n').encode('utf-8'))\n", encoding="utf-8")
+    monkeypatch.setenv("SCA_AGENT_CMD", f"{sys.executable} {script}")
+    monkeypatch.setenv("PYTHONIOENCODING", "latin-1")  # a locale that is not UTF-8 must not matter
+    service = AgentRequests(_State(tmp_path))
+    done = _wait(service, service.submit("加一个凸台", [TOP_FACE])["id"])
+    assert done["state"] == "done" and done["summary"] == "已在顶面加了凸台"
+
+
+def test_the_agent_command_is_split_as_a_shell_would(tmp_path, monkeypatch):
+    from simplecadapi.editor.agent_requests import agent_command
+
+    monkeypatch.setenv("SCA_AGENT_CMD", f'"{tmp_path / "my agent"}" --flag')
+    assert agent_command() == [str(tmp_path / "my agent"), "--flag"]

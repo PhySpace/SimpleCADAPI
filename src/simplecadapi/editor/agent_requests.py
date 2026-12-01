@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -130,10 +131,11 @@ def target_counts(items: Sequence[Mapping[str, Any]]) -> dict[str, int]:
 
 
 def agent_command() -> list[str] | None:
-    """The agent executable: ``SCA_AGENT_CMD`` (split on spaces), else ``claude`` on PATH; None when there is none."""
+    """The agent executable: ``SCA_AGENT_CMD`` (split as a shell would, so a quoted path may hold spaces), else ``claude``
+    on PATH; None when there is none."""
     override = os.environ.get("SCA_AGENT_CMD")
     if override:
-        return override.split()
+        return shlex.split(override, posix=os.name != "nt")
     found = shutil.which("claude")
     return [found] if found else None
 
@@ -240,43 +242,50 @@ class AgentRequests:
             if model:
                 argv += ["--model", model]
             # stderr goes to a file, not a pipe: a pipe nobody reads while stdout streams fills up (~64 KB) and stalls the agent
-            errors = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
-            try:
-                process = subprocess.Popen(argv, cwd=workspace, env=self._env(request_id), stdout=subprocess.PIPE, stderr=errors, text=True)
-            except OSError as error:
-                errors.close()
-                self._fail(request_id, words("The AI assistant could not start: {{error}}", error=error))
-                return
-            timer = threading.Timer(TIMEOUT_S, process.kill)
-            timer.start()
-            last = ""
-            wrote = False
-            try:
-                assert process.stdout is not None
-                for line in process.stdout:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    last = line
-                    wrote = self._on_event(request_id, line, wrote)
-                process.wait()
-            finally:
-                timer.cancel()
-            self._record_changes(request_id, before, notebook)  # whatever it did, even cut short, undoes in one step
-            if process.returncode not in (0, None) and process.returncode < 0:
-                errors.close()
-                self._fail(request_id, words("The AI was not done after {{minutes}} minutes and was stopped", minutes=TIMEOUT_S // 60))
-                return
-            ok, message = parse_result(last)
-            if process.returncode != 0 and not message:
-                errors.seek(0)
-                message = errors.read().strip()[-300:]
-                if not message:
-                    errors.close()
-                    self._fail(request_id, words("The AI assistant stopped unexpectedly ({{code}})", code=process.returncode))
+            with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errors:
+                try:
+                    # the stream is UTF-8 JSON whatever the system's code page (Windows: GBK/CP936 would fail on Chinese)
+                    process = subprocess.Popen(
+                        argv, cwd=workspace, env=self._env(request_id), stdout=subprocess.PIPE, stderr=errors,
+                        text=True, encoding="utf-8", errors="replace",
+                    )
+                except OSError as error:
+                    self._fail(request_id, words("The AI assistant could not start: {{error}}", error=error))
                     return
-                ok = False
-            errors.close()
+                # the timer says it stopped the agent: a killed process's return code is negative on POSIX, 1 on Windows
+                timed_out = threading.Event()
+
+                def stop() -> None:
+                    timed_out.set()
+                    process.kill()
+
+                timer = threading.Timer(TIMEOUT_S, stop)
+                timer.start()
+                last = ""
+                wrote = False
+                try:
+                    assert process.stdout is not None
+                    for line in process.stdout:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        last = line
+                        wrote = self._on_event(request_id, line, wrote)
+                    process.wait()
+                finally:
+                    timer.cancel()
+                self._record_changes(request_id, before, notebook)  # whatever it did, even cut short, undoes in one step
+                if timed_out.is_set():
+                    self._fail(request_id, words("The AI was not done after {{minutes}} minutes and was stopped", minutes=TIMEOUT_S // 60))
+                    return
+                ok, message = parse_result(last)
+                if process.returncode != 0 and not message:
+                    errors.seek(0)
+                    message = errors.read().strip()[-300:]
+                    if not message:
+                        self._fail(request_id, words("The AI assistant stopped unexpectedly ({{code}})", code=process.returncode))
+                        return
+                    ok = False
             if not message:  # parse_result never says ok without a message
                 self._fail(request_id, words("The AI did not say what it did"))
                 return
@@ -317,7 +326,8 @@ class AgentRequests:
         with self._lock:
             touched = self._touched.pop(str(request_id), set())
         features = getattr(self.state, "features", None)
-        if features is None or not touched or Path(getattr(self.state, "notebook", notebook)) != notebook:
+        current = getattr(self.state, "notebook", None)  # None: the notebook was closed while the agent ran
+        if features is None or not touched or current is None or Path(current) != notebook:
             return
         try:
             features.record_changes(before, self._cells(), only=touched)
@@ -345,6 +355,8 @@ class AgentRequests:
             shim = bin_dir / "sca"
             shim.write_text(f'#!/bin/sh\nexec "{sys.executable}" -m simplecadapi.cli "$@"\n', encoding="utf-8")
             shim.chmod(0o755)
+            if os.name == "nt":  # cmd and PowerShell do not run a #! script: they find sca.cmd on PATH
+                (bin_dir / "sca.cmd").write_text(f'@"{sys.executable}" -m simplecadapi.cli %*\r\n', encoding="utf-8")
             env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
         except OSError:
             pass  # an installed `sca` on PATH does the same
