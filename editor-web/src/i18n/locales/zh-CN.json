@@ -1562,5 +1562,12 @@
   "Delete {{name}}?": "删除 {{name}}？",
   "Delete {{name}}": "删除 {{name}}",
   "{{count}} step(s) written but not run yet: the model shows the last run.": "有 {{count}} 步写好了还没运行，模型显示的是上一次运行的结果。",
-  "Changed, not run yet": "改过了，还没运行"
+  "Changed, not run yet": "改过了，还没运行",
+  "just changed": "刚改过",
+  "switched on": "打开",
+  "switched off": "关闭",
+  "step {{n}} «{{title}}»": "第 {{n}} 步「{{title}}」",
+  "Just changed by the AI: {{steps}} ({{numbers}})": "AI 刚刚改了：{{steps}}（{{numbers}}）",
+  "Just changed by the AI: {{steps}}": "AI 刚刚改了：{{steps}}",
+  "Just changed by the AI: {{numbers}}": "AI 刚刚改了：{{numbers}}"
 }

@@ -167,6 +167,8 @@ export type TreeShow = {
   found: { faces: number; whole: boolean } | null;
   onPin: (slug: string | null) => void;
   onHover: (slug: string | null) => void;
+  /** Steps an agent's commands just changed (marked for a while). */
+  recent?: ReadonlySet<string>;
 };
 
 export type TreeSketches = {
@@ -364,6 +366,7 @@ export function FeatureTree({
               const hovered = !sketch && show?.hover === feature.cell;
               // while the pointer is on another row, the model shows that one: the pinned row's bar steps back (no double marking)
               const shownHere = hovered || (pinned && !show?.hover);
+              const recent = Boolean(show?.recent?.has(feature.cell));
               return (
                 <li
                   key={feature.cell}
@@ -371,12 +374,14 @@ export function FeatureTree({
                   data-selected={selectedSketch || undefined}
                   data-hover={hoveredSketch || undefined}
                   data-shown={pinned || undefined}
+                  data-recent={recent || undefined}
                   className={cn(
                     "border-b border-border px-3 py-2",
                     (sketch || show) && "cursor-pointer",
                     (hoveredSketch || hovered) && "bg-accent",
                     selectedSketch && "border-l-4 border-l-focus bg-accent",
                     pinned && (shownHere ? "border-l-4 border-l-focus bg-accent" : "border-l-4 border-l-border"),
+                    recent && "bg-accent",
                   )}
                   onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : () => show?.onHover(feature.cell)}
                   onMouseLeave={sketch ? () => sketches?.onHover(null) : () => show?.onHover(null)}
@@ -396,6 +401,7 @@ export function FeatureTree({
                     <span className="w-5 shrink-0 text-[10px] text-muted-foreground" title={t("Step {{n}}", { n: position + 1 })}>{position + 1}</span>
                     {Icon ? <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : <span className="size-3.5 shrink-0" />}
                     <span className="min-w-0 flex-1 truncate font-medium" title={t("Name in the code: {{name}}", { name: feature.slug })}>{name}</span>
+                    {recent && <Badge variant="secondary">{t("just changed")}</Badge>}
                     {sketch && sketch.usedBy.length > 0 && (
                       <Badge variant="secondary" title={t("Used by {{users}}: drawn dimmer in the viewport", { users: sketch.usedBy.join(", ") })}>
                         {t("used")}

@@ -65,6 +65,7 @@ import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selec
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
 import { fetchStepFaces, stepHighlight, type StepFaces } from "@/lib/feature-faces";
+import { AGENT_NOTE_MS, describeAgentChange, parseAgentChange, stepToShow, type AgentChange } from "@/lib/agent-change";
 import { useBackendDown } from "@/lib/backend-link";
 import { historyWords } from "@/lib/history-words";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
@@ -277,6 +278,9 @@ export function App() {
   const [hoverSketch, setHoverSketch] = useState<string | null>(null);
   const [pushArrow, setPushArrow] = useState<{ sketch: string; direction: Vec3; distance: number } | null>(null);
   const [barNote, setBarNote] = useState<string | null>(null);
+  // what an agent's commands just changed (agent.changed): its steps light up, a line says it for a while
+  const [agentChange, setAgentChange] = useState<(AgentChange & { at: number }) | null>(null);
+  const agentCells = useMemo(() => new Set(agentChange?.cells ?? []), [agentChange]);
   // A sketch that is gone (deleted, undone) is no longer selected.
   useEffect(() => {
     setPickedSketches((previous) => (previous.every((name) => sketchList.some((info) => info.name === name)) ? previous : previous.filter((name) => sketchList.some((info) => info.name === name))));
@@ -451,6 +455,10 @@ export function App() {
     });
     // A notebook was added or removed under the workspace (an agent wrote one).
     socket.on("workspace.changed", () => refreshWorkspace());
+    socket.on("agent.changed", (envelope) => {
+      const change = parseAgentChange(envelope);
+      if (change) setAgentChange({ ...change, at: Date.now() });
+    });
     // The server dropped an edit made on a cell that had changed on disk.
     socket.on("cell.conflict", (envelope) => {
       const mine = String(envelope["mine"] ?? "");
@@ -1739,8 +1747,9 @@ export function App() {
       found: pinnedHighlight ? { faces: pinnedHighlight.faces.length, whole: pinnedHighlight.whole } : null,
       onPin: setPinnedStep,
       onHover: setHoverStep,
+      recent: agentCells,
     }),
-    [pinnedStep, hoverStep, pinnedHighlight],
+    [pinnedStep, hoverStep, pinnedHighlight, agentCells],
   );
   const treeSketches = useMemo<TreeSketches>(
     () => ({
@@ -1953,6 +1962,29 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cellTitles, gui.state.features, gui.catalog, language]);
   const inspectorPanel = <Inspector selection={selection} sync={syncState} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
+  // the tree's steps as it numbers them, for what an agent changed
+  const treeSteps = useMemo(
+    () => gui.state.features.map((feature, at) => ({ cell: feature.cell, index: at + 1, title: stepNames.get(feature.cell) ?? feature.slug })),
+    [gui.state.features, stepNames],
+  );
+  const agentNote = agentChange ? describeAgentChange(agentChange, treeSteps, t) : null;
+  // the last changed step is shown on the model as if the person had clicked it (once its row is in the tree)
+  const pinnedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!agentChange || pinnedFor.current === agentChange.at) return;
+    const cell = stepToShow(agentChange, treeSteps);
+    if (!cell) return;
+    pinnedFor.current = agentChange.at;
+    setPinnedStep(cell);
+    if (agentNote) log.push("info", agentNote);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per change, when its step is known
+  }, [agentChange, treeSteps]);
+  useEffect(() => {
+    if (!agentChange) return;
+    const timer = window.setTimeout(() => setAgentChange((current) => (current === agentChange ? null : current)), AGENT_NOTE_MS);
+    return () => window.clearTimeout(timer);
+  }, [agentChange]);
+
   return (
     <div className="flex h-screen flex-col overflow-hidden">
       <div inert={sketching} className={cn(sketching && "opacity-50")}>
@@ -2182,7 +2214,18 @@ export function App() {
                     selectionCount={selection.length}
                     task={taskOpen}
                     locked={sketching || moving}
-                    leftNotice={!taskOpen && viewRef.current ? <TagSplits docked view={viewRef.current} splits={tagSplits} sceneVersion={sceneVersion} /> : null}
+                    leftNotice={
+                      !taskOpen && viewRef.current ? (
+                        <>
+                          {agentNote && (
+                            <div className="pointer-events-auto mb-2 border-2 border-focus bg-popover/95 px-3 py-2 text-[12px] shadow-[4px_4px_0_var(--shadow-hard)]" data-testid="agent-note" role="status">
+                              {agentNote}
+                            </div>
+                          )}
+                          <TagSplits docked view={viewRef.current} splits={tagSplits} sceneVersion={sceneVersion} />
+                        </>
+                      ) : null
+                    }
                     rightNotice={partial && !sketching ? <PartialNotice docked partial={partial} titles={stepNames} /> : null}
                   />
                 )}
