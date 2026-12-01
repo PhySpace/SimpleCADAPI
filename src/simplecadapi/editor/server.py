@@ -1799,7 +1799,7 @@ class WorkspaceState:
                 make(target, target.with_suffix(suffix))
                 written.append(target.with_suffix(suffix).name)
             except Exception as error:  # noqa: BLE001 - reported to the person, the package is still written
-                self.hub.broadcast({"type": "status", "error": f"{suffix[1:].upper()} export failed: {error}"[-300:]})
+                self.hub.broadcast({"type": "status", "error": f"{suffix[1:].upper()} export failed: {error}"[:300]})
         self.exported_files = {name: target.parent / name for name in written}
         self.hub.broadcast({"type": "status", "exported": f"{target.parent} ({', '.join(written)})", "export_dir": str(target.parent), "export_files": written})
 
