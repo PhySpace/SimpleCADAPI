@@ -739,11 +739,14 @@ class WorkspaceState:
             return self.cells[int(text) - 1]
         raise KeyError(f"no cell {text!r} in {self.notebook.name if self.notebook else 'the notebook'}; run `sca cell ls`")
 
-    def cell_command(self, op: str, body: dict) -> dict:
+    def cell_command(self, op: str, body: dict, *, outside: bool = False) -> dict:
         """Run one cell operation for the CLI; returns the report or ``{"error": ...}``.
 
         The edit goes through the kernel exactly as one made in the page does, so the
         page shows it live and the file is written by the one writer that holds it.
+        *outside*: the command came from outside the editor (``sca cell``, an agent), not from one of its own buttons
+        (the feature service writes through here too): only then does a write that does not run keep the last model,
+        and only then is the change said to the page as an agent's (``agent.changed``).
         """
         kernel = self.kernel
         if kernel is None:
@@ -762,8 +765,9 @@ class WorkspaceState:
                     return {"error": "conflict: the cell changed since you read it", "theirs": cell["code"]}
                 if code.strip() != _module_code(cell["code"]).strip():
                     run = bool(body.get("run", True))
-                    saved_only = not run
-                    self._agent_pending.setdefault(cell["id"], str(cell["code"]))
+                    saved_only = outside and not run
+                    if outside:
+                        self._agent_pending.setdefault(cell["id"], str(cell["code"]))
                     (kernel.edit_cell if run else kernel.save_cell)(cell["id"], code)
                     if run:
                         # The edit runs the cell itself; the sweep adds the
@@ -787,11 +791,12 @@ class WorkspaceState:
                 created = _created_id(kernel.create_cell_after(anchor, code, name, run=False))
                 if created is None:
                     return {"error": "the kernel did not create the cell"}
-                self._agent_pending.setdefault(created, "")
+                if outside:
+                    self._agent_pending.setdefault(created, "")
                 if body.get("run", True):
                     kernel.run_until_settled([created])
                 else:
-                    saved_only = True
+                    saved_only = outside
                 touched = [created]
             elif op == "delete":
                 cell = self._find_cell(body.get("cell"))
@@ -813,7 +818,8 @@ class WorkspaceState:
             # now would lack what it made. No settle then: the page keeps the last model and says which steps wait
             # (their state, pushed above); the run that follows publishes the new model.
             self.schedule_settle()
-            self._announce_agent_change()
+            if outside:
+                self._announce_agent_change()
         report = self.cells_report(refresh=False)
         report["touched"] = [c["index"] for c in report["cells"] if c["id"] in touched]
         return report
@@ -2246,7 +2252,7 @@ def create_app(state: WorkspaceState) -> Starlette:
                 doomed = state._find_cell(body.get("cell"))["id"]
             except KeyError:
                 doomed = None
-        report = await asyncio.to_thread(state.cell_command, op, body)
+        report = await asyncio.to_thread(lambda: state.cell_command(op, body, outside=True))
         if agent and "error" not in report:
             # the cells this agent's command changed: only these go into the request's undo step, never the person's edits
             shown = set(report.get("touched") or [])
