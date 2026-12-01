@@ -65,14 +65,16 @@ export function ExportDialog({ state, onClose }: { state: ExportState; onClose: 
       })
       .catch(() => setSaved((s) => ({ ...s, [name]: t("Could not save it here. Use the folder above: the file is already there.") })));
   };
+  // every way out (the close button, Esc, a click outside) forgets what was saved: the next export starts clean
+  const close = () => {
+    setSaved({});
+    onClose();
+  };
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) {
-          setSaved({});
-          onClose();
-        }
+        if (!next) close();
       }}
     >
       <DialogContent className="max-w-lg">
@@ -123,7 +125,7 @@ export function ExportDialog({ state, onClose }: { state: ExportState; onClose: 
           </div>
         )}
         <DialogFooter>
-          <Button size="sm" onClick={onClose}>
+          <Button size="sm" onClick={close}>
             {t("Close")}
           </Button>
         </DialogFooter>
