@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
+import i18n from "@/i18n";
 import { clock, describeCounts, describeTargets, isSendKey, isAgentRequest, mergeRequest, say, type AgentRequest } from "@/lib/agent-requests";
 
 const request = (id: number, state: AgentRequest["state"] = "working"): AgentRequest => ({
@@ -28,10 +29,20 @@ describe("isAgentRequest", () => {
 });
 
 describe("describeTargets", () => {
-  it("counts what is picked in a person's words", () => {
+  beforeEach(async () => {
+    await i18n.changeLanguage("zh-CN");
+  });
+  afterEach(async () => {
+    await i18n.changeLanguage("en");
+  });
+  it("counts what is picked in a person's words, edges as SolidWorks says them", () => {
     expect(describeTargets([{ kind: "face" }])).toBe("1 个面");
-    expect(describeTargets([{ kind: "face" }, { kind: "edge" }, { kind: "edge" }])).toBe("1 个面、2 条边");
+    expect(describeTargets([{ kind: "face" }, { kind: "edge" }, { kind: "edge" }])).toBe("1 个面、2 条边线");
     expect(describeTargets([])).toBe("");
+  });
+  it("speaks English on an English page", async () => {
+    await i18n.changeLanguage("en");
+    expect(describeTargets([{ kind: "face" }, { kind: "edge" }, { kind: "edge" }])).toBe("1 face, 2 edges");
   });
 });
 
@@ -64,7 +75,7 @@ describe("what the server says", () => {
     expect(say(t, "Writing a new step")).toBe("[Writing a new step]");
   });
   it("counts per kind read like a picked list", () => {
-    expect(describeCounts({ face: 1, edge: 2 })).toBe("1 个面、2 条边");
+    expect(describeCounts({ face: 1, edge: 2 })).toBe("1 face, 2 edges");
     expect(describeCounts({})).toBe("");
   });
 });

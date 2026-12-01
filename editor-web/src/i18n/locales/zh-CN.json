@@ -1422,5 +1422,15 @@
   "The AI assistant could not start: {{error}}": "AI 助手启动失败：{{error}}",
   "The AI was not done after {{minutes}} minutes and was stopped": "AI 超过 {{minutes}} 分钟还没做完，已停止",
   "The AI assistant stopped unexpectedly ({{code}})": "AI 助手异常退出（{{code}}）",
-  "The AI did not say what it did": "AI 没有说明做了什么"
+  "The AI did not say what it did": "AI 没有说明做了什么",
+  "{{n}} face": "{{n}} 个面",
+  "{{n}} faces": "{{n}} 个面",
+  "{{n}} edge": "{{n}} 条边线",
+  "{{n}} edges": "{{n}} 条边线",
+  "{{n}} vertex": "{{n}} 个顶点",
+  "{{n}} vertices": "{{n}} 个顶点",
+  "{{n}} solid": "{{n}} 个实体",
+  "{{n}} solids": "{{n}} 个实体",
+  "{{n}} component": "{{n}} 个零部件",
+  "{{n}} components": "{{n}} 个零部件"
 }

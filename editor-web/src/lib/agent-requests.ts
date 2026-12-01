@@ -1,5 +1,7 @@
 /** Requests left for the coding agent on picked geometry (server: editor/agent_requests.py). */
 
+import { t } from "@/i18n";
+
 export type AgentRequestState = "working" | "done" | "failed";
 /** Something the server says to a person: English text with {{name}} slots, translated and filled on the page. */
 export type Words = { text: string; vars?: Record<string, string> };
@@ -39,9 +41,16 @@ export function clock(seconds: number): string {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-const KIND_WORD: Record<string, string> = { face: "个面", edge: "条边", vertex: "个顶点", solid: "个实体", component: "个零部件" };
+/** How many of a kind, in the person's language (English: "1 face", "2 edges"; Chinese: "2 条边线"). */
+const KIND_WORDS: Record<string, [one: string, many: string]> = {
+  face: ["{{n}} face", "{{n}} faces"],
+  edge: ["{{n}} edge", "{{n}} edges"],
+  vertex: ["{{n}} vertex", "{{n}} vertices"],
+  solid: ["{{n}} solid", "{{n}} solids"],
+  component: ["{{n}} component", "{{n}} components"],
+};
 
-/** What is picked, in a person's words ("1 个面、2 条边"); empty when nothing is. */
+/** What is picked, in a person's words ("1 个面、2 条边线"); empty when nothing is. */
 export function describeTargets(items: readonly { kind: string }[]): string {
   const counts = new Map<string, number>();
   for (const item of items) counts.set(item.kind, (counts.get(item.kind) ?? 0) + 1);
@@ -51,8 +60,11 @@ export function describeTargets(items: readonly { kind: string }[]): string {
 /** The same from counts per kind (what the server keeps for a request). */
 export function describeCounts(counts: Record<string, number>): string {
   return Object.entries(counts)
-    .map(([kind, n]) => `${n} ${KIND_WORD[kind] ?? kind}`)
-    .join("、");
+    .map(([kind, n]) => {
+      const forms = KIND_WORDS[kind];
+      return forms ? t(n === 1 ? forms[0] : forms[1], { n }) : `${n} ${kind}`;
+    })
+    .join(t(", "));
 }
 
 /** The list with one request put in: replaced where it is (same id), else added; oldest first. */
