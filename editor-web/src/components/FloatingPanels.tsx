@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronsRight, ScanSearch } from "lucide-react";
 
 import { useFloatingDrag } from "@/lib/useFloatingDrag";
@@ -6,13 +6,15 @@ import { useSizeTransition } from "@/lib/useSizeTransition";
 import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
 
-/** Whether a card is open, remembered in this browser (a convenience: it reads as open when storage is unavailable). */
-function useRemembered(key: string): [boolean, (open: boolean) => void] {
+/** Whether a card is open, remembered in this browser (a convenience: without a remembered choice, or when storage is
+ * unavailable, it reads as *initial*). */
+function useRemembered(key: string, initial = true): [boolean, (open: boolean) => void] {
   const [open, setOpen] = useState(() => {
     try {
-      return window.localStorage.getItem(key) !== "closed";
+      const saved = window.localStorage.getItem(key);
+      return saved === null ? initial : saved !== "closed";
     } catch {
-      return true;
+      return initial;
     }
   });
   return [
@@ -54,7 +56,23 @@ export function FloatingPanels({
   leftNotice: ReactNode;
   rightNotice: ReactNode;
 }) {
-  const [inspectorOpen, setInspectorOpen] = useRemembered("sca.floating.inspector");
+  // folded until something is picked: with nothing picked it only says how to pick, over the model's corner
+  const [inspectorOpen, setInspectorOpen] = useRemembered("sca.floating.inspector", false);
+  // and folded again when the pick is cleared, if it was the pick that opened it
+  const hadSelection = useRef(selectionCount > 0);
+  const openedByPick = useRef(false);
+  useEffect(() => {
+    const has = selectionCount > 0;
+    if (has && !hadSelection.current && !inspectorOpen) {
+      openedByPick.current = true;
+      setInspectorOpen(true);
+    } else if (!has && hadSelection.current && openedByPick.current) {
+      openedByPick.current = false;
+      setInspectorOpen(false);
+    }
+    hadSelection.current = has;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the pick only
+  }, [selectionCount]);
   const inspectorBox = useSizeTransition<HTMLDivElement>(inspectorOpen);
   // the person moves these out of each other's way: the inspector by its header, the notice anywhere on it
   const inspectorDrag = useFloatingDrag("sca.floating.inspector.at");
@@ -80,13 +98,19 @@ export function FloatingPanels({
                 className="absolute right-0 top-0 z-10 flex h-9 w-8 items-center justify-center border-l-2 border-border bg-popover text-muted-foreground hover:text-foreground"
                 aria-label={t("Collapse the inspector")}
                 title={t("Collapse the inspector")}
-                onClick={() => setInspectorOpen(false)}
+                onClick={() => {
+                  openedByPick.current = false;
+                  setInspectorOpen(false);
+                }}
               >
                 <ChevronsRight className="size-3.5" />
               </button>
             </div>
           ) : (
-            <button type="button" className={PILL} onClick={() => setInspectorOpen(true)} aria-label={t("Open the inspector")}>
+            <button type="button" className={PILL} onClick={() => {
+                openedByPick.current = false;
+                setInspectorOpen(true);
+              }} aria-label={t("Open the inspector")}>
               <ScanSearch className="size-3.5" />
               {t("inspector")}{selectionCount > 0 ? ` · ${selectionCount}` : ""}
             </button>
