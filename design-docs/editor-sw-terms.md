@@ -21,11 +21,11 @@ everything an agent reads stay as they were, so the kernel stays agent-friendly.
 | Hole on a face | 在此打孔 | 简单直孔 |
 | An edge to pick | 边 | 边线 |
 | Assembly joints | …约束 | …配合（铰链、滑块、齿轮、齿条小齿轮、皮带/链、锁定） |
+| A part or sub-assembly placed in an assembly | 组件 | 零部件 |
 
 Not changed on purpose:
 
 - **基本体** (box, cylinder, …): SolidWorks has no primitives (it sketches and extrudes), so there is no word to copy.
-- **组件** for an assembly component: SolidWorks says 零部件 or 组件; both are understood.
 - Behaviour that differs from SolidWorks (pick-kind chips instead of hover selection, connectors instead of face mates, no
   rollback bar) is not a wording question; it is listed with the editor's open issues.
 
