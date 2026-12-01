@@ -4,6 +4,7 @@
 import type { SelectionItem } from "@/lib/selection";
 import { axisName } from "@/lib/sketch-plane";
 import { t } from "@/i18n";
+import { refusal } from "@/lib/words";
 
 // -- contract -------------------------------------------------------------------------------------------------------
 
@@ -144,7 +145,7 @@ export async function featureCommand(command: FeatureCommand): Promise<CommandRe
     body: JSON.stringify(command),
   });
   const body = (await response.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
-  if (!response.ok || !body || body.ok === false) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body || body.ok === false) throw refusal(body, response);
   return body as CommandResult;
 }
 

@@ -23,6 +23,7 @@ from ..runtime.workspace import features_in_cell
 from . import assembly_doc
 from . import features as F
 from . import curve_doc, sketch_doc
+from .words import spoken, words
 
 _PARAMS_HEADER = re.compile(r"^#\s*-{3,}\s*params\b[^\n]*", re.MULTILINE)
 _PARAMS_FOR = re.compile(r"^#\s*-{3,}\s*params:\s*(?P<slug>[a-z][a-z0-9_]*)\s*-{3,}\s*$")
@@ -160,8 +161,10 @@ def cell_changes(before: list[dict], after: list[dict], *, skip: str | None = No
 class GuiError(Exception):
     """A GUI command that cannot be done; ``conflict`` marks one that lost to a concurrent edit."""
 
-    def __init__(self, message: str, *, conflict: bool = False):
-        super().__init__(message)
+    def __init__(self, message: str, *, conflict: bool = False, **values: Any):
+        # *message* may have ``{{name}}`` slots filled from *values*: ``said`` keeps them apart for the page to translate
+        self.said = words(message, **values)
+        super().__init__(spoken(self.said))
         self.conflict = conflict
 
 
@@ -376,7 +379,7 @@ class FeatureService:
             snap = self.snapshot()
             spec_id = str(request.get("spec", ""))
             if spec_id not in F.BY_ID:
-                raise GuiError(f"unknown operation {spec_id!r}")
+                raise GuiError("unknown operation {{op}}", op=repr(spec_id))
             taken = set(snap["taken"])
             try:
                 slug = F.check_slug(str(request["name"]), taken) if request.get("name") else F.default_slug(spec_id, taken)
@@ -456,13 +459,13 @@ class FeatureService:
             feature = self._feature(snap, request.get("cell"))
             users = [f["slug"] for f in snap["features"] if f["cell"] != feature["cell"] and set(f["reads"]) & set(feature["makes"])]
             if users:
-                raise GuiError(f"{', '.join(users)} still use {feature['slug']}; remove those first")
+                raise GuiError("{{users}} still use {{step}}; remove those first", users=", ".join(users), step=feature["slug"])
             steps: list[dict] = []
             product = snap["product"]
             if product and product["cell"] and product["body"] in feature["makes"]:
                 fallback = feature["reads"][0] if feature["reads"] else None
                 if fallback is None:
-                    raise GuiError(f"the product is built from {feature['slug']}; point it at another body first")
+                    raise GuiError("the product is built from {{step}}; point it at another body first", step=feature["slug"])
                 steps.append(self._point_product(product, fallback))
             companions = [f["cell"] for f in snap["features"] if f["part_of"] == feature["slug"]]
             for cell_id in (feature["cell"], *companions, feature["params_cell"]):
@@ -507,7 +510,7 @@ class FeatureService:
             snap = self.snapshot()
             name = str(request.get("body", ""))
             if name not in {b["name"] for b in snap["bodies"]}:
-                raise GuiError(f"{name!r} is not a body in this notebook")
+                raise GuiError("{{name}} is not a body in this notebook", name=repr(name))
             if not snap["product"] and self._implicit_part() and name in snap["open"]:
                 # several solids are open and no cell makes the Part: the author's choice is the Part (a Part holds one solid)
                 made = self._product_cell(snap, name)
@@ -566,7 +569,7 @@ class FeatureService:
             except (KeyError, TypeError, ValueError) as exc:
                 raise GuiError("index and choice: whole numbers") from exc
             if not 0 <= index < len(refs):
-                raise GuiError(f"{slot!r} has no reference {index}")
+                raise GuiError("{{slot}} has no reference {{index}}", slot=repr(slot), index=index)
             chosen = self._kernel_call("reference_choose", body, refs[index].to_dict(), choice)
             refs[index] = F._ref.ElementRef.from_dict(chosen["record"])  # type: ignore[index]
             cell = self._cell(feature["cell"])
@@ -816,14 +819,14 @@ class FeatureService:
         for cell in self.state.cells:
             if cell["id"] == ref:
                 return cell
-        raise GuiError(f"the cell {ref!r} is gone; reload the feature list")
+        raise GuiError("the cell {{cell}} is gone; reload the feature list", cell=repr(ref))
 
     @staticmethod
     def _feature(snap: Mapping[str, Any], ref: Any) -> dict[str, Any]:
         for feature in snap["features"]:
             if ref in (feature["cell"], feature["slug"]):
                 return feature
-        raise GuiError(f"no feature {ref!r}")
+        raise GuiError("no feature {{step}}", step=repr(ref))
 
     @staticmethod
     def _with_defaults(spec_id: str, values: dict[str, Any], snap: Mapping[str, Any]) -> dict[str, Any]:
@@ -845,7 +848,7 @@ class FeatureService:
         if spec_id == "assembly" and workspace is not None:
             for component in ((values.get("assembly") or {}).get("components") or []):
                 if not (Path(workspace) / str(component.get("part", ""))).is_file():
-                    raise GuiError(f"{component.get('id')}: the notebook {component.get('part')!r} is not in the workspace")
+                    raise GuiError("{{component}}: the notebook {{part}} is not in the workspace", component=component.get("id"), part=repr(component.get("part")))
         try:
             return F.render_feature(spec_id, slug, values, bodies=bodies, selections=picked, known_slugs=known, keep_recipes=keep, env=env)
         except F.FeatureError as exc:
@@ -856,7 +859,7 @@ class FeatureService:
         for line in rendered.params:
             match = re.match(r"([A-Z][A-Z0-9_]*) = ", line)
             if match and match.group(1) in taken:
-                raise GuiError(f"the name {match.group(1)} is already used in this notebook")
+                raise GuiError("the name {{name}} is already used in this notebook", name=match.group(1))
 
     @staticmethod
     def _params_anchor(cells: list[dict]) -> str:
@@ -911,7 +914,7 @@ class FeatureService:
             raise GuiError("the cell is gone", conflict=True)
         code = cells[position]["code"]
         if expect is not None and code.strip() != expect.strip():
-            raise GuiError(f"conflict: the cell {cell_id} was edited since", conflict=True)
+            raise GuiError("conflict: the cell {{cell}} was edited since", conflict=True, cell=cell_id)
         before = cells[position - 1]["id"] if position else "start"
         around = neighbours([c["id"] for c in cells], position)
         self._command("delete", {"cell": cell_id})
@@ -971,7 +974,11 @@ class FeatureService:
                 old, new = (step["old"], step["new"]) if forward else (step["new"], step["old"])
                 self._edit(step["id"], old, new, run=True)
         except GuiError as exc:
-            raise GuiError(f"cannot {'redo' if forward else 'undo'}: the notebook changed since ({exc})", conflict=exc.conflict) from exc
+            raise GuiError(
+                "cannot redo: the notebook changed since ({{reason}})" if forward else "cannot undo: the notebook changed since ({{reason}})",
+                conflict=exc.conflict,
+                reason=exc,
+            ) from exc
 
     def _rename(self, old: str, new: str) -> None:
         for steps in (*self._undo, *self._redo, *([self._applying] if self._applying else [])):

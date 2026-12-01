@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { featureCommand, fetchFeatureState, fetchSpecs, type Catalog, type FeatureCommand, type FeatureState } from "@/lib/features";
+import { plainGuiError } from "@/lib/plain-label";
+import { Refusal } from "@/lib/words";
 
 const EMPTY: FeatureState = { features: [], bodies: [], open: [], tip: null, product: null, defaults: {}, assembly: null, connectors: [], taken: [], undo: 0, redo: 0 };
 
@@ -20,7 +22,7 @@ export function useFeatures() {
         setError(null);
       }
     } catch (failure) {
-      if (alive.current) setError(failure instanceof Error ? failure.message : String(failure));
+      if (alive.current) setError(failure instanceof Refusal ? plainGuiError(failure) : failure instanceof Error ? failure.message : String(failure));
     }
   }, []);
 

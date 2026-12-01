@@ -6,6 +6,7 @@
 import type { FeatureCommand, FeatureRow, FeatureState, PickedItem } from "@/lib/features";
 import { cross, dot, frameFromEntity, sub, unit, vec3, type Vec3 } from "@/lib/sketch-plane";
 import { t } from "@/i18n";
+import { refusedMessage } from "@/lib/words";
 
 // -- contract -------------------------------------------------------------------------------------------------------
 
@@ -517,7 +518,7 @@ export type PartRow = { path: string; name: string; kind: string };
 async function getJson<T>(url: string): Promise<T> {
   const response = await fetch(url);
   const body = (await response.json().catch(() => null)) as (T & { ok?: boolean; error?: string }) | null;
-  if (!response.ok || !body || body.ok === false) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body || body.ok === false) throw new Error(refusedMessage(body, response));
   return body;
 }
 

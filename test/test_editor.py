@@ -1656,7 +1656,9 @@ class DeleteNotebookTest(unittest.TestCase):
             self.assertTrue((root / gone["trash"]).is_file() and gone["trash"].startswith(".sca-editor/trash/"))
             refused = client.post("/api/workspace/delete", json={"path": "first.py"})
             self.assertEqual(refused.status_code, 400)
-            self.assertIn("only notebook", refused.json()["error"])
+            self.assertIn("only part of this project", refused.json()["error"])
+            # the page translates `said`: English with the file as a slot
+            self.assertEqual(refused.json()["said"], {"text": "{{file}} is the only part of this project: create another before deleting it", "vars": {"file": "first.py"}})
             self.assertTrue(first.exists())
             self.assertEqual(client.post("/api/workspace/delete", json={"path": "../x.py"}).status_code, 400)
 

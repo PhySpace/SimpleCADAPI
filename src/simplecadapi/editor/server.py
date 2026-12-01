@@ -56,6 +56,7 @@ from .agent_requests import AgentRequests
 from .kernel import MarimoKernel
 from .selection import MARKER, selection_cell_code, variable_names
 from .templates import create_notebook
+from .words import refusal, said_status
 from ..scene.preview import MAGIC, PreviewError
 from .preview_parts import PartStore, parse_preview
 from .ws import WsHub, preview_frame
@@ -447,7 +448,7 @@ class WorkspaceState:
                 "partial": None,  # only a whole model is filed
             }
         )
-        self.hub.broadcast({"type": "status", "info": "restored from the last run; the kernel is starting…"})
+        self.hub.broadcast(said_status("info", "showing the last result while the background service starts…"))
         return True
 
     def watch_kernel(self) -> None:
@@ -465,21 +466,21 @@ class WorkspaceState:
                 failures = 0
                 continue
             if not kernel.alive:
-                self.hub.broadcast({"type": "status", "error": "marimo server exited — restarting kernel"})
+                self.hub.broadcast(said_status("error", "the background service stopped; restarting it"))
             else:
                 # Not a scratch snippet: one queued behind a long cell and given
                 # up on interrupts the kernel (see MarimoKernel.execute).
                 failures = 0 if kernel.session_exists() else failures + 1
                 if failures < 2:
                     continue
-                self.hub.broadcast({"type": "status", "error": "kernel session lost — restarting"})
+                self.hub.broadcast(said_status("error", "the connection to the background service was lost; restarting it"))
             failures = 0
             try:
                 assert self.notebook is not None
                 self.start_kernel(self.notebook)
                 self.hub.broadcast({"type": "status", "recovered": self.notebook.name})
             except Exception as exc:
-                self.hub.broadcast({"type": "status", "error": f"kernel restart failed: {exc}"})
+                self.hub.broadcast(said_status("error", "the background service could not restart: {{reason}}", reason=exc))
 
     # -- child notebooks ---------------------------------------------------------
 
@@ -549,7 +550,7 @@ class WorkspaceState:
                 if changed:
                     self._files_changed(changed)
             except Exception as exc:
-                self.hub.broadcast({"type": "status", "error": f"refresh failed: {str(exc)[-200:]}"})
+                self.hub.broadcast(said_status("error", "could not refresh: {{reason}}", reason=str(exc)[-200:]))
 
     def _files_changed(self, paths: set[Path], *, announce: bool = True) -> None:
         """Files the notebook depends on changed: reload / rerun what reads them."""
@@ -589,7 +590,7 @@ class WorkspaceState:
             try:
                 self.ingest_external(kernel)
             except Exception as exc:
-                self.hub.broadcast({"type": "status", "error": f"could not take in the file change: {str(exc)[-200:]}"})
+                self.hub.broadcast(said_status("error", "could not take in the change to the file: {{reason}}", reason=str(exc)[-200:]))
 
     @staticmethod
     def _stamp(path: Path | None) -> tuple[int, int]:
@@ -621,13 +622,13 @@ class WorkspaceState:
             except (OSError, UnicodeError):
                 return
             except SyntaxError as exc:
-                self.hub.broadcast({"type": "status", "error": f"{notebook.name} has a syntax error ({exc.msg}, line {exc.lineno}); waiting for the next save"})
+                self.hub.broadcast(said_status("error", "{{file}} has a mistake in its code (line {{line}}: {{reason}}); waiting for the next save", file=notebook.name, line=exc.lineno, reason=exc.msg))
                 return
             if parsed is None:
                 return
             setup = next((c.code.strip() for c in parsed.cells if getattr(c, "name", None) == "setup"), "")
             if self._setup_code is not None and setup != self._setup_code:
-                self.hub.broadcast({"type": "status", "working": "the setup cell changed on disk: restarting the kernel…"})
+                self.hub.broadcast(said_status("working", "the file's imports changed: restarting the background service…"))
                 self._in_thread(lambda: self.start_kernel(notebook))
                 return
             disk = [
@@ -646,7 +647,7 @@ class WorkspaceState:
             touched = [live[i]["code"] for _t, i1, i2, _j1, _j2 in ops for i in range(i1, i2)]
             touched += [code for _t, _i1, _i2, j1, j2 in ops for _name, code in disk[j1:j2]]
             if any(_is_function_cell(code) for code in touched):
-                self.hub.broadcast({"type": "status", "working": "an @app.function cell changed on disk: restarting the kernel…"})
+                self.hub.broadcast(said_status("working", "a shared function in the file changed: restarting the background service…"))
                 self._in_thread(lambda: self.start_kernel(notebook))
                 return
             ids = [c["id"] for c in live]
@@ -670,7 +671,7 @@ class WorkspaceState:
                         raise RuntimeError("the kernel did not create a cell for the new code on disk")
                     changed.append(new_id)
                     previous = new_id
-        self.hub.broadcast({"type": "status", "info": f"{notebook.name} changed on disk: {len(changed)} cell(s) updated, running them"})
+        self.hub.broadcast(said_status("info", "{{file}} changed: {{count}} step(s) updated, running them", file=notebook.name, count=len(changed)))
         self.push_cells()
         self._in_thread(lambda: self._rerun_changed(kernel, changed))
 
@@ -858,12 +859,12 @@ class WorkspaceState:
                 _mtimes, _own, own_inputs = self._watched_files()
                 if any(file in paths for file in own_names.values()):
                     shown = ", ".join(Path(path).name for path in sorted(paths))
-                    self.hub.broadcast({"type": "status", "working": f"reloading {shown}…"})
+                    self.hub.broadcast(said_status("working", "reloading {{file}}…", file=shown))
                     kernel.reload_modules(list(own_names))
                     kernel.wait_idle(300)
                 elif any(file in paths for file in own_inputs):
                     shown = ", ".join(Path(path).name for path in sorted(paths & own_inputs))
-                    self.hub.broadcast({"type": "status", "working": f"{shown} changed: rerunning…"})
+                    self.hub.broadcast(said_status("working", "{{file}} changed: running it again…", file=shown))
                     kernel.run_until_settled([cell["id"] for cell in self.cells])
                 else:
                     uses = [cell["id"] for cell in self.cells if "use(" in cell["code"]]
@@ -875,7 +876,7 @@ class WorkspaceState:
         except Exception as exc:
             with self._module_lock:
                 self._module_busy = False
-            self.hub.broadcast({"type": "status", "error": f"reload failed: {str(exc)[-300:]}"})
+            self.hub.broadcast(said_status("error", "could not reload: {{reason}}", reason=str(exc)[-300:]))
 
     def _own_module_names(self) -> dict[str, Path]:
         return notebook_modules(self.notebook) if self.notebook else {}
@@ -942,7 +943,7 @@ class WorkspaceState:
                 commit_field_value(code, class_name, field, value) if dot else commit_value(code, name, value)
             )
             if changed is None:
-                self.hub.broadcast({"type": "status", "error": f"cannot write {name} into {target.name}"})
+                self.hub.broadcast(said_status("error", "cannot write {{name}} into {{file}}", name=name, file=target.name))
                 continue
             code = changed
         if code != target.read_text(encoding="utf-8"):
@@ -1187,7 +1188,7 @@ class WorkspaceState:
                 # The person stopped the run: its cells have no product, and that is no fault.
                 self._stopped = False
                 self._last_publish_error = ""
-                self.hub.broadcast({"type": "status", "info": "stopped"})
+                self.hub.broadcast(said_status("info", "stopped"))
                 return
             # A notebook mid-edit has no product yet; say so once, not per run.
             if message != self._last_publish_error:
@@ -1571,7 +1572,7 @@ class WorkspaceState:
                     continue
                 code = commit_value(changed.get(spec.cell, codes[spec.cell]), name, saved[name])
                 if code is None:
-                    self.hub.broadcast({"type": "status", "error": f"cannot write {name} into the source"})
+                    self.hub.broadcast(said_status("error", "cannot write {{name}} into the code", name=name))
                     return
                 changed[spec.cell] = code
             for cell_id, code in changed.items():
@@ -1792,9 +1793,9 @@ class WorkspaceState:
         """
         kernel = self.kernel
         if kernel is None or self.notebook is None:
-            self.hub.broadcast({"type": "status", "error": "nothing to export yet"})
+            self.hub.broadcast(said_status("error", "there is no model to export yet"))
             return
-        self.hub.broadcast({"type": "status", "working": "building the package"})
+        self.hub.broadcast(said_status("working", "building the package"))
         self._package_event.clear()
         result = kernel.publish(self.package_url, step=self.notebook.stem)
         if not result.get("ok") or not self._package_event.wait(30) or self.latest_package_bytes is None:
@@ -1812,7 +1813,8 @@ class WorkspaceState:
                 make(target, target.with_suffix(suffix))
                 written.append(target.with_suffix(suffix).name)
             except Exception as error:  # noqa: BLE001 - reported to the person, the package is still written
-                self.hub.broadcast({"type": "status", "error": f"{suffix[1:].upper()} export failed: {error}"[:300]})
+                # the beginning of a long error says what failed; its end is often a traceback's tail
+                self.hub.broadcast(said_status("error", "the {{format}} file could not be written: {{reason}}", format=suffix[1:].upper(), reason=str(error)[:250]))
         self.exported_files = {name: target.parent / name for name in written}
         self.hub.broadcast({"type": "status", "exported": f"{target.parent} ({', '.join(written)})", "export_dir": str(target.parent), "export_files": written})
 
@@ -2108,7 +2110,7 @@ def create_app(state: WorkspaceState) -> Starlette:
             return JSONResponse({"ok": False, "error": "tolerance out of range"}, status_code=400)
         kernel = state.kernel
         if kernel is None:
-            return JSONResponse({"ok": False, "error": "no kernel"}, status_code=409)
+            return JSONResponse(refusal("the background service is not running"), status_code=409)
         data = await asyncio.to_thread(kernel.refine_preview, keys, linear, angular)
         if data is None:
             return JSONResponse({"ok": False, "error": "the kernel has no preview"}, status_code=409)
@@ -2118,7 +2120,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         """The kernel hands over a full package, made because an export asked for it."""
         body = await request.body()
         if not body:
-            return JSONResponse({"ok": False, "error": "empty package"}, status_code=400)
+            return JSONResponse(refusal("there is no model to export yet"), status_code=400)
         state.latest_package_bytes = bytes(body)
         state._package_event.set()
         return JSONResponse({"ok": True})
@@ -2131,13 +2133,13 @@ def create_app(state: WorkspaceState) -> Starlette:
                 media_type="application/vnd.simplecad.scadpkg",
                 headers={"Content-Disposition": 'inline; filename="latest.scadpkg"'},
             )
-        return JSONResponse({"error": "no package made yet"}, status_code=404)
+        return JSONResponse(refusal("there is no model to export yet"), status_code=404)
 
     async def exported_file(request: Request) -> Response:
         """One file of the last export, by its name, for the webui's "save as" (only names that export wrote are served)."""
         path = state.exported_files.get(request.path_params["name"])
         if path is None or not path.is_file():
-            return JSONResponse({"error": "no such exported file; export first"}, status_code=404)
+            return JSONResponse(refusal("that file was not exported; export first"), status_code=404)
         return Response(
             content=path.read_bytes(),
             media_type="application/octet-stream",
@@ -2246,7 +2248,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         try:
             result = await asyncio.to_thread(handler, body)
         except GuiError as exc:
-            return JSONResponse({"ok": False, "error": str(exc)}, status_code=409 if exc.conflict else 400)
+            return JSONResponse({"ok": False, "error": str(exc), "said": exc.said}, status_code=409 if exc.conflict else 400)
         except ValueError as exc:  # a request the registry refuses (FeatureError, SketchError, AssemblyError) is the person's to fix
             return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
         return JSONResponse(result)
@@ -2347,7 +2349,7 @@ def create_app(state: WorkspaceState) -> Starlette:
             try:
                 state.open_notebook(rel_path, generation)
             except Exception as exc:
-                hub.broadcast({"type": "status", "error": f"open failed: {exc}"})
+                hub.broadcast(said_status("error", "could not open the file: {{reason}}", reason=exc))
 
         threading.Thread(target=run, name="notebook-open", daemon=True).start()
         return JSONResponse({"ok": True, "opening": rel_path})
@@ -2371,7 +2373,7 @@ def create_app(state: WorkspaceState) -> Starlette:
                 state.open_notebook(rel_path, generation)
                 hub.broadcast({"type": "status", "created": rel_path})
             except Exception as exc:
-                hub.broadcast({"type": "status", "error": f"open failed: {exc}"})
+                hub.broadcast(said_status("error", "could not open the file: {{reason}}", reason=exc))
 
         threading.Thread(target=run, name="notebook-new", daemon=True).start()
         return JSONResponse({"ok": True, "created": rel_path})
@@ -2394,7 +2396,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         is_open = state.notebook is not None and state.notebook.resolve() == target
         if is_open and not others:
             return JSONResponse(
-                {"ok": False, "error": f"{rel_path} is the only notebook of the workspace: create another before deleting it"},
+                refusal("{{file}} is the only part of this project: create another before deleting it", file=rel_path),
                 status_code=400,
             )
         trash = state.snapshot_dir / "trash"
@@ -2405,7 +2407,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         def remove() -> None:
             target.replace(kept)
             hub.broadcast({"type": "workspace.changed"})
-            hub.broadcast({"type": "status", "info": f"deleted {rel_path} (kept in {where})"})
+            hub.broadcast(said_status("info", "deleted {{file}} (a copy is kept in {{where}})", file=rel_path, where=where))
 
         if not is_open:
             remove()
@@ -2419,7 +2421,7 @@ def create_app(state: WorkspaceState) -> Starlette:
                 state.open_notebook(others[0], generation)
                 remove()
             except Exception as exc:
-                hub.broadcast({"type": "status", "error": f"delete failed: {exc}"})
+                hub.broadcast(said_status("error", "could not delete: {{reason}}", reason=exc))
 
         threading.Thread(target=run, name="notebook-delete", daemon=True).start()
         return JSONResponse({"ok": True, "deleting": rel_path, "opening": others[0], "trash": where})
@@ -2600,7 +2602,7 @@ def serve_workspace(
 
         if state.notebook is None:
             print("[sca edit] no SimpleCAD notebook found in the workspace", file=sys.stderr)
-            hub.broadcast({"type": "status", "error": "no SimpleCAD notebook in the workspace; create one"})
+            hub.broadcast(said_status("error", "there is no part in this project yet"))
         else:
             def boot() -> None:
                 try:
@@ -2608,7 +2610,7 @@ def serve_workspace(
                     state.start_kernel(state.notebook)
                 except Exception as exc:
                     print(f"[sca edit] kernel boot failed: {exc}", file=sys.stderr)
-                    hub.broadcast({"type": "status", "error": f"kernel boot failed: {exc}"})
+                    hub.broadcast(said_status("error", "the background service could not start: {{reason}}", reason=exc))
                     return
                 kernel = state.kernel
                 if kernel is not None:  # None: a notebook was opened meanwhile

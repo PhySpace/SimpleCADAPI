@@ -4,6 +4,8 @@
  * cover discovery, control, and the agent-facing selection contract.
  */
 
+import { refusedMessage } from "@/lib/words";
+
 export type NotebookRow = {
   name: string;
   path: string;
@@ -55,7 +57,7 @@ export async function newNotebook(name: string, kind: "part" | "assembly"): Prom
     body: JSON.stringify({ name, kind }),
   });
   const body = (await response.json().catch(() => null)) as { created?: string; error?: string } | null;
-  if (!response.ok || !body?.created) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body?.created) throw new Error(refusedMessage(body, response));
   return { created: body.created };
 }
 
@@ -67,7 +69,7 @@ export async function deleteNotebook(path: string): Promise<{ trash: string }> {
     body: JSON.stringify({ path }),
   });
   const body = (await response.json().catch(() => null)) as { ok?: boolean; trash?: string; error?: string } | null;
-  if (!response.ok || !body?.ok) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body?.ok) throw new Error(refusedMessage(body, response));
   return { trash: body.trash ?? "" };
 }
 
