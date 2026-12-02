@@ -37,7 +37,7 @@ import ast
 import contextvars
 import dataclasses
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any, Iterable, Literal, Mapping, Optional, Sequence, Tuple, Union
 
 from . import _cpp
@@ -164,6 +164,9 @@ class ElementRef:
     guard: Optional[Guard] = None
     digest: Optional[str] = None
     naming: int = 1
+    # Disambiguation data recorded at pick time (simplecadapi.topology.naming_hints): copies, loop siblings,
+    # split pieces, moved ordinals.  Plain JSON; not part of equality.  ``None`` resolves exactly as before.
+    hints: Optional[Mapping[str, Any]] = field(default=None, compare=False)
 
     def __post_init__(self) -> None:
         if self.kind not in _KINDS:
@@ -214,6 +217,8 @@ class ElementRef:
             args.append(f"guard={_guard_code(self.guard)}")
         if self.naming != 1:
             args.append(f"naming={self.naming}")
+        if self.hints is not None:
+            args.append(f"hints={_hints_code(self.hints)}")
         return f"{prefix}.{self.kind}({', '.join(args)})"
 
     def __repr__(self) -> str:
@@ -228,6 +233,8 @@ class ElementRef:
                 value = [value[0], list(value[1]), value[2], *([list(value[3])] if len(value) == 4 else [])]
             elif item.name == "between" and value is not None:
                 value = [face if isinstance(face, str) else face.to_dict() for face in value]
+            elif item.name == "hints" and value is None:
+                continue
             out[item.name] = value
         return out
 
@@ -289,6 +296,10 @@ class ElementRef:
             return self._resolve_in_pieces(list(shape))
         if self.between is not None:
             return self._resolve_between(shape)
+        if self.hints is not None and self.kind == "face" and self.follow == "identity" and self.piece is None:
+            from .topology import naming_hints as _nh
+
+            return _nh.resolve_with_hints(self.anchor(), dict(self.hints), shape)
         resolved = _er.resolve(self.anchor(), shape, follow=self.follow, guard=self._guard_dict())
         if resolved.version_changed and self.guard is not None and resolved.status in ("ok", "merged"):
             # Made under other naming rules: the answer stands only if it still looks like what was picked.
@@ -390,6 +401,12 @@ class ElementRef:
         return _selector(self.kind, [self])
 
 
+def _hints_code(hints: Mapping[str, Any]) -> str:
+    import json as _json
+
+    return repr(_json.loads(_json.dumps(hints)))
+
+
 def _guard_code(guard: Guard) -> str:
     def vec(v: Sequence[float]) -> str:
         return "(" + ", ".join(repr(_num(c)) for c in v) + ")"
@@ -421,6 +438,7 @@ def face(
     guard: Optional[Guard] = None,
     digest: Optional[str] = None,
     naming: int = 1,
+    hints: Optional[Mapping[str, Any]] = None,
 ) -> ElementRef:
     """A reference to a face born in *feature* by *op*.
 
@@ -437,6 +455,8 @@ def face(
         guard: ``(geometry type, (x, y, z), area[, normal])`` of the face when it was picked.
         digest: The operation's parameter digest, only when two operations share its name in the feature.
         naming: The naming version the reference was made under (1).
+        hints: Disambiguation hints recorded when the face was picked (:func:`of` writes them;
+            :mod:`simplecadapi.topology.naming_hints`).  Leave out to resolve by the anchor alone.
 
     Returns:
         ElementRef: The reference; resolve it with ``.one(shape)`` / ``.all(shape)`` / ``.resolve(shape)``.
@@ -446,7 +466,7 @@ def face(
         >>> top.one(part).get_area()
     """
     return _make("face", feature, op, role=role, ordinal=ordinal, topo=topo, occurrence=occurrence, slot=slot,
-                 piece=piece, follow=follow, guard=guard, digest=digest, naming=naming)
+                 piece=piece, follow=follow, guard=guard, digest=digest, naming=naming, hints=hints)
 
 
 def edge(
@@ -529,7 +549,8 @@ def solid(
                  digest=digest, naming=naming)
 
 
-def of(entity: Any, shape: Any, *, follow: Follow = "identity", guard: bool = True) -> ElementRef:
+def of(entity: Any, shape: Any, *, follow: Follow = "identity", guard: bool = True,
+       hints: Union[bool, Literal["always"]] = True) -> ElementRef:
     """The stable reference of *entity*, a face, edge or vertex of *shape* (or of a shape *shape* descends from).
 
     The entity is traced back through the recorded history to where it was born, so a face picked on the finished
@@ -541,6 +562,11 @@ def of(entity: Any, shape: Any, *, follow: Follow = "identity", guard: bool = Tr
         shape: A recorded shape (made inside a ``GraphSession`` or a notebook cell) it belongs to.
         follow: Stored in the reference (see :func:`face`).
         guard: Store the entity's geometric fingerprint (the default; needed for an entity without a kernel role).
+        hints: Store the disambiguation hints of a face (:mod:`simplecadapi.topology.naming_hints`): copies, loop
+            siblings, split pieces and moved ordinals are then told apart after edits.  ``True`` (default) stores them
+            only when the face is ambiguous where it is picked, so a plain reference reads as before; ``"always"``
+            also guards against ambiguity an edit introduces later (another operation of the same kind inserted in
+            the feature) -- what generated code such as the editor's selections should use; ``False`` never.
 
     Returns:
         ElementRef: ``repr()`` is the code that makes the same reference.
@@ -553,7 +579,17 @@ def of(entity: Any, shape: Any, *, follow: Follow = "identity", guard: bool = Tr
         named = _edge_between(entity, shape, fingerprint)
         if named is not None:
             return named
-    return _born(entity, shape, follow=follow, fingerprint=fingerprint)
+    born = _born(entity, shape, follow=follow, fingerprint=fingerprint)
+    if hints and follow == "identity" and born.kind == "face":
+        from .topology import naming_hints as _nh
+
+        try:
+            data = _nh.compute_hints(entity, shape)
+        except Exception:  # noqa: BLE001 - hints are an addition: a reference without them resolves as before
+            data = None
+        if data is not None and (hints == "always" or _nh.needs_hints(data)):
+            born = dataclasses.replace(born, hints=data)
+    return born
 
 
 def _born(entity: Any, shape: Any, *, follow: str = "identity", fingerprint: Any = None) -> ElementRef:
