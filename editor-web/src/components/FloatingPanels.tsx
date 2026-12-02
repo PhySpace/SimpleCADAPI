@@ -7,8 +7,12 @@ import { cn } from "@/lib/utils";
 import { t } from "@/i18n";
 
 /** Whether a card is open, remembered in this browser (a convenience: without a remembered choice, or when storage is
- * unavailable, it reads as *initial*). */
-function useRemembered(key: string, initial = true): [boolean, (open: boolean) => void] {
+ * unavailable, it reads as *initial*). The second setter changes it for this page only: what the page does on its
+ * own (opening on a pick) is not the person's choice, so it is not remembered. */
+function useRemembered(
+  key: string,
+  initial = true,
+): [boolean, (open: boolean) => void, (open: boolean) => void] {
   const [open, setOpen] = useState(() => {
     try {
       const saved = window.localStorage.getItem(key);
@@ -27,6 +31,7 @@ function useRemembered(key: string, initial = true): [boolean, (open: boolean) =
         // storage blocked: the choice lasts until the page reloads
       }
     },
+    setOpen,
   ];
 }
 
@@ -57,7 +62,7 @@ export function FloatingPanels({
   rightNotice: ReactNode;
 }) {
   // folded until something is picked: with nothing picked it only says how to pick, over the model's corner
-  const [inspectorOpen, setInspectorOpen] = useRemembered("sca.floating.inspector", false);
+  const [inspectorOpen, setInspectorOpen, setInspectorOpenForNow] = useRemembered("sca.floating.inspector", false);
   // and folded again when the pick is cleared, if it was the pick that opened it
   const hadSelection = useRef(selectionCount > 0);
   const openedByPick = useRef(false);
@@ -65,10 +70,10 @@ export function FloatingPanels({
     const has = selectionCount > 0;
     if (has && !hadSelection.current && !inspectorOpen) {
       openedByPick.current = true;
-      setInspectorOpen(true);
+      setInspectorOpenForNow(true);
     } else if (!has && hadSelection.current && openedByPick.current) {
       openedByPick.current = false;
-      setInspectorOpen(false);
+      setInspectorOpenForNow(false);
     }
     hadSelection.current = has;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the pick only
