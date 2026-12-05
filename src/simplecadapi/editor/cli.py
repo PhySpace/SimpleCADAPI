@@ -634,14 +634,16 @@ def _call_timeout() -> float:
 
 def _call(url: str, path: str, body: dict | None = None, timeout: float | None = None) -> dict[str, Any]:
     import json
+    import os
     import socket
     import urllib.error
     import urllib.request
 
     data = None if body is None else json.dumps(body).encode("utf-8")
-    request = urllib.request.Request(
-        url + path, data=data, headers={"Content-Type": "application/json"}, method="GET" if body is None else "POST"
-    )
+    headers = {"Content-Type": "application/json"}
+    if os.environ.get("SCA_AGENT_REQUEST"):  # run by the editor for a request left on picked geometry (agent_requests.py)
+        headers["X-Sca-Agent-Request"] = os.environ["SCA_AGENT_REQUEST"]
+    request = urllib.request.Request(url + path, data=data, headers=headers, method="GET" if body is None else "POST")
     seconds = _call_timeout() if timeout is None else timeout
     try:
         with _opener().open(request, timeout=seconds) as response:

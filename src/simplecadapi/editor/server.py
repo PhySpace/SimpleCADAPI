@@ -52,6 +52,7 @@ from ..runtime.params import (
 )
 from ..runtime.deps import file_digest, input_files
 from ..runtime.workspace import features_in_cell, notebook_modules, scan_modules, scan_workspace
+from .agent_requests import AgentRequests
 from .kernel import MarimoKernel
 from .selection import MARKER, selection_cell_code, variable_names
 from .templates import create_notebook
@@ -160,6 +161,7 @@ class WorkspaceState:
         from .gui_features import FeatureService
 
         self.features = FeatureService(self)  # GUI-made features: commands and undo (see gui_features.py)
+        self.requests = AgentRequests(self)  # requests left on picked geometry, done by a coding agent (agent_requests.py)
         self.specs: dict[str, ParamSpec] = {}
         self._pending_params: dict[str, float | int | bool] = {}
         self._rebuild_inflight = False
@@ -1320,7 +1322,11 @@ class WorkspaceState:
             node_id = message.get("node_id")
 
             def lookup() -> None:
-                info = kernel.entity_info(entity_id)
+                # always answer: a webui waits for this reply before it hands the pick to the agent
+                try:
+                    info = kernel.entity_info(entity_id)
+                except Exception:
+                    info = None
                 self.hub.broadcast(
                     {"type": "entity.info", "entity_id": entity_id, "node_id": node_id, "entity": info}
                 )
@@ -1597,6 +1603,8 @@ class WorkspaceState:
             return
         code = selection_cell_code(self.selection_items)
         if cell is not None and code.strip() == cell["code"].strip():
+            # nothing to write, but the page that sent it waits for this echo to say "sent to AI": always give it
+            self.emit({"type": "selection", "items": self._selection_summary(), "variables": variable_names(self.selection_items)})
             self.write_snapshot()
             return
         if cell is not None:
@@ -2142,7 +2150,22 @@ def create_app(state: WorkspaceState) -> Starlette:
             body = json.loads(await request.body() or b"{}")
         except json.JSONDecodeError:
             return JSONResponse({"error": "body is not JSON"}, status_code=400)
-        report = await asyncio.to_thread(state.cell_command, op, body if isinstance(body, dict) else {})
+        body = body if isinstance(body, dict) else {}
+        agent = request.headers.get("x-sca-agent-request")
+        doomed: str | None = None
+        if agent and op == "delete":  # a deleted cell's number no longer names it afterwards: resolve it first
+            try:
+                doomed = state._find_cell(body.get("cell"))["id"]
+            except KeyError:
+                doomed = None
+        report = await asyncio.to_thread(state.cell_command, op, body)
+        if agent and "error" not in report:
+            # the cells this agent's command changed: only these go into the request's undo step, never the person's edits
+            shown = set(report.get("touched") or [])
+            touched = {c["id"] for c in report.get("cells", []) if c.get("index") in shown}
+            if doomed:
+                touched.add(doomed)
+            state.requests.touch(agent, touched)
         status = 409 if str(report.get("error", "")).startswith("conflict") else 400 if "error" in report else 200
         return JSONResponse(report, status_code=status)
 
@@ -2151,6 +2174,24 @@ def create_app(state: WorkspaceState) -> Starlette:
         from .features import catalog
 
         return _revalidated(request, catalog())
+
+    async def requests_list(request: Request) -> JSONResponse:
+        """The requests left for the agent in this editor, oldest first, with their state."""
+        return JSONResponse({"requests": state.requests.list()})
+
+    async def requests_submit(request: Request) -> JSONResponse:
+        """``{note, items}``: a request on the picked items (as the selection sends them); the agent starts at once."""
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except json.JSONDecodeError:
+            return JSONResponse({"ok": False, "error": "body is not JSON"}, status_code=400)
+        body = body if isinstance(body, dict) else {}
+        items = body.get("items") if isinstance(body.get("items"), list) else []
+        try:
+            made = state.requests.submit(str(body.get("note", "")), items)
+        except ValueError as error:
+            return JSONResponse({"ok": False, "error": str(error)}, status_code=400)
+        return JSONResponse({"ok": True, "request": made})
 
     async def features_state(request: Request) -> JSONResponse:
         """The features of the open notebook, its bodies, the product, and the defaults a form opens with."""
@@ -2436,6 +2477,8 @@ def create_app(state: WorkspaceState) -> Starlette:
         Route("/api/sketch/solve", sketch_solve, methods=["POST"]),
         Route("/api/sketch/op", sketch_op, methods=["POST"]),
         Route("/api/assembly/parts", assembly_parts, methods=["GET"]),
+        Route("/api/requests", requests_list, methods=["GET"]),
+        Route("/api/requests", requests_submit, methods=["POST"]),
         Route("/api/features", features_state, methods=["GET"]),
         Route("/api/features", features_command, methods=["POST"]),
         Route("/api/workspace", workspace_list, methods=["GET"]),

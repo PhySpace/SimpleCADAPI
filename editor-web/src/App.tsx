@@ -61,8 +61,11 @@ import { assertCellRan, cellFailure, isCellCommand, pickedPayload, suggestName, 
 import { useRunLog } from "@/lib/runlog";
 import { useTheme } from "@/lib/theme";
 import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selection";
+import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
-import { Boxes, Cable, Play, Square } from "lucide-react";
+import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
+import { AskAiPanel } from "@/components/AskAiPanel";
+import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
 import type { SceneView } from "@/scene/scene-view";
 import { t, useI18n } from "@/i18n";
@@ -139,11 +142,22 @@ export function App() {
   const [kernelAlive, setKernelAlive] = useState(false);
   const [status, setStatus] = useState(() => t("Connecting…"));
   const [exportState, setExportState] = useState<ExportState>(null);
+  const [askOpen, setAskOpen] = useState(false);
+  const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
+  const [agentRequestsLoaded, setAgentRequestsLoaded] = useState(false);
+  useEffect(() => {
+    void fetchRequests()
+      .then(setAgentRequests)
+      .catch(() => undefined)
+      .finally(() => setAgentRequestsLoaded(true));
+  }, []);
 
   const [params, setParams] = useState<ParamMeta[]>([]);
   const [cells, setCells] = useState<NotebookCell[]>([]);
   const [features, setFeatures] = useState<NotebookFeature[]>([]);
   const [picked, setPicked] = useState<Omit<SelectionItem, "variable">[]>([]);
+  const [syncState, setSyncState] = useState<SyncState>("idle");
+  const sentSelection = useRef<string | null>(null);
   // The notebook's workplanes as the kernel reported them, and the one Space made (or chose) last: new sketches go on it.
   const [workplanes, setWorkplanes] = useState<WorkplaneFrame[]>([]);
   const [tagSplits, setTagSplits] = useState<TagSplit[]>([]);
@@ -460,6 +474,18 @@ export function App() {
       );
     });
 
+    // The server took the selection: it is in the notebook and the agent's snapshot.
+    socket.on("selection", (envelope) => {
+      const items = Array.isArray(envelope["items"]) ? (envelope["items"] as { entity_id?: unknown; node_id?: unknown }[]) : [];
+      setSyncState((state) => afterEcho(state, sentSelection.current, selectionKey(items)));
+    });
+
+    // Requests left for the coding agent: their state as the agent works (agent_requests.py).
+    socket.on("request", (envelope) => {
+      const request = envelope["request"];
+      if (isAgentRequest(request)) setAgentRequests((previous) => mergeRequest(previous, request));
+    });
+
     // Messages of the server.  Errors go to the log (the dock opens on one), not the header.
     socket.on("status", (envelope) => {
       if (typeof envelope["error"] === "string") {
@@ -613,6 +639,11 @@ export function App() {
     if (needsDetails && item.entityId) {
       item.pending = true;
       socketRef.current?.send({ type: "entity.info", entity_id: item.entityId, node_id: item.nodeId });
+      // a reply that never comes must not hold the pick back from the agent for ever: send it without its details
+      const entityId = item.entityId;
+      window.setTimeout(() => {
+        setPicked((previous) => previous.map((other) => (other.entityId === entityId && other.pending ? { ...other, pending: false } : other)));
+      }, SYNC_TIMEOUT_MS);
     }
     setPicked((previous) => {
       if (!result.additive) return [item];
@@ -664,8 +695,14 @@ export function App() {
     }
     // The notebook gets the selection when every picked entity is described.
     const waiting = selection.some((item) => item.pending);
+    const payload = selectionPayload(selection);
+    setSyncState(payload.length ? "syncing" : "idle");
+    let lost = 0;
     const send = window.setTimeout(() => {
-      if (!waiting) socketRef.current?.send({ type: "selection.set", items: selectionPayload(selection) });
+      if (waiting) return;
+      sentSelection.current = selectionKey(payload);
+      socketRef.current?.send({ type: "selection.set", items: payload });
+      if (payload.length) lost = window.setTimeout(() => setSyncState((state) => (state === "syncing" ? "failed" : state)), SYNC_TIMEOUT_MS);
     }, 40);
     const snapshot = window.setTimeout(() => {
       const png = viewRef.current?.snapshotPng();
@@ -673,6 +710,7 @@ export function App() {
     }, 600);
     return () => {
       window.clearTimeout(send);
+      window.clearTimeout(lost);
       window.clearTimeout(snapshot);
     };
   }, [selection]);
@@ -1341,6 +1379,16 @@ export function App() {
       // The assembly layout is not a dialog: it is its own panel (registered below), so its spec is left out of the generic list.
       ...commandsFromSpecs((gui.catalog?.specs ?? []).filter((spec) => spec.id !== "assembly" && spec.id !== "workplane" && spec.id !== "curve"), openSpec, FEATURE_ICONS),
       {
+        id: "ask_ai",
+        label: "Ask AI",
+        group: "More",
+        keywords: ["ai", "agent", "ask", "comment", "note", "request", "留言", "评论", "问 AI"],
+        description: "Tell the AI in one sentence what to do with what you picked; it edits the model for you and the page updates when it is done.",
+        icon: MessageSquare,
+        when: (context) => context.faces + context.edges + context.vertices + context.solids + context.components > 0,
+        run: () => setAskOpen(true),
+      },
+      {
         id: "curve_draw",
         label: "3D curve",
         group: "Sketch",
@@ -1707,7 +1755,6 @@ export function App() {
     () => [...selection, ...livePickedSurfaces.map((name) => ({ nodeId: SURFACE_NODE_PREFIX + name, entityId: null }))],
     [selection, livePickedSurfaces],
   );
-  const inspectorPanel = <Inspector selection={selection} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
   // the names the feature tree shows (# 名称：…, or the operation in the person's language), for notices about a step
   const stepNames = useMemo(() => {
     const names = new Map(cellTitles);
@@ -1720,6 +1767,7 @@ export function App() {
     // the names are translated: a change of language makes them again
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cellTitles, gui.state.features, gui.catalog, language]);
+  const inspectorPanel = <Inspector selection={selection} sync={syncState} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -1917,6 +1965,20 @@ export function App() {
                 )}
                 {mode === "manual" && !session && !sketching && !dialog && !placing && !drawing && leftTab !== "assembly" && loading === null && viewRef.current && (
                   <SelectionBar view={viewRef.current} commands={commands} context={context} anchorMm={anchorMm} icons={FEATURE_ICONS} notice={barNote} disabled={barDisabled} />
+                )}
+                {mode === "manual" && (
+                  <AskAiPanel
+                    open={askOpen}
+                    targets={describeTargets(selection)}
+                    requests={agentRequests}
+                    loaded={agentRequestsLoaded}
+                    onClose={() => setAskOpen(false)}
+                    onOpen={() => setAskOpen(true)}
+                    onSubmit={async (note) => {
+                      const made = await submitRequest(note, selectionPayload(selection));
+                      setAgentRequests((previous) => mergeRequest(previous, made)); // the box stays open for a follow-up
+                    }}
+                  />
                 )}
                 {(
                   <FloatingPanels

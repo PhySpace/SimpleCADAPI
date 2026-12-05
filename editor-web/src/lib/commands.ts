@@ -125,11 +125,13 @@ export const CONTEXT_ACTIONS: Record<ContextKind, { id: string; label: string }[
     { id: "hole", label: "Hole here" },
     { id: "connector_place", label: "Connector" },
     { id: "shell", label: "Shell" },
+    { id: "ask_ai", label: "Ask AI" },
   ],
   edge: [
     { id: "fillet", label: "Fillet" },
     { id: "chamfer", label: "Chamfer" },
     { id: "workplane_from_selection", label: "Workplane" },
+    { id: "ask_ai", label: "Ask AI" },
   ],
   sketch: [
     { id: "extrude_sketch", label: "Extrude" },
@@ -159,6 +161,7 @@ export const CONTEXT_ACTIONS: Record<ContextKind, { id: string; label: string }[
     { id: "rotate", label: "Rotate" },
     { id: "mirror", label: "Mirror" },
     { id: "linear_pattern", label: "Pattern" },
+    { id: "ask_ai", label: "Ask AI" },
   ],
 };
 
@@ -243,7 +246,11 @@ export function fitScore(context: SelectionContext): (command: Command) => numbe
 export function selectionHint(context: SelectionContext, commands: readonly Command[] = []): string | null {
   const kind = contextKind(context);
   if (!kind) return null;
-  const labels = contextualActions(commands, context).map((item) => t(item.label).toLowerCase());
+  // mid-sentence an English label starts lower case ("press / pull"); only its first letter changes, so "给 AI 留言" stays as it is
+  const labels = contextualActions(commands, context).map((item) => {
+    const label = t(item.label);
+    return label.charAt(0).toLowerCase() + label.slice(1);
+  });
   const list = labels.length > 1 ? t("{{first}} or {{last}}", { first: labels.slice(0, -1).join(t(", ")), last: labels[labels.length - 1] }) : (labels[0] ?? "");
   const count = (n: number, one: string, many: string) => (n === 1 ? t(one) : t(many, { count: n }));
   const noun = {
