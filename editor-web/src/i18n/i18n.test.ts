@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { CONSTRAINT_SHORT, TOOLS } from "@/components/sketch/sketch-ui";
 import { KIND_LABEL, KINDS, radiusFields } from "@/lib/assembly";
 import { CONTEXT_ACTIONS } from "@/lib/commands";
-import { CONSTRAINT_INFO, statusBadge, type SolveResult } from "@/lib/sketch";
+import { CONSTRAINT_INFO, CONSTRAINT_NEEDS, statusBadge, type SolveResult } from "@/lib/sketch";
 import { CORNER_WORD } from "@/lib/sketch-edit";
 import { typedFields } from "@/lib/sketch-typed";
 
@@ -54,9 +54,10 @@ describe("translations", () => {
       ...TOOLS.flatMap((tool) => [tool.name, tool.label]),
       ...Object.values(CONSTRAINT_SHORT),
       ...Object.values(CONSTRAINT_INFO).map((info) => info.label),
+      ...Object.values(CONSTRAINT_NEEDS),
       ...Object.values(CORNER_WORD).map((word) => word.label),
-      ...["point", "line", "circle", "arc", "spline"].flatMap((tool) =>
-        [null, { tool: "line", from: { x: 0, y: 0 } }, { tool: "circle", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 }, start: { x: 1, y: 0 } }].flatMap(
+      ...["point", "line", "rect", "circle", "arc", "spline"].flatMap((tool) =>
+        [null, { tool: "line", from: { x: 0, y: 0 } }, { tool: "rect", from: { x: 0, y: 0 } }, { tool: "circle", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 } }, { tool: "arc", center: { x: 0, y: 0 }, start: { x: 1, y: 0 } }].flatMap(
           (draft) => (typedFields(tool, draft as Parameters<typeof typedFields>[1]) ?? []).map((field) => field.label),
         ),
       ),

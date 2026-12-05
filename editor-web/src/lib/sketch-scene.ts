@@ -10,11 +10,13 @@ import {
   choiceFromDoc,
   circleRadius,
   findLoops,
+  isDimensional,
   normalizeDoc,
   pointInPolygon,
   reconcileChoice,
   sampleArc,
   solvedPoints,
+  type LoopShape,
   type SketchDoc,
   type SolveResult,
 } from "@/lib/sketch";
@@ -61,6 +63,28 @@ export function sketchInfos(features: readonly FeatureRow[]): SketchInfo[] {
     });
   }
   return out;
+}
+
+/** The sketch as the model builds it: each driving dimension takes its slider's current value, which may be a value tried in
+ * the editor and not yet written into the code (the params cell names the sliders as sketch_doc.render does:
+ * `<SLUG>_<KIND>_<TARGETS>`, `_2` added on a repeat).  Without it the outline is drawn at the code's number while the body is
+ * built from the slider's, and the two disagree. */
+export function withParamValues(info: SketchInfo, values: ReadonlyMap<string, number>): SketchInfo {
+  const taken = new Set<string>();
+  let changed = false;
+  const constraints = info.doc.constraints.map((constraint) => {
+    if (!isDimensional(constraint.kind) || constraint.driving === false) return constraint;
+    let name = `${info.slug}_${constraint.kind}_${constraint.targets.map((id) => id.replace(/\./g, "_")).join("_")}`.toUpperCase();
+    while (taken.has(name)) name += "_2";
+    taken.add(name);
+    const value = values.get(name);
+    if (value === undefined || value === constraint.value) return constraint;
+    changed = true;
+    return { ...constraint, value };
+  });
+  if (!changed) return info;
+  const doc = { ...info.doc, constraints };
+  return { ...info, doc, key: docKey(doc) };
 }
 
 // -- the solve cache -----------------------------------------------------------------------------------------------------------
@@ -154,6 +178,8 @@ export type SketchShape = {
   /** The profile chosen in the sketch (outer loop minus the holes): what gets lightly filled. */
   regions: Region[];
   loopCount: number;
+  /** Each closed loop's SDK profile index and shape, for saying which shape is the outline and which are holes. */
+  loops: { index: number | null; shape: LoopShape }[];
   /** The solve failed (or has not come yet): the seeds are drawn, in the fail ink when it failed. */
   failed: boolean;
   pending: boolean;
@@ -196,7 +222,7 @@ export function sketchShape(doc: SketchDoc, solve: SolveResult | null, state: { 
   if (!choice.outer) choice = reconcileChoice({ outer: null, inner: [], chosen: false }, loops);
   const outer = loops.find((loop) => loop.key === choice.outer);
   const regions: Region[] = outer ? [{ outer: outer.polygon, holes: choice.inner.map((key) => loops.find((loop) => loop.key === key)?.polygon).filter((poly): poly is UV[] => Boolean(poly)) }] : [];
-  return { curves, regions, loopCount: loops.length, failed: Boolean(state.failed) || solve?.status === "failed", pending: Boolean(state.pending), extent: extentOf(curves) };
+  return { curves, regions, loopCount: loops.length, loops: loops.map((loop) => ({ index: loop.index, shape: loop.shape })), failed: Boolean(state.failed) || solve?.status === "failed", pending: Boolean(state.pending), extent: extentOf(curves) };
 }
 
 function extentOf(curves: readonly Curve[]): SketchShape["extent"] {
@@ -224,10 +250,22 @@ export function defaultExtrudeDistance(shape: Pick<SketchShape, "extent"> | null
   return Math.max(Math.round(raw / step) * step, step);
 }
 
-/** "outer: loop 1, holes: 1" for a sketch with several loops (null for a single loop, which needs no words). */
-export function profileSummary(doc: Pick<SketchDoc, "profile" | "inner">, loopCount: number): string | null {
-  if (loopCount <= 1) return null;
-  return t("outer: loop {{loop}}, holes: {{holes}}", { loop: doc.profile + 1, holes: doc.inner.length });
+/** A shape's name in the person's language. */
+export const shapeWord = (shape: LoopShape): string => t(shape.key, shape.values);
+
+/** The outline and holes of a profile in words: "outline: rectangle; holes: 2 circles" (null with no closed loop). Shapes,
+ * not loop numbers: a number says nothing about which shape it is and changes when another loop is drawn. */
+export function profileSummary(doc: Pick<SketchDoc, "profile" | "inner">, loops: readonly { index: number | null; shape: LoopShape }[]): string | null {
+  const outer = loops.find((loop) => loop.index === doc.profile);
+  if (!outer) return null;
+  const counts = new Map<string, number>();
+  for (const index of doc.inner) {
+    const hole = loops.find((loop) => loop.index === index);
+    if (hole) counts.set(shapeWord(hole.shape), (counts.get(shapeWord(hole.shape)) ?? 0) + 1);
+  }
+  if (!counts.size) return t("outline: {{outer}}", { outer: shapeWord(outer.shape) });
+  const holes = [...counts].map(([word, n]) => (n > 1 ? t("{{count}} × {{shape}}", { count: n, shape: word }) : word)).join(t(", "));
+  return t("outline: {{outer}}; holes: {{holes}}", { outer: shapeWord(outer.shape), holes });
 }
 
 /** The centre of the sketch's extent in the world (mm), or the plane's origin. */
@@ -246,7 +284,7 @@ export function describeSketch(info: SketchInfo, shape: SketchShape | null, solv
     { label: t("geometry"), value: parts.join(", ") + (construction ? `, ${t("{{count}} construction", { count: construction })}` : "") },
     { label: t("constraints"), value: String(info.doc.constraints.length) },
     { label: t("solve"), value: solve ? t("{{status}}, {{dof}} degrees of freedom", { status: t(solve.status), dof: solve.dof }) : shape?.failed ? t("failed") : t("pending") },
-    { label: t("profile"), value: profileSummary(info.doc, shape?.loopCount ?? 0) ?? (shape && shape.loopCount > 0 ? t("the closed loop") : t("no closed loop yet")) },
+    { label: t("profile"), value: (shape ? profileSummary(info.doc, shape.loops) : null) ?? t("no closed loop yet") },
     { label: t("used by"), value: info.usedBy.length ? info.usedBy.join(", ") : t("nothing yet") },
   ];
   if (shape?.extent) rows.push({ label: t("size"), value: `${(shape.extent.max[0] - shape.extent.min[0]).toFixed(1)} x ${(shape.extent.max[1] - shape.extent.min[1]).toFixed(1)} mm` });

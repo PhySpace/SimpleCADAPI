@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LatestSolver,
   addArc,
+  addRectangle,
   addCircle,
   addConstraint,
   addLine,
@@ -78,12 +79,12 @@ import { addPenSpline, anchorAction, anchorRoles, curveAt, handlePoints, isAncho
 
 /** How near the pointer (screen pixels) must be to a point or a curve to snap to it or pick it. */
 const PICK_PX = 16;
-const DRAW_TOOLS = new Set(["point", "line", "circle", "arc", "spline"]);
+const DRAW_TOOLS = new Set(["point", "line", "rect", "circle", "arc", "spline"]);
 /** The drawing tools whose click on the curve of a B-spline in anchor form adds an anchor there and uses it (a point on the
  * curve, a line's end on it, a pen path through it). */
 const ON_CURVE_TOOLS = new Set(["point", "line", "spline"]);
 
-export type Tool = "select" | "point" | "line" | "circle" | "arc" | "spline" | "delete" | "trim" | "extend" | "fillet" | "chamfer";
+export type Tool = "select" | "point" | "line" | "rect" | "circle" | "arc" | "spline" | "delete" | "trim" | "extend" | "fillet" | "chamfer";
 /** The corner value box (fillet radius / chamfer distance) open at a corner. */
 export type CornerBox = { op: CornerOp; corner: Corner; text: string; bad: boolean };
 /** What the last SDK edit (trim, extend) said: its notes, or the error (which names ids). Shown in the status area. */
@@ -91,7 +92,7 @@ export type EditNote = { tone: "ok" | "fail"; text: string };
 const EDIT_TOOLS: ReadonlySet<Tool> = new Set<Tool>(["trim", "extend", "fillet", "chamfer"]);
 /** The spline draft is a pen path: its anchors and, for each, the out-handle a drag pulled out (an offset; null: none). */
 export type SplineDraft = { tool: "spline"; points: Spot[]; handles: ([number, number] | null)[] };
-export type Draft = { tool: "line"; from: Spot } | { tool: "circle"; center: Spot } | { tool: "arc"; center: Spot; start?: Spot } | SplineDraft | null;
+export type Draft = { tool: "line"; from: Spot } | { tool: "rect"; from: Spot } | { tool: "circle"; center: Spot } | { tool: "arc"; center: Spot; start?: Spot } | SplineDraft | null;
 /** A drag of points.  `lead` is the point that snaps (an anchor; its handles follow it).  A dragged handle moves alone (each
  * side of an anchor has its own direction and pull); `mirror` is the opposite handle of its anchor, which turns into line with
  * it, keeping its own length, while Shift is held. */
@@ -135,6 +136,8 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
   const [snapOn, setSnapOn] = useState(true);
   const [construction, setConstructionMode] = useState(false);
   const [choice, setChoice] = useState<Choice>({ outer: null, inner: [], chosen: false });
+  /** The choice before the outline last changed by a click: clicking back into the old outline brings back its holes too. */
+  const choiceBefore = useRef<Choice | null>(null);
   const [edits, setEdits] = useState(0);
   const [editNote, setEditNote] = useState<EditNote | null>(null);
   const [editBusy, setEditBusy] = useState(false);
@@ -595,6 +598,21 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
       setDraft(made.reused ? null : { tool: "line", from: { x: 0, y: 0, pointId: made.endId } });
       return;
     }
+    if (tool === "rect") {
+      if (!draft) {
+        setDraft({ tool: "rect", from: spot });
+        return;
+      }
+      if (draft.tool !== "rect") return;
+      const made = addRectangle(d, draft.from, spot, opts);
+      if (!made) return;
+      let next = made.doc;
+      if (dims.width !== undefined) next = addConstraint(next, { kind: "length", targets: [made.width], value: dims.width, driving: true });
+      if (dims.height !== undefined) next = addConstraint(next, { kind: "length", targets: [made.height], value: dims.height, driving: true });
+      commit(next);
+      setDraft(null);
+      return;
+    }
     if (tool === "circle") {
       if (!draft) {
         setDraft({ tool: "circle", center: spot });
@@ -763,14 +781,35 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
         return "press";
       }
       const loop = loopAt(loops, world);
+      // A click just beside a point missed it: points are small and aimed at, so a near miss inside a loop is a missed pick,
+      // never a silent change of what the sketch makes.  Only in a loop with room around the point: in a small one (a hole
+      // a few millimetres across) every click inside is near its centre, and must still choose it.
+      const xs = loop?.polygon.map((p) => p[0]) ?? [];
+      const ys = loop?.polygon.map((p) => p[1]) ?? [];
+      const roomy = loop ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) > 8 * tol : false;
+      if (loop && roomy && hitTest(d, result, world, tol * 2, hidden)?.kind === "point") {
+        if (!shiftKey) setSelection([]);
+        setEditNote({ tone: "fail", text: t("Missed the point by a little: click right on it to pick it.") });
+        return "handled";
+      }
       if (loop && d.output === "wire") {
         setWireKey(loop.key); // a closed loop as the wire
         setSelection([]);
         return "handled";
       }
       if (loop) {
-        setChoice((c) => pickLoop(c, loop.key, shiftKey));
+        let next = pickLoop(choice, loop.key, shiftKey);
+        if (!shiftKey && next.outer !== choice.outer) {
+          if (choiceBefore.current?.outer === loop.key) next = { ...choiceBefore.current, chosen: true }; // back, holes and all
+          choiceBefore.current = choice;
+        }
+        setChoice(next);
         if (!shiftKey) setSelection([]);
+        // what the sketch makes changed: say so, in shapes, and how to change it back
+        const shape = t(loop.shape.key, loop.shape.values);
+        if (next.outer !== choice.outer) setEditNote({ tone: "ok", text: t("The outline is now the {{shape}}. Not what you meant? Click inside the other shape.", { shape }) });
+        else if (next.inner.length > choice.inner.length) setEditNote({ tone: "ok", text: t("The {{shape}} is now a hole.", { shape }) });
+        else if (next.inner.length < choice.inner.length) setEditNote({ tone: "ok", text: t("The {{shape}} is no longer a hole.", { shape }) });
         return "handled";
       }
       if (!shiftKey) setSelection([]);
@@ -942,7 +981,7 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
     if (event.altKey) return "ignored";
     if (entry) return "ignored"; // the box has the keyboard
     if ((/^[0-9.\-=]$/.test(event.key) || event.key === "Tab") && DRAW_TOOLS.has(tool) && openEntry(event.key === "Tab" ? undefined : event.key)) return "handled";
-    const shortcuts: Record<string, Tool> = { v: "select", p: "point", l: "line", c: "circle", a: "arc", b: "spline", d: "delete", t: "trim", e: "extend", r: "fillet", h: "chamfer" };
+    const shortcuts: Record<string, Tool> = { v: "select", p: "point", l: "line", g: "rect", c: "circle", a: "arc", b: "spline", d: "delete", t: "trim", e: "extend", r: "fillet", h: "chamfer" };
     if (k === "enter" && draft?.tool === "spline") {
       if (draft.points.length >= 2) finishSpline(draft, false);
       return "handled";
@@ -1021,6 +1060,8 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
           : t("Click or shift-click to select; drag a point or a line to move it; click inside a loop for the profile, shift-click for a hole. Click a spline to show its handles.")
       : tool === "line"
         ? draft ? t("Click the next point; clicking an existing point ends the chain (a click on a spline's curve adds an anchor there and ends on it); Esc ends.") : t("Click the first point (on a spline's curve: an anchor is added there).")
+        : tool === "rect"
+          ? draft ? t("Click the opposite corner.") : t("Click the first corner.")
         : tool === "circle"
           ? draft ? t("Click a point on the circle.") : t("Click the centre.")
           : tool === "spline"

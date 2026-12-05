@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch";
 import { CONSTRAINT_INFO, dimensionValue, formatValue, isDimensional, removeConstraint } from "@/lib/sketch";
 import type { SketchEditor } from "@/lib/useSketchEditor";
 import { t } from "@/i18n";
+import { profileSummary } from "@/lib/sketch-scene";
 import { cn } from "@/lib/utils";
 import { CONSTRAINT_SHORT } from "@/components/sketch/sketch-ui";
 
@@ -130,13 +131,8 @@ export function SketchDrawer({ editor, plane, wide }: { editor: SketchEditor; pl
             t("Close a loop of lines, or draw a circle.")
           ) : (
             <>
-              {loops.length === 1 ? t("1 loop") : t("{{count}} loops", { count: loops.length })}; {t("outer")} <span className="text-focus">{doc.profile}</span>
-              {doc.inner.length > 0 && (
-                <>
-                  , {t("holes")} <span className="text-name">{doc.inner.join(", ")}</span>
-                </>
-              )}
-              . {t("Click a loop for the outer profile; shift-click toggles a hole.")}
+              <span className="text-foreground">{profileSummary(doc, loops)}</span>
+              {loops.length > 1 && <> {t("Click inside a shape to make it the outline; Shift+click makes it a hole or not.")}</>}
             </>
           )}
         </div>

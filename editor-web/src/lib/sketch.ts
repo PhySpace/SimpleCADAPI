@@ -100,6 +100,35 @@ export const CONSTRAINT_INFO: Record<ConstraintKind, Info> = {
 
 export const isDimensional = (kind: ConstraintKind) => CONSTRAINT_INFO[kind].unit !== undefined;
 
+/** What has to be picked for each constraint, in a person's words (the rules of `applicableConstraints`): a grey button says
+ * it, so nobody has to guess why it is grey. */
+export const CONSTRAINT_NEEDS: Record<ConstraintKind, string> = {
+  fix: "one or more points",
+  coincident: "2 points, or lines and arcs to join end to end",
+  point_on: "1 point and 1 line, arc or circle",
+  horizontal: "1 line",
+  vertical: "1 line",
+  points_horizontal: "2 points",
+  points_vertical: "2 points",
+  parallel: "2 lines",
+  perpendicular: "2 lines",
+  collinear: "2 lines",
+  tangent: "1 line and 1 arc or circle, or 2 arcs or circles",
+  concentric: "2 arcs or circles",
+  midpoint: "1 point and 1 line",
+  symmetric: "2 points and the line between them",
+  equal_length: "2 lines",
+  equal_radius: "2 arcs or circles",
+  length: "1 line",
+  distance: "2 points",
+  distance_x: "2 points",
+  distance_y: "2 points",
+  line_distance: "2 lines",
+  angle: "2 lines",
+  radius: "1 arc or circle",
+  diameter: "1 arc or circle",
+};
+
 // -- document -------------------------------------------------------------------------------------------------------
 
 export function emptyDoc(plane: PlaneSpec = "XY"): SketchDoc {
@@ -271,6 +300,38 @@ export function addCircle(doc: SketchDoc, center: Spot, rim: { x: number; y: num
   const id = nextId("c", ensured.doc);
   const entity: SEntity = { id, kind: "circle", center: ensured.id, radius, construction: opts.construction };
   return { doc: { ...ensured.doc, entities: [...ensured.doc.entities, entity] }, id };
+}
+
+/** A rectangle from one corner to the opposite one: four lines in a closed chain, each kept horizontal or vertical (always,
+ * whatever `auto` says: that is what makes it a rectangle when the solver moves a corner).  `width` is the line along x,
+ * `height` the one along y, for a typed size to dimension.  Null when the corners do not span an area. */
+export function addRectangle(
+  doc: SketchDoc,
+  corner: Spot,
+  opposite: Spot,
+  opts: DrawOptions,
+): { doc: SketchDoc; lineIds: string[]; width: string; height: string } | null {
+  const c0 = doc.points.find((p) => p.id === corner.pointId);
+  const x0 = c0 ? c0.x : corner.x;
+  const y0 = c0 ? c0.y : corner.y;
+  // a far corner snapped onto an existing point is that point (the rectangle is joined to it), not a new one on top of it
+  const c1 = doc.points.find((p) => p.id === opposite.pointId);
+  const x1 = c1 ? c1.x : round(opposite.x);
+  const y1 = c1 ? c1.y : round(opposite.y);
+  if (!(Math.abs(x1 - x0) > 1e-6) || !(Math.abs(y1 - y0) > 1e-6)) return null;
+  const square = { ...opts, auto: true, thresholdDeg: 0.001 };
+  const first = ensurePoint(doc, corner);
+  let next = first.doc;
+  let from = first.id;
+  const lineIds: string[] = [];
+  for (const spot of [{ x: x1, y: y0 }, { x: x1, y: y1, pointId: c1?.id }, { x: x0, y: y1 }, { x: x0, y: y0, pointId: first.id }] as Spot[]) {
+    const made = addLine(next, from, spot, square);
+    if (!made) return null;
+    next = made.doc;
+    from = made.endId;
+    lineIds.push(made.lineId);
+  }
+  return { doc: next, lineIds, width: lineIds[0], height: lineIds[1] };
 }
 
 /** An arc (counter-clockwise from start to end): the start point sets the radius, the end is projected onto the circle. */
@@ -755,7 +816,42 @@ export type Loop = {
   centroid: [number, number];
   /** The index of its SDK profile: what the face is made with. */
   index: number | null;
+  /** What it looks like, for a person (a translation key and its values): "rectangle", "circle", "polygon with 5 sides". */
+  shape: LoopShape;
 };
+
+/** A loop's shape in words: a translation key and its values (`t(shape.key, shape.values)`). */
+export type LoopShape = { key: string; values?: Record<string, number> };
+
+/** The shape a closed loop makes, from its entities in order and the solved points: a circle, a triangle, a rectangle (four
+ * lines, each corner square), another quadrilateral, a polygon, a slot (two lines and two arcs), a closed curve, or an outline
+ * of so many pieces. */
+export function loopShape(entities: readonly SEntity[], pts: ReadonlyMap<string, [number, number]>): LoopShape {
+  const kinds = entities.map((e) => e.kind);
+  if (entities.length === 1 && kinds[0] === "circle") return { key: "circle" };
+  if (kinds.every((k) => k === "bspline")) return { key: "closed curve" };
+  if (kinds.every((k) => k === "line")) {
+    const n = entities.length;
+    if (n === 3) return { key: "triangle" };
+    if (n === 4) {
+      const dirs = entities.map((e) => {
+        const s = pts.get(e.start ?? "");
+        const t = pts.get(e.end ?? "");
+        return s && t ? [t[0] - s[0], t[1] - s[1]] : null;
+      });
+      const square = dirs.every((d, i) => {
+        const next = dirs[(i + 1) % 4];
+        if (!d || !next) return false;
+        const lengths = Math.hypot(d[0], d[1]) * Math.hypot(next[0], next[1]);
+        return lengths > 0 && Math.abs(d[0] * next[0] + d[1] * next[1]) / lengths < 1e-3;
+      });
+      return { key: square ? "rectangle" : "quadrilateral" };
+    }
+    return { key: "polygon with {{n}} sides", values: { n } };
+  }
+  if (entities.length === 4 && kinds.filter((k) => k === "line").length === 2 && kinds.filter((k) => k === "arc").length === 2) return { key: "slot" };
+  return { key: "outline of {{n}} pieces", values: { n: entities.length } };
+}
 
 export function polygonArea(poly: readonly [number, number][]): { area: number; centroid: [number, number] } {
   let a = 0;
@@ -831,7 +927,15 @@ export function findLoops(doc: SketchDoc, solve: SolveResult | null): Loop[] {
       ({ area, centroid } = polygonArea(polygon));
       area = Math.abs(area);
     } else continue;
-    loops.push({ key: [...profile.entity_ids].sort().join("+"), entities: profile.entity_ids, polygon, area, centroid, index: profile.index });
+    loops.push({
+      key: [...profile.entity_ids].sort().join("+"),
+      entities: profile.entity_ids,
+      polygon,
+      area,
+      centroid,
+      index: profile.index,
+      shape: loopShape(entities as SEntity[], pts),
+    });
   }
   return loops;
 }

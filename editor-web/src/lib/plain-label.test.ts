@@ -17,6 +17,12 @@ describe("plainParamLabel", () => {
     expect(plainParamLabel("Bottom face centre x")).not.toContain("Bottom");
   });
 
+  it("names a sketch dimension by what it measures, numbered when it repeats", () => {
+    expect(plainParamLabel("Width")).toBe("宽度");
+    expect(plainParamLabel("Height 2")).toBe("高度 2");
+    expect(plainParamLabel("Horizontal distance")).toBe("水平距离");
+  });
+
   it("keeps a label it cannot translate", () => {
     expect(plainParamLabel("frobnicate z")).toBe("frobnicate z");
   });

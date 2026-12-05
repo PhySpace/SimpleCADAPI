@@ -10,6 +10,12 @@ export function plainParamLabel(label: string): string {
     const base = t(axis[1]);
     if (base !== axis[1]) return `${base} ${axis[2]}`;
   }
+  // a repeated name, numbered by the code that wrote it ("Width 2": the second width of a sketch)
+  const numbered = /^(.*\S) (\d+)$/.exec(label);
+  if (numbered) {
+    const base = t(numbered[1]);
+    if (base !== numbered[1]) return `${base} ${numbered[2]}`;
+  }
   return label;
 }
 

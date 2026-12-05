@@ -51,9 +51,9 @@ import { SURFACE_NODE_PREFIX, isSurfaceNode, parsePreview, previewSummary, type 
 import { closedLoop, gordonFamilies, loopNormal } from "@/lib/curve-net";
 import { EnvelopeSocket, type Envelope } from "@/lib/envelope";
 import { emptyDoc, normalizeDoc } from "@/lib/sketch";
-import { frameFromEntity, type PlaneSpec } from "@/lib/sketch-plane";
+import { frameFromEntity, frameSpec, type Frame, type PlaneSpec } from "@/lib/sketch-plane";
 import { useFeatures } from "@/lib/useFeatures";
-import { describeSketch, nextSketchSelection, readHidden, sketchCentre, sketchInfos, toggleHidden, writeHidden } from "@/lib/sketch-scene";
+import { describeSketch, nextSketchSelection, readHidden, sketchCentre, sketchInfos, toggleHidden, withParamValues, writeHidden } from "@/lib/sketch-scene";
 import { useSketchShapes } from "@/lib/useSketchShapes";
 import type { Vec3 } from "@/lib/sketch-plane";
 import { PALETTES } from "@/scene/theme";
@@ -227,7 +227,10 @@ export function App() {
     () => sketchInfos(gui.state.features).map((info) => ({ ...info, doc: { ...info.doc, plane: resolvePlane(info.doc.plane, workplanes) } })),
     [gui.state.features, workplanes],
   );
-  const sketchShapes = useSketchShapes(sketchList);
+  // drawn as the model is built: with the sliders' current values (a value tried and not yet written into the code too)
+  const paramValues = useMemo(() => new Map(params.flatMap((param) => (typeof param.value === "number" ? [[param.id, param.value] as const] : []))), [params]);
+  const sketchesAsBuilt = useMemo(() => sketchList.map((info) => withParamValues(info, paramValues)), [sketchList, paramValues]);
+  const sketchShapes = useSketchShapes(sketchesAsBuilt);
   const [hiddenSketches, setHiddenSketches] = useState<Set<string>>(() => new Set());
   const hiddenRef = useRef(hiddenSketches);
   hiddenRef.current = hiddenSketches;
@@ -968,11 +971,24 @@ export function App() {
     } else beginSketch({ mode: "new", name: "", plane: null, doc: emptyDoc() });
   }, [beginSketch, noNotebook]);
   const endSketch = useCallback(() => {
+    madeForSketch.current = null;
     setSketchSession(null);
     setSketchNotice(null);
     if (modeBeforeSketch.current !== null) setSelectionMode(modeBeforeSketch.current);
     modeBeforeSketch.current = null;
   }, []);
+  // "Sketch on this face" adds a workplane first: a sketch given up removes it, so nothing is left of what was not drawn
+  // (the removal is one step of the history, like any other: undo brings the workplane back)
+  const madeForSketch = useRef<{ name: string; cell: string } | null>(null);
+  const cancelSketch = useCallback(() => {
+    const made = madeForSketch.current;
+    endSketch();
+    if (!made) return;
+    void gui
+      .run({ op: "delete", cell: made.cell })
+      .then(() => log.push("info", t("the sketch was cancelled: its workplane {{name}} was taken back", { name: made.name })))
+      .catch(() => undefined); // it stays in the tree, where the person can delete or undo it
+  }, [endSketch, gui.run, log.push]);
   /** Finish: the add or edit command; rejects with the server's message (shown in the sketch bar), leaves sketch mode on success.
    * With `after.extrude` ("finish and extrude") the new sketch is selected and the extrude form opens on it. */
   const submitSketch = useCallback(
@@ -1050,8 +1066,38 @@ export function App() {
       return;
     }
     setBarNote(null);
-    beginSketch({ mode: "new", name: "", plane: resolved.frame, doc: emptyDoc(resolved.frame) });
-  }, [resolveFace, startSketch, beginSketch]);
+    // The sketch follows the face: a workplane on the face first (it names the face by reference, so it moves with it), the
+    // sketch on that workplane (its cell writes plane=<workplane>).  A frame of numbers would stay where the face was.
+    const request = workplaneRequest([face]);
+    let plane: Frame = resolved.frame;
+    if (request) {
+      setGuiBusy(true);
+      setGuiError(null);
+      try {
+        const selections = Object.fromEntries(Object.entries(request.selections).map(([slot, items]) => [slot, items.map(pickedPayload)]));
+        const result = await gui.run({ op: "add", spec: "workplane", values: { method: request.method }, selections });
+        assertCellRan(result);
+        log.push("ok", t("added {{name}}", { name: result.name }));
+        // the kernel reports the workplane's own frame after the run: draw on it (until then, the face's frame, same plane)
+        const deadline = Date.now() + 5000;
+        let made = workplanesRef.current.find((wp) => wp.name === result.name);
+        while (!made && Date.now() < deadline) {
+          await new Promise((resolve) => window.setTimeout(resolve, 100));
+          made = workplanesRef.current.find((wp) => wp.name === result.name);
+        }
+        plane = made ? workplanePlane(made) : frameSpec({ workplane: result.name, ...resolved.frame });
+        madeForSketch.current = result.cell ? { name: result.name, cell: result.cell.id } : null;
+      } catch (error) {
+        setGuiError(error instanceof Error ? error.message : String(error));
+        return;
+      } finally {
+        setGuiBusy(false);
+      }
+    }
+    const made = madeForSketch.current;
+    beginSketch({ mode: "new", name: "", plane, doc: emptyDoc(plane) });
+    madeForSketch.current = made; // beginSketch does not end a sketch, but keep it explicit: this session made it
+  }, [resolveFace, startSketch, beginSketch, gui.run, log.push]);
 
   /** "Workplane from selection" (Space): the workplane cell of the constructor the selection names; it becomes the active
    * workplane and the camera turns to it once the kernel reports its frame. */
@@ -2112,7 +2158,7 @@ export function App() {
                     workplanes={workplanes.map((wp) => ({ name: wp.name, plane: workplanePlane(wp) }))}
                     onPlane={choosePlane}
                     onSubmit={submitSketch}
-                    onExit={endSketch}
+                    onExit={cancelSketch}
                   />
                 )}
               </div>
