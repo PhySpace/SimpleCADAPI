@@ -188,6 +188,9 @@ class WorkspaceState:
         self._settle_lock = threading.Lock()
         self._settle_dirty = True  # a run ended (or the notebook just opened) since the last settle
         self._last_publish_error = ""
+        # cells an agent wrote without running them (`sca cell ... --no-run`), with their code before the first such
+        # write: the run that follows says what changed (see _announce_agent_change)
+        self._agent_pending: dict[str, str] = {}
         self._generation = 0
         self._switch_lock = threading.Lock()
         self._booting: MarimoKernel | None = None
@@ -229,6 +232,7 @@ class WorkspaceState:
 
     def announce_opening(self, target: Path) -> None:
         """Tell the webuis a notebook is being opened (they show it at once)."""
+        self._agent_pending = {}
         self.hub.broadcast(
             {"type": "opening", "notebook": target.name, "path": target.relative_to(self.workspace).as_posix()}
         )
@@ -735,11 +739,14 @@ class WorkspaceState:
             return self.cells[int(text) - 1]
         raise KeyError(f"no cell {text!r} in {self.notebook.name if self.notebook else 'the notebook'}; run `sca cell ls`")
 
-    def cell_command(self, op: str, body: dict) -> dict:
+    def cell_command(self, op: str, body: dict, *, outside: bool = False) -> dict:
         """Run one cell operation for the CLI; returns the report or ``{"error": ...}``.
 
         The edit goes through the kernel exactly as one made in the page does, so the
         page shows it live and the file is written by the one writer that holds it.
+        *outside*: the command came from outside the editor (``sca cell``, an agent), not from one of its own buttons
+        (the feature service writes through here too): only then does a write that does not run keep the last model,
+        and only then is the change said to the page as an agent's (``agent.changed``).
         """
         kernel = self.kernel
         if kernel is None:
@@ -747,6 +754,7 @@ class WorkspaceState:
         self._begin_run()
         self.push_cells()
         touched: list[str] = []
+        saved_only = False
         try:
             if op == "edit":
                 cell = self._find_cell(body.get("cell"))
@@ -757,6 +765,9 @@ class WorkspaceState:
                     return {"error": "conflict: the cell changed since you read it", "theirs": cell["code"]}
                 if code.strip() != _module_code(cell["code"]).strip():
                     run = bool(body.get("run", True))
+                    saved_only = outside and not run
+                    if outside:
+                        self._agent_pending.setdefault(cell["id"], str(cell["code"]))
                     (kernel.edit_cell if run else kernel.save_cell)(cell["id"], code)
                     if run:
                         # The edit runs the cell itself; the sweep adds the
@@ -780,12 +791,17 @@ class WorkspaceState:
                 created = _created_id(kernel.create_cell_after(anchor, code, name, run=False))
                 if created is None:
                     return {"error": "the kernel did not create the cell"}
+                if outside:
+                    self._agent_pending.setdefault(created, "")
                 if body.get("run", True):
                     kernel.run_until_settled([created])
+                else:
+                    saved_only = outside
                 touched = [created]
             elif op == "delete":
                 cell = self._find_cell(body.get("cell"))
                 kernel.delete_cell(cell["id"])
+                self._agent_pending.pop(cell["id"], None)
             elif op == "run":
                 refs = body.get("cells") or []
                 ids = [self._find_cell(ref)["id"] for ref in refs] or [c["id"] for c in self.cells]
@@ -797,10 +813,45 @@ class WorkspaceState:
             return {"error": str(exc.args[0])}
         kernel.wait_idle()
         self.push_cells()
-        self.schedule_settle()
+        if not saved_only:
+            # Written, not run (`--no-run`): the edited cell's old values are gone from the kernel, so a model built
+            # now would lack what it made. No settle then: the page keeps the last model and says which steps wait
+            # (their state, pushed above); the run that follows publishes the new model.
+            self.schedule_settle()
+            if outside:
+                self._announce_agent_change()
         report = self.cells_report(refresh=False)
         report["touched"] = [c["index"] for c in report["cells"] if c["id"] in touched]
         return report
+
+    def _announce_agent_change(self) -> None:
+        """Tell the pages what an agent's cell commands changed, now that it has run.
+
+        ``agent.changed``: the cells it wrote, then the cells that read a number it changed (notebook order), and the
+        numbers themselves (``{name, label, unit, from, to}``). The page lights those steps up and says it in a line,
+        so a person watching sees where the model changed.
+        """
+        pending, self._agent_pending = self._agent_pending, {}
+        if not pending:
+            return
+        codes = {str(cell["id"]): str(cell.get("code", "")) for cell in self.cells}
+        numbers: list[dict[str, Any]] = []
+        for cell_id, old in pending.items():
+            new = codes.get(cell_id)
+            if new is None:
+                continue
+            before = {spec.name: spec for spec in parameters_in_cell(old)}
+            for spec in parameters_in_cell(new):
+                was = before.get(spec.name)
+                if was is not None and was.default != spec.default:
+                    numbers.append({"name": spec.name, "label": spec.label or "", "unit": spec.unit or "", "from": was.default, "to": spec.default})
+        changed = {number["name"] for number in numbers}
+        cells = [
+            cell_id
+            for cell_id, code in codes.items()
+            if cell_id in pending or (changed and changed & _read_names(code))
+        ]
+        self.emit({"type": "agent.changed", "cells": cells, "numbers": numbers})
 
     def _rerun_changed(self, kernel: MarimoKernel, changed: list[str]) -> None:
         self._begin_run()
@@ -819,11 +870,39 @@ class WorkspaceState:
             # The open notebook is rewritten by the editor on every edit; only its
             # appearing or vanishing counts.
             open_path = self.notebook
+            appeared = sorted(set(current) - set(known))
             changed = set(current) ^ set(known)
             changed |= {p for p in current if p in known and current[p] != known[p] and p != open_path}
             known = current
             if changed:
                 self.hub.broadcast({"type": "workspace.changed"})
+            if open_path is None and appeared:
+                self._open_first_of(appeared)
+
+    def _open_first_of(self, paths: list[Path]) -> None:
+        """With no notebook open, open the first SimpleCAD notebook of *paths* (new in the workspace).
+
+        An editor started on an empty workspace waits; the notebook an agent then makes (``sca new``) is the one the
+        person is waiting to see, so it is opened as if they had clicked it.
+        """
+        for path in paths:
+            try:
+                if read_notebook_config(path) is None:
+                    continue
+            except Exception:  # noqa: BLE001 - a malformed header: not one to open by itself
+                continue
+            rel_path = path.relative_to(self.workspace).as_posix()
+            generation = self.reserve_switch()
+            self.announce_opening(path)
+
+            def run() -> None:
+                try:
+                    self.open_notebook(rel_path, generation)
+                except Exception as exc:  # noqa: BLE001 - said to the page; the person can open it from the list
+                    self.hub.broadcast(said_status("error", "could not open the file: {{reason}}", reason=exc))
+
+            threading.Thread(target=run, name="notebook-appeared", daemon=True).start()  # the watch goes on meanwhile
+            return
 
     def _workspace_stamps(self) -> dict[Path, int]:
         import os
@@ -1849,7 +1928,6 @@ def _upstream_of(cells: list[dict]) -> dict[str, set[str]]:
     return {cid: walk(cid) for cid in refs}
 
 
-
 def _attachment(name: str) -> str:
     """A ``Content-Disposition`` that downloads *name* under its own name, also when it is not ASCII (a Chinese notebook
     name): HTTP headers are Latin-1, so the name goes as RFC 5987 ``filename*``, with an ASCII ``filename`` for old
@@ -1858,6 +1936,15 @@ def _attachment(name: str) -> str:
 
     fallback = name.encode("ascii", "replace").decode("ascii").replace('"', "_").replace("\\", "_")
     return f"attachment; filename=\"{fallback}\"; filename*=UTF-8''{quote(name, safe='')}"
+
+
+def _read_names(code: str) -> set[str]:
+    """The names a cell's code reads (none when it does not parse)."""
+    try:
+        tree = ast.parse(code)
+    except (SyntaxError, ValueError):
+        return set()
+    return {node.id for node in ast.walk(tree) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load)}
 
 
 def _module_code(code: str) -> str:
@@ -2165,7 +2252,7 @@ def create_app(state: WorkspaceState) -> Starlette:
                 doomed = state._find_cell(body.get("cell"))["id"]
             except KeyError:
                 doomed = None
-        report = await asyncio.to_thread(state.cell_command, op, body)
+        report = await asyncio.to_thread(lambda: state.cell_command(op, body, outside=True))
         if agent and "error" not in report:
             # the cells this agent's command changed: only these go into the request's undo step, never the person's edits
             shown = set(report.get("touched") or [])
