@@ -5,6 +5,7 @@
 // -- contract -------------------------------------------------------------------------------------------------------
 
 import { normalizePlane, planeCoords, type PlaneSpec } from "@/lib/sketch-plane";
+import { refusedMessage } from "@/lib/words";
 
 export { PLANES, planeCoords, type Frame, type Plane, type PlaneSpec } from "@/lib/sketch-plane";
 
@@ -1073,7 +1074,7 @@ export class LatestSolver {
 export async function fetchSolve(doc: SketchDoc): Promise<SolveResult | null> {
   const response = await fetch("/api/sketch/solve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sketch: doc }) });
   const body = (await response.json().catch(() => null)) as (SolveResult & { error?: string }) | null;
-  if (!response.ok || !body || body.ok === false) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body || body.ok === false) throw new Error(refusedMessage(body, response));
   return body;
 }
 

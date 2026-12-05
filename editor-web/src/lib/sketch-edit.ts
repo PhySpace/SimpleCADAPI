@@ -6,6 +6,7 @@
 import { entityMap, normalizeDoc, type Choice, type Loop, type SketchDoc } from "@/lib/sketch";
 import type { FeatureRow } from "@/lib/features";
 import { t } from "@/i18n";
+import { refusedMessage } from "@/lib/words";
 
 export type EditOp = "trim" | "extend" | "fillet_corner" | "chamfer_corner" | "project" | "insert_spline_anchor" | "remove_spline_anchor" | "convert_spline_to_anchors";
 export type End = "start" | "end";
@@ -203,7 +204,7 @@ export function pushHistory(history: readonly SketchDoc[], previous: SketchDoc, 
 export async function fetchSketchOp(request: EditRequest): Promise<EditResponse> {
   const response = await fetch("/api/sketch/op", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(request) });
   const body = (await response.json().catch(() => null)) as (Partial<Omit<EditResponse, "ok">> & { ok?: boolean; error?: string }) | null;
-  if (!response.ok || !body || body.ok === false || !body.sketch) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body || body.ok === false || !body.sketch) throw new Error(refusedMessage(body, response));
   return {
     ok: true,
     sketch: body.sketch,

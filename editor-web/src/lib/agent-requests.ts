@@ -1,10 +1,11 @@
 /** Requests left for the coding agent on picked geometry (server: editor/agent_requests.py). */
 
 import { t } from "@/i18n";
+import type { Words } from "@/lib/words";
+
+export { say, type Words } from "@/lib/words";
 
 export type AgentRequestState = "working" | "done" | "failed";
-/** Something the server says to a person: English text with {{name}} slots, translated and filled on the page. */
-export type Words = { text: string; vars?: Record<string, string> };
 export type AgentRequest = {
   id: number;
   note: string;
@@ -23,10 +24,6 @@ export type AgentRequest = {
   steps?: (string | Words)[];
 };
 
-/** A server's words in the person's language (plain strings come from older editors and are shown through `t` too). */
-export function say(t: (key: string, vars?: Record<string, string | number>) => string, words: string | Words): string {
-  return typeof words === "string" ? t(words) : t(words.text, words.vars);
-}
 
 /** Whether a key press in the request box sends it: Enter without Shift, and never while an input method is composing (the
  * Enter that picks a pinyin candidate is not a send). */

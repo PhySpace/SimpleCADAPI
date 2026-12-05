@@ -8,6 +8,9 @@ import { cn } from "@/lib/utils";
 import type { ModuleRow, NotebookRow } from "@/lib/api";
 import { t } from "@/i18n";
 
+/** A file's kind as a person names it (the server says "part", "assembly", "helper"). */
+const KIND_WORD: Record<string, string> = { part: "Part", assembly: "Assembly file", helper: "Shared code" };
+
 /** Names the template accepts: the notebook's id and its file name. */
 const NAME = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
@@ -65,7 +68,7 @@ export function NotebookList({
                 type="button"
                 className="absolute right-2 top-2 z-10 hidden p-1 text-muted-foreground hover:text-fail group-hover:block"
                 title={t("Delete {{name}} (kept in .sca-editor/trash)", { name: row.name })}
-                aria-label={`delete ${row.name}`}
+                aria-label={t("Delete {{name}}", { name: row.name })}
                 onClick={() => {
                   setDeleteError(null);
                   setConfirming(row.path);
@@ -77,7 +80,7 @@ export function NotebookList({
             {confirming === row.path && (
               <div className="flex items-center gap-2 bg-accent px-3 py-1.5 text-[11px]" role="alertdialog">
                 <span className="flex-1">
-                  Delete <span className="font-mono">{row.name}</span>?{row.path === current ? " Another notebook opens." : ""}
+                  {row.path === current ? t("Delete {{name}}? Another file opens.", { name: row.name }) : t("Delete {{name}}?", { name: row.name })}
                 </span>
                 <button
                   type="button"
@@ -110,12 +113,12 @@ export function NotebookList({
             >
               <span className="flex items-center gap-2">
                 <span className={row.path === current ? "text-focus" : "text-foreground"}>{row.name}</span>
-                <Badge variant="secondary">{row.kind}</Badge>
+                <Badge variant="secondary">{t(KIND_WORD[row.kind] ?? row.kind)}</Badge>
                 {row.error && <Badge variant="fail">{t("error")}</Badge>}
               </span>
               {row.uses && row.uses.length > 0 && (
                 <span className="truncate text-[10px] text-muted-foreground">
-                  uses {row.uses.map((use) => use.split("/").pop()?.replace(/\.py$/, "")).join(", ")}
+                  {t("uses {{names}}", { names: row.uses.map((use) => use.split("/").pop()?.replace(/\.py$/, "")).join(", ") })}
                 </span>
               )}
             </button>

@@ -21,6 +21,7 @@ import {
   type SolveResult,
 } from "@/lib/sketch";
 import { planeLabel, planeToWorld, type Vec3 } from "@/lib/sketch-plane";
+import { refusedMessage } from "@/lib/words";
 
 // -- the sketch features of the notebook ---------------------------------------------------------------------------------------
 
@@ -164,7 +165,7 @@ export class SolveCache {
 export async function fetchSolve(doc: SketchDoc): Promise<SolveResult> {
   const response = await fetch("/api/sketch/solve", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sketch: doc }) });
   const body = (await response.json().catch(() => null)) as (SolveResult & { error?: string }) | null;
-  if (!response.ok || !body || body.ok === false) throw new Error(body?.error ?? `${response.status} ${response.statusText}`);
+  if (!response.ok || !body || body.ok === false) throw new Error(refusedMessage(body, response));
   return body;
 }
 

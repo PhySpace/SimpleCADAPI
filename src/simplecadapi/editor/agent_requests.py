@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any
 
 from .selection import selection_cell_code
+from .words import Words, spoken, words
 
 ALLOWED_TOOLS = ("Bash(sca cell:*)", "Bash(sca snapshot:*)", "Bash(sca ops:*)", "Read", "Glob", "Grep", "Skill")
 DENIED_TOOLS = ("Edit", "Write", "NotebookEdit", "WebFetch", "WebSearch")
@@ -35,22 +36,6 @@ _KIND_WORD = {"face": "face", "edge": "edge", "vertex": "vertex", "solid": "soli
 PHASES = ("Understanding the request", "Looking at the part", "Changing the model", "Checking the result", "Done")
 """The stages a request goes through, for the page's progress bar (an agent cannot say how many steps it will take)."""
 MAX_STEPS = 12
-
-Words = dict[str, Any]
-"""Something said to a person: ``{"text": <English, with {{name}} slots>, "vars": {...}}``. The page translates the text
-(its locale table is keyed by the English) and fills the slots; the library itself stays English."""
-
-
-def words(text: str, **values: Any) -> Words:
-    return {"text": text, "vars": {key: str(value) for key, value in values.items()}}
-
-
-def spoken(said: Words) -> str:
-    """The English sentence of *said*, its slots filled (for logs, the CLI and other readers of the request)."""
-    text = str(said.get("text", ""))
-    for key, value in (said.get("vars") or {}).items():
-        text = text.replace("{{" + key + "}}", str(value))
-    return text
 
 
 def describe_step(tool: str, tool_input: Mapping[str, Any], wrote: bool) -> tuple[Words, int]:

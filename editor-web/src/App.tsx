@@ -73,6 +73,7 @@ import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitReq
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
 import type { SceneView } from "@/scene/scene-view";
 import { t, useI18n } from "@/i18n";
+import { isWords, saidIn } from "@/lib/words";
 
 /** The pick intents and their keys: 1 vertex, 2 edge, 3 face, 4 solid (Plasticity's order), 5 component, 6 sketch. */
 /** How long the left column slides from one mode to the other. */
@@ -509,21 +510,24 @@ export function App() {
 
     // Messages of the server.  Errors go to the log (the dock opens on one), not the header.
     socket.on("status", (envelope) => {
+      // `said` is the translatable form of the message; a raw error of the kernel has none and shows as it came
       if (typeof envelope["error"] === "string") {
-        if (envelope["error"]) {
-          log.push("error", envelope["error"]);
+        const message = saidIn(envelope, "error");
+        if (message) {
+          log.push("error", message);
           setLoading(null);
-          const message = envelope["error"];
           setExportState((current) => (current?.phase === "working" ? { phase: "error", message } : current));
         }
       } else if (typeof envelope["info"] === "string") {
-        setStatus(t(envelope["info"]));
-        log.push("info", t(envelope["info"]));
+        const message = saidIn(envelope, "info") ?? "";
+        setStatus(isWords(envelope["said"]) ? message : t(message));
+        log.push("info", isWords(envelope["said"]) ? message : t(message));
         setLoading(null); // a notice ends a wait as well (an empty notebook has no model to wait for)
       } else if (typeof envelope["working"] === "string") {
-        setStatus(envelope["working"]);
-        log.push("run", envelope["working"]);
-        setLoading(envelope["working"].replace(/…$/, ""));
+        const message = saidIn(envelope, "working") ?? "";
+        setStatus(message);
+        log.push("run", message);
+        setLoading(message.replace(/…$/, ""));
       } else if (typeof envelope["exported"] === "string") {
         setStatus(t("exported {{path}}", { path: envelope["exported"] }));
         log.push("ok", t("exported {{file}}", { file: envelope["exported"] }));
@@ -1788,7 +1792,7 @@ export function App() {
                   <>
                     <TabsTrigger value="features">{t("features")}</TabsTrigger>
                     <TabsTrigger value="assembly">{t("assembly")}</TabsTrigger>
-                    <TabsTrigger value="workspace">{t("workspace")}</TabsTrigger>
+                    <TabsTrigger value="workspace">{t("files")}</TabsTrigger>
                   </>
                 ) : (
                   <>

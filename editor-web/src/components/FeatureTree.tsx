@@ -76,6 +76,15 @@ function statusColor(feature: FeatureRow): string {
   return "bg-muted-foreground";
 }
 
+/** What the status dot means, in words (its tooltip). */
+function statusWord(feature: FeatureRow): string {
+  if (isFailed(feature)) return t("Failed");
+  if (feature.status === "running") return t("Running");
+  if (feature.status === "queued") return t("Waiting to run");
+  if (feature.status === "done" || feature.status === "ok" || feature.status === "idle") return t("Ran fine");
+  return t("Not run yet");
+}
+
 const TONE: Record<"pass" | "warn" | "fail", string> = { pass: "text-pass", warn: "text-amber-600", fail: "text-fail" };
 
 /** The references of a failing feature's selections: their state (green / amber / red) and, for a split or a lost one,
@@ -371,7 +380,7 @@ export function FeatureTree({
                   }}
                 >
                   <div className="flex items-center gap-2">
-                    <span className={cn("inline-block h-2 w-2 shrink-0", statusColor(feature))} title={feature.status ?? "unknown"} />
+                    <span className={cn("inline-block h-2 w-2 shrink-0", statusColor(feature))} title={statusWord(feature)} />
                     <span className="w-5 shrink-0 text-[10px] text-muted-foreground" title={t("Step {{n}}", { n: position + 1 })}>{position + 1}</span>
                     {Icon ? <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden /> : <span className="size-3.5 shrink-0" />}
                     <span className="min-w-0 flex-1 truncate font-medium" title={t("Name in the code: {{name}}", { name: feature.slug })}>{name}</span>
