@@ -917,3 +917,127 @@ def test_the_faces_a_step_made_on_the_model_are_found_by_its_recorded_history(tm
         if state.kernel is not None:
             state.kernel.stop()
         server.should_exit = True
+
+
+def test_a_value_kept_right_after_it_was_sent_is_the_one_written(tmp_path):
+    """A number typed and Enter at once: the keep must write that number, not the one before (it may still be in the slider
+    batch when the keep arrives)."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "bracket", "sample")
+    state = WorkspaceState(tmp_path)
+    state.port = 17738
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        state.features.add({"spec": "hole", "values": {"position": [0.0, 0.0, 10.0], "direction": "-z", "diameter": 8.0, "depth": 12.0}})
+        _wait_idle(state)
+        state._rebuild_min_interval = 0.5  # a slow batch, so the keep surely arrives while the value is still on its way
+        state._enqueue_params(state.kernel, {"HOLE_DIAMETER": 9.5})
+        state._commit(state.kernel, ["HOLE_DIAMETER"], revert=False)
+        _wait_idle(state)
+        assert "default=9.5" in path.read_text()
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
+
+
+def test_the_undo_history_is_kept_across_a_restart_of_the_editor_while_it_fits_the_notebook(tmp_path):
+    """Restarted, the editor still undoes what was done before; a notebook changed elsewhere since starts a new history."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "plate", "part")
+
+    def editor(port):
+        state = WorkspaceState(tmp_path)
+        state.port = port
+        server = uvicorn.Server(uvicorn.Config(create_app(state), port=port, log_level="error"))
+        threading.Thread(target=server.run, daemon=True).start()
+        state.hub.attach_loop(__import__("asyncio").new_event_loop())
+        state.start_kernel(path)
+        return state, server
+
+    state, server = editor(17739)
+    try:
+        before = path.read_text()
+        state.features.add({"spec": "box", "values": {"width": 20.0, "height": 10.0, "depth": 5.0}})
+        _wait_idle(state)
+        # a pick writes the selection cell, which is in no history: it must not make the history look stale
+        state.cell_command("insert", {"code": "# ---- selection ----\nselected_item = None", "run": False})
+        _wait_idle(state)
+    finally:
+        state.kernel.stop()
+        server.should_exit = True
+
+    state, server = editor(17740)  # the editor started again
+    try:
+        assert state.features.snapshot()["undo"] == 1
+        state.features.undo()
+        _wait_idle(state)
+        assert "make_box_rsolid" not in path.read_text()
+        state.features.redo()
+        _wait_idle(state)
+        assert "make_box_rsolid" in path.read_text()
+    finally:
+        state.kernel.stop()
+        server.should_exit = True
+
+    path.write_text(before)  # changed outside the editor (by hand, or by an agent with the editor closed)
+    state, server = editor(17741)
+    try:
+        assert state.features.snapshot()["undo"] == 0
+    finally:
+        state.kernel.stop()
+        server.should_exit = True
+
+
+def test_a_history_entry_says_what_it_did_for_the_undo_button():
+    from simplecadapi.editor.gui_features import describe_steps
+
+    params = "# ---- params: box ----\nBOX_WIDTH = scad.var(name=\"box_width\", default=20.0)"
+    feature = "# ---- feature: box (build) ----\n# 名称：底板\nbox = scad.make_box_rsolid(BOX_WIDTH, 10, 5)"
+    sphere = "# ---- feature: sphere (add) ----\nsphere = 1"
+    assert describe_steps([{"kind": "created", "id": "a", "code": params}, {"kind": "created", "id": "b", "code": feature}]) == {
+        "op": "add", "names": ["box"], "titles": {"box": "底板"}}
+    assert describe_steps([{"kind": "deleted", "id": "c", "code": sphere}])["op"] == "delete"
+    assert describe_steps([{"kind": "edited", "id": "b", "old": feature, "new": feature}, {"kind": "created", "id": "c", "code": sphere}]) == {
+        "op": "edit", "names": ["box", "sphere"], "titles": {"box": "底板"}}
+    assert describe_steps([{"kind": "edited", "id": "a", "old": params, "new": params}]) == {"op": "numbers", "names": ["box"], "titles": {}}
+    assert describe_steps([]) is None
+
+
+def test_a_number_kept_first_thing_after_a_restart_keeps_the_saved_history(tmp_path):
+    """Restarted, the person keeps a slider's number into the code before anything read the history: follow() must read
+    it first, not save an empty one over it (review of #107)."""
+    from types import SimpleNamespace
+
+    from simplecadapi.editor.gui_features import FeatureService
+    from simplecadapi.runtime.config import read_notebook_config
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "plate", "part")
+    cells = [{"id": "p", "code": "# ---- params: box ----\nBOX_WIDTH = scad.var(name=\"box_width\", default=20.0)"}, {"id": "b", "code": "box = 1"}]
+    state = SimpleNamespace(notebook=path, config=read_notebook_config(path), cells=[dict(c) for c in cells])
+    before = FeatureService(state)
+    before._sync()
+    before._record([{"kind": "created", "id": "b", "after": "p", "code": "box = 1"}])
+    kept = before._history_file()
+    assert kept is not None and kept.is_file()
+
+    again = FeatureService(SimpleNamespace(notebook=path, config=state.config, cells=[dict(c) for c in cells]))  # restarted
+    again.follow({"p": (cells[0]["code"], cells[0]["code"].replace("20.0", "25.0"))})
+    assert kept.is_file(), "the history kept beside the notebook was deleted"
+    assert len(again._undo) == 1

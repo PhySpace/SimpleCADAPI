@@ -5,6 +5,8 @@
  * package, selection, status, hello.
  */
 
+import { reportLink } from "@/lib/backend-link";
+
 export type Envelope = Record<string, unknown> & { type: string };
 
 /** A binary frame is a `preview` envelope and the preview itself: `<u32 big-endian N><N bytes JSON><preview bytes>`
@@ -52,6 +54,7 @@ export class EnvelopeSocket {
     this.ws = ws;
     ws.onopen = () => {
       this.backoffMs = 500;
+      reportLink(true);
     };
     ws.onmessage = (event) => {
       let envelope: Envelope | null;
@@ -72,6 +75,8 @@ export class EnvelopeSocket {
     };
     ws.onclose = () => {
       if (this.closed) return;
+      reportLink(false); // the banner shows if it stays closed for a moment
+
       // Kernel/server restarts must transparently re-attach the UI.
       setTimeout(() => this.connect(), this.backoffMs);
       this.backoffMs = Math.min(this.backoffMs * 2, 8000);

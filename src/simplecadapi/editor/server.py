@@ -1513,6 +1513,7 @@ class WorkspaceState:
         finally:
             with self._rebuild_cond:
                 self._rebuild_inflight = False
+                self._rebuild_cond.notify_all()
 
     def _apply_params(self, kernel: MarimoKernel, values: dict[str, float | int | bool]) -> None:
         """Save the values, then run the cells that declare them.
@@ -1553,6 +1554,10 @@ class WorkspaceState:
         config = self.config
         if config is None:
             return
+        # Values sent just before (a number typed and Enter at once) may still be on their way to params.json: they are
+        # what the person keeps, so wait until the slider batches are applied (a few seconds at most).
+        with self._rebuild_cond:
+            self._rebuild_cond.wait_for(lambda: not self._pending_params and not self._rebuild_inflight, timeout=10.0)
         saved = read_saved_params(config)
         names = [name for name in names if name in saved]
         if not names:

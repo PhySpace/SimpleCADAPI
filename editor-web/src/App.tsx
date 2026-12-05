@@ -21,6 +21,7 @@ import { TagSplits, parseTagSplits, type TagSplit } from "@/components/TagSplits
 import { NewNotebookPrompt } from "@/components/NewNotebookPrompt";
 import { FloatingPanels } from "@/components/FloatingPanels";
 import { OperationPanel } from "@/components/OperationPanel";
+import { UnsavedParams } from "@/components/UnsavedParams";
 import { PressPullHandle } from "@/components/PressPullHandle";
 import { addPick, featureParams, pickSlot, quickStart, refLabel, removePick } from "@/lib/operation-session";
 import { createSettler, SETTLE_MS } from "@/lib/settle";
@@ -64,6 +65,8 @@ import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selec
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
 import { fetchStepFaces, stepHighlight, type StepFaces } from "@/lib/feature-faces";
+import { useBackendDown } from "@/lib/backend-link";
+import { historyWords } from "@/lib/history-words";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
@@ -100,6 +103,7 @@ const CODE_TABS = ["notebook", "module"];
 
 export function App() {
   const { language } = useI18n(); // a change of language renders the whole editor again
+  const backendDown = useBackendDown();
   const viewRef = useRef<SceneView | null>(null);
   // Whether a model of the open notebook is on screen (it may be the last run's,
   // restored while the kernel boots): then nothing is being waited for.
@@ -202,6 +206,13 @@ export function App() {
   const [guiError, setGuiError] = useState<string | null>(null);
   // steps an undo or redo brought back where their old place was not certain: the tree asks the person to check the order
   const [unsureCells, setUnsureCells] = useState<string[]>([]);
+  // what the last undo or redo did, under the undo buttons for a few seconds
+  const [historyNote, setHistoryNote] = useState<string | null>(null);
+  useEffect(() => {
+    if (!historyNote) return;
+    const timer = window.setTimeout(() => setHistoryNote(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [historyNote]);
   const modeBeforeDialog = useRef<SelectionMode | null>(null);
 
   // Sketch mode: drawing happens in the viewport (see components/sketch). `plane: null` is the plane choice.
@@ -911,9 +922,14 @@ export function App() {
       setGuiBusy(true);
       setGuiError(null);
       setUnsureCells([]);
+      // what an undo or redo is about to change, in words, said once it is done ("已撤销：添加「球体」")
+      const doing =
+        command.op === "undo" ? historyWords(gui.state.undo_label, gui.state.features, gui.catalog) : command.op === "redo" ? historyWords(gui.state.redo_label, gui.state.features, gui.catalog) : null;
       try {
         const result = await gui.run(command);
-        log.push("ok", command.op === "undo" || command.op === "redo" ? t(command.op) : t("{{op}} {{name}}", { op: t(command.op), name: result.name }));
+        const done = doing ? (command.op === "undo" ? t("Undone: {{what}}", { what: doing }) : t("Redone: {{what}}", { what: doing })) : null;
+        log.push("ok", done ?? (command.op === "undo" || command.op === "redo" ? t(command.op) : t("{{op}} {{name}}", { op: t(command.op), name: result.name })));
+        setHistoryNote(done);
         setUnsureCells(result.unsure ?? []);
       } catch (error) {
         setGuiError(error instanceof Error ? error.message : String(error));
@@ -921,7 +937,7 @@ export function App() {
         setGuiBusy(false);
       }
     },
-    [gui.run, log.push],
+    [gui.run, gui.state, gui.catalog, log.push],
   );
   const undo = useCallback(() => void runFeature({ op: "undo" }), [runFeature]);
   const redo = useCallback(() => void runFeature({ op: "redo" }), [runFeature]);
@@ -1782,6 +1798,13 @@ export function App() {
                   </>
                 )}
               </TabsList>
+              {!session && (
+                <UnsavedParams
+                  params={params}
+                  onWrite={(names) => socketRef.current?.send({ type: "param.commit", names })}
+                  onRevert={(names) => socketRef.current?.send({ type: "param.revert", names })}
+                />
+              )}
               <TabsContent value="features" className="flex min-h-0 flex-col">
                 <FeatureTree
                   catalog={gui.catalog}
@@ -1797,6 +1820,7 @@ export function App() {
                   onRepairRef={(cell, slot, index, choice) => void runFeature({ op: "ref_repair", cell, slot, index, choice })}
                   onUndo={undo}
                   onRedo={redo}
+                  historyNote={historyNote}
                   sketches={treeSketches}
                   show={treeShow}
                 />
@@ -1937,6 +1961,15 @@ export function App() {
         }}
       />
       <ExportDialog state={exportState} onClose={() => setExportState(null)} />
+      {backendDown && (
+        // the background service cannot be reached: say what that means and what to do, once, at the top
+        <div role="alert" className="border-b-2 border-fail bg-fail/15 px-4 py-2 text-[13px]" data-testid="backend-down">
+          <p className="font-semibold text-fail">{t("The editor's background service has disconnected.")}</p>
+          <p className="text-foreground">
+            {t("Changes made now are not saved, and a sketch being drawn cannot be finished. Start the service again (run sca edit in the terminal): this page reconnects by itself. If it does not, reload the page.")}
+          </p>
+        </div>
+      )}
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ResizablePanelGroup className="min-h-0 flex-1">
