@@ -9,7 +9,7 @@ import { selectionAnchorMm } from "@/lib/selection-anchor";
 import { SketchScene } from "@/components/SketchScene";
 import { CommandBar } from "@/components/CommandBar";
 import { FEATURE_ICONS } from "@/components/feature-icons";
-import { FeatureTree, type TreeSketches } from "@/components/FeatureTree";
+import { FeatureTree, type TreeShow, type TreeSketches } from "@/components/FeatureTree";
 import { assemblyCommands, commandsFromSpecs, fitScore, plainLabel, selectionContext, selectionHint, visibleCommands, whenFor, type Command } from "@/lib/commands";
 import { ModeSwitch, type EditorMode } from "@/components/ModeSwitch";
 import { MANUAL_MODE } from "@/lib/manual-mode";
@@ -63,6 +63,7 @@ import { useTheme } from "@/lib/theme";
 import { selectionPayload, variableNames, type SelectionItem } from "@/lib/selection";
 import { afterEcho, selectionKey, SYNC_TIMEOUT_MS, type SyncState } from "@/lib/selection-sync";
 import { cn } from "@/lib/utils";
+import { fetchStepFaces, stepHighlight, type StepFaces } from "@/lib/feature-faces";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
@@ -91,6 +92,10 @@ const MODES = ALL_MODES.filter((item) => MANUAL_MODE || item.mode !== "sketch");
  * selection into the notebook (see `selection.set`). */
 /** The tabs of each mode; the workspace tab is in both (opening or making a notebook is not a code-only thing). */
 const MANUAL_TABS = ["features", "assembly"];
+/** The faces of the step the feature tree points at (blue: apart from the orange of the selection). */
+const FEATURE_FACE_COLOR = "#2f6fe4";
+/** How long the pointer rests on a step's row before its faces are asked of the kernel. */
+const HOVER_ASK_MS = 100;
 const CODE_TABS = ["notebook", "module"];
 
 export function App() {
@@ -195,6 +200,8 @@ export function App() {
   dialogRef.current = dialog;
   const [guiBusy, setGuiBusy] = useState(false);
   const [guiError, setGuiError] = useState<string | null>(null);
+  // steps an undo or redo brought back where their old place was not certain: the tree asks the person to check the order
+  const [unsureCells, setUnsureCells] = useState<string[]>([]);
   const modeBeforeDialog = useRef<SelectionMode | null>(null);
 
   // Sketch mode: drawing happens in the viewport (see components/sketch). `plane: null` is the plane choice.
@@ -844,6 +851,21 @@ export function App() {
   editSessionPicksRef.current = editSessionPicks;
 
   /** Tune the numbers of a feature of the tree in place (Esc gives them back). */
+  /** A step written as code (by the AI or by hand): its numbers (its params cell's sliders) tuned in the same panel as a
+   * feature made with the buttons, Enter keeps them in the code; with no numbers to tune, the code mode, where it is written. */
+  const editCodeStep = useCallback((feature: FeatureRow) => {
+    if (sessionRef.current) confirmSession();
+    if (!featureParams(paramsRef.current, feature.slug).length) {
+      log.push("info", t("{{name}} has no numbers to tune here: its code is open in code mode.", { name: feature.title || feature.slug }));
+      changeMode("code");
+      return;
+    }
+    setSession({
+      slug: feature.slug, cell: feature.cell, title: feature.title || t("Numbers"), specId: "", anchorMm: anchorRef.current, editing: true, busy: false,
+      error: null, handle: null, pick: null, edits: 0,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [log.push]);
   const editInPlace = useCallback((feature: FeatureRow, spec: Spec): boolean => {
     if (!featureParams(paramsRef.current, feature.slug).length) return false;
     setSession({
@@ -885,9 +907,11 @@ export function App() {
     async (command: FeatureCommand) => {
       setGuiBusy(true);
       setGuiError(null);
+      setUnsureCells([]);
       try {
         const result = await gui.run(command);
         log.push("ok", command.op === "undo" || command.op === "redo" ? t(command.op) : t("{{op}} {{name}}", { op: t(command.op), name: result.name }));
+        setUnsureCells(result.unsure ?? []);
       } catch (error) {
         setGuiError(error instanceof Error ? error.message : String(error));
       } finally {
@@ -1570,6 +1594,84 @@ export function App() {
   };
   handleEditFeatureRef.current = handleEditFeature;
 
+  // A step of the tree shown on the model: the faces it made on the finished part (found by the recorded history), while
+  // the pointer is on its row or pinned by a click on it (both by cell).  Only a highlight: the selection (what the AI is
+  // given) stays as it is.
+  const [pinnedStep, setPinnedStep] = useState<string | null>(null);
+  const [hoverStep, setHoverStep] = useState<string | null>(null);
+  const activeStep = hoverStep ?? pinnedStep;
+  // Asked of the server once per step and model (the live model carries no history), kept per step: what is shown for one
+  // row is never another row's answer (an answer still on its way is no answer yet).
+  const [stepFaces, setStepFaces] = useState<ReadonlyMap<string, StepFaces>>(new Map());
+  const askedSteps = useRef(new Set<string>());
+  const faceVersion = useRef(sceneVersion);
+  useEffect(() => {
+    faceVersion.current = sceneVersion; // a new model: new faces
+    askedSteps.current = new Set();
+    setStepFaces(new Map());
+  }, [sceneVersion]);
+  const askFaces = useCallback((cell: string | null) => {
+    if (!cell || askedSteps.current.has(cell)) return;
+    askedSteps.current.add(cell);
+    const version = faceVersion.current;
+    void fetchStepFaces(cell)
+      .catch(() => ({ faces: [], nodes: [] }))
+      .then((found) => {
+        if (faceVersion.current === version) setStepFaces((previous) => new Map(previous).set(cell, found));
+      });
+  }, []);
+  // a clicked step is asked at once; a row the pointer passes over only once it rests there a moment, so sweeping down a
+  // long tree does not queue a kernel call per row
+  useEffect(() => {
+    if (pinnedStep && !stepFaces.has(pinnedStep)) askFaces(pinnedStep);
+  }, [pinnedStep, stepFaces, askFaces]);
+  useEffect(() => {
+    if (!hoverStep || stepFaces.has(hoverStep)) return;
+    const timer = window.setTimeout(() => askFaces(hoverStep), HOVER_ASK_MS);
+    return () => window.clearTimeout(timer);
+  }, [hoverStep, stepFaces, askFaces]);
+  const highlightOf = useCallback(
+    (cell: string | null) => {
+      const found = cell ? stepFaces.get(cell) : undefined;
+      if (!found) return null;
+      // a step that made the part on screen without faces of its own (a move, a scale) lights up the part as a whole
+      const shownPart = gui.state.product?.body ?? gui.state.tip;
+      const step = gui.state.features.find((feature) => feature.cell === cell);
+      return stepHighlight(found, Boolean(step && shownPart && step.makes.includes(shownPart)));
+    },
+    [stepFaces, gui.state.product, gui.state.tip, gui.state.features],
+  );
+  // the model shows the row under the pointer, else the clicked one; the clicked row's own note is about the clicked row
+  const activeHighlight = useMemo(() => highlightOf(activeStep), [highlightOf, activeStep]);
+  const pinnedHighlight = useMemo(() => highlightOf(pinnedStep), [highlightOf, pinnedStep]);
+  useEffect(() => {
+    const view = viewRef.current;
+    if (!view || !activeHighlight) return;
+    // a whole part is marked by its solid entity (a mark without an entity draws nothing)
+    const solids = activeHighlight.wholeNodes.flatMap((nodeId) => {
+      const node = view.nodes.find((item) => item.node_id === nodeId);
+      return (view.sidecarFor(node)?.entities ?? []).filter((entity) => entity.kind === "solid").map((entity) => ({ node: nodeId, entity: entity.entity_id }));
+    });
+    const marks = [...activeHighlight.faces.map((face) => ({ node: face.nodeId, entity: face.entityId })), ...solids];
+    for (const mark of marks) view.addMark(mark.node, mark.entity, FEATURE_FACE_COLOR);
+    return () => marks.forEach((mark) => view.removeMark(`${mark.node}::${mark.entity}`));
+  }, [activeHighlight]);
+  // another notebook: what the tree showed or said was about the old one
+  useEffect(() => {
+    setPinnedStep(null);
+    setHoverStep(null);
+    setUnsureCells([]);
+  }, [currentPath]);
+  const treeShow = useMemo<TreeShow>(
+    () => ({
+      pinned: pinnedStep,
+      hover: hoverStep,
+      found: pinnedHighlight ? { faces: pinnedHighlight.faces.length, whole: pinnedHighlight.whole } : null,
+      onPin: setPinnedStep,
+      onHover: setHoverStep,
+    }),
+    [pinnedStep, hoverStep, pinnedHighlight],
+  );
   const treeSketches = useMemo<TreeSketches>(
     () => ({
       infos: sketchList,
@@ -1640,13 +1742,17 @@ export function App() {
                   state={gui.state}
                   busy={guiBusy}
                   error={guiError ?? gui.error}
+                  unsure={unsureCells}
+                  onDismissUnsure={() => setUnsureCells([])}
                   onEdit={handleEditFeature}
+                  onEditCode={editCodeStep}
                   onDelete={(feature) => void runFeature({ op: "delete", cell: feature.cell })}
                   onUseProduct={(body) => void runFeature({ op: "use_as_product", body })}
                   onRepairRef={(cell, slot, index, choice) => void runFeature({ op: "ref_repair", cell, slot, index, choice })}
                   onUndo={undo}
                   onRedo={redo}
                   sketches={treeSketches}
+                  show={treeShow}
                 />
               </TabsContent>
               <TabsContent value="assembly" className="min-h-0">
@@ -1954,12 +2060,14 @@ export function App() {
                     }}
                     onConfirm={confirmSession}
                     onCancel={cancelSession}
+                    moreLabel={session.specId ? undefined : t("Change it in code (code mode)")}
                     onMore={() => {
                       const current = sessionRef.current;
                       const row = current?.cell ? gui.state.features.find((feature) => feature.cell === current.cell) : undefined;
                       const spec = current ? gui.catalog?.specs.find((item) => item.id === current.specId) : undefined;
                       confirmSession();
                       if (row && spec) setDialog({ spec, edit: row });
+                      else if (current && !current.specId) changeMode("code"); // a step written as code: its code
                     }}
                   />
                 )}

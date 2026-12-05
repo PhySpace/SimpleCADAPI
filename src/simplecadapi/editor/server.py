@@ -2193,6 +2193,24 @@ def create_app(state: WorkspaceState) -> Starlette:
             return JSONResponse({"ok": False, "error": str(error)}, status_code=400)
         return JSONResponse({"ok": True, "request": made})
 
+    async def feature_faces(request: Request) -> JSONResponse:
+        """``?cell=``: the faces of the model on screen that this step made (by the recorded history), for the feature tree
+        to light up: ``{"faces": [{node_id, entity_id}], "nodes": [...]}``, no faces when it made none of the finished part
+        (``nodes``: the scene nodes of the part, to light it up whole for a step that moved or scaled it)."""
+        cell = next((c for c in state.cells if c["id"] == request.query_params.get("cell", "")), None)
+        if cell is None or not cell.get("key"):
+            return JSONResponse({"error": "cell: the id of a cell of the open notebook"}, status_code=400)
+        kernel = state.kernel
+        if kernel is None:
+            return JSONResponse({"faces": [], "nodes": []})
+        try:
+            # a feature cell records under its slug (runtime/cells.py feature_of_key), any other cell under its key
+            key = str(cell["key"])
+            found = await asyncio.to_thread(kernel.step_faces, [key, key.split(".", 1)[0]])
+        except Exception as error:  # noqa: BLE001 - a highlight that fails says nothing is shown
+            return JSONResponse({"faces": [], "nodes": [], "error": str(error)[:200]})
+        return JSONResponse(found)
+
     async def features_state(request: Request) -> JSONResponse:
         """The features of the open notebook, its bodies, the product, and the defaults a form opens with."""
         return JSONResponse(await asyncio.to_thread(state.features.snapshot))
@@ -2479,6 +2497,7 @@ def create_app(state: WorkspaceState) -> Starlette:
         Route("/api/assembly/parts", assembly_parts, methods=["GET"]),
         Route("/api/requests", requests_list, methods=["GET"]),
         Route("/api/requests", requests_submit, methods=["POST"]),
+        Route("/api/features/faces", feature_faces, methods=["GET"]),
         Route("/api/features", features_state, methods=["GET"]),
         Route("/api/features", features_command, methods=["POST"]),
         Route("/api/workspace", workspace_list, methods=["GET"]),

@@ -117,6 +117,17 @@ function FailureNote({ name, texts }: { name: string; texts: string[] }) {
 }
 
 /** The sketches of the notebook as the tree shows them: visibility (an eye), selection and the hover shared with the viewport. */
+/** A step pointed at in the tree, shown on the model (App finds its faces): `pinned` by a click, `hover` while the pointer is on
+ * its row (by cell); `found`: what is lit up for the pinned step (null: not known yet), its own faces or the whole part.
+ * Hovering only lights up the model; the text of the rows changes on a click alone, so nothing moves under the pointer. */
+export type TreeShow = {
+  pinned: string | null;
+  hover: string | null;
+  found: { faces: number; whole: boolean } | null;
+  onPin: (slug: string | null) => void;
+  onHover: (slug: string | null) => void;
+};
+
 export type TreeSketches = {
   infos: readonly SketchInfo[];
   hidden: ReadonlySet<string>;
@@ -135,22 +146,32 @@ export function FeatureTree({
   state,
   busy,
   error,
+  unsure = [],
+  onDismissUnsure,
   onEdit,
+  onEditCode,
   onDelete,
   onUseProduct,
   onUndo,
   onRedo,
   onRepairRef,
   sketches,
+  show,
 }: {
   sketches?: TreeSketches;
+  show?: TreeShow;
   /** Write a choice into a reference of a feature's selection (`ref_repair`); without it, no repair buttons. */
   onRepairRef?: (cell: string, slot: string, index: number, choice: number) => void;
   catalog: Catalog | null;
   state: FeatureState;
   busy: boolean;
   error: string | null;
+  /** Cells an undo or redo brought back where their old place was not certain; a note asks to check the order. */
+  unsure?: string[];
+  onDismissUnsure?: () => void;
   onEdit: (feature: FeatureRow, spec: Spec) => void;
+  /** A step written as code (by the AI or by hand): its numbers tuned in place, else the code mode opened on it. */
+  onEditCode?: (feature: FeatureRow) => void;
   onDelete: (feature: FeatureRow) => void;
   onUseProduct: (body: string) => void;
   onUndo: () => void;
@@ -177,6 +198,25 @@ export function FeatureTree({
     const same = state.features.filter((other) => other.gui?.spec === feature.gui?.spec);
     return same.length > 1 ? `${label} ${same.indexOf(feature) + 1}` : label;
   };
+  /** The steps behind brought-back cells, by name (a params cell counts as its feature), each once. */
+  const unsureNames = (cells: string[]): string[] => {
+    const names = cells.map((cell) => {
+      const feature = state.features.find((item) => item.cell === cell || item.params_cell === cell);
+      return feature ? `「${plainName(feature)}」` : t("a step");
+    });
+    return [...new Set(names)];
+  };
+  /** What a step does to what, for its second line when it has no note: "cuts away from «Box»", "fillet on «Box»". */
+  const describeStep = (feature: (typeof state.features)[number], spec: Spec | undefined): string => {
+    if (feature.reads.length === 0) return t("a new shape");
+    const names = feature.reads.map((body) => `「${bodyName(body)}」`).join(t(", "));
+    const operation = feature.gui?.values?.operation;
+    if (operation === "cut") return t("cuts away from {{names}}", { names });
+    if (operation === "join") return t("joined to {{names}}", { names });
+    if (operation === "intersect") return t("keeps only what overlaps {{names}}", { names });
+    if (spec) return t("{{op}} on {{names}}", { op: t(plainLabel(spec.id, spec.label)), names });
+    return t("builds on {{names}}", { names });
+  };
   /** The name of the feature that makes a body (bodies are code names). */
   const bodyName = (body: string): string => {
     const maker = state.features.find((feature) => feature.makes.includes(body));
@@ -190,31 +230,50 @@ export function FeatureTree({
         <UndoRedo state={state} busy={busy} onUndo={onUndo} onRedo={onRedo} />
       </div>
       {stale && state.tip && (
-        <div className="flex items-center gap-2 border-b-2 border-focus bg-accent px-3 py-1.5 text-[11px]">
-          <span className="min-w-0 flex-1">
-            {t("The finished part is the result of {{name}}.", { name: bodyName(stale.body) })}
-          </span>
-          <Button type="button" size="sm" className="h-6 px-2" disabled={busy} onClick={() => onUseProduct(state.tip as string)}>
+        <div className="space-y-1.5 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]">
+          <p>{t("The finished part is the result of {{name}}.", { name: bodyName(stale.body) })}</p>
+          <Button type="button" size="sm" className="h-7 px-2.5" disabled={busy} onClick={() => onUseProduct(state.tip as string)}>
             {t("use {{body}} instead", { body: bodyName(state.tip as string) })}
           </Button>
         </div>
       )}
       {!state.product && state.open.length > 1 && (
-        <div className="flex flex-wrap items-center gap-2 border-b-2 border-focus bg-accent px-3 py-1.5 text-[11px]">
-          <span className="min-w-0 flex-1">{t("{{count}} solids are open, and a Part holds exactly one solid. Choose the part:", { count: state.open.length })}</span>
-          {state.open.map((body) => (
-            <Button key={body} type="button" size="sm" className="h-6 px-2" disabled={busy} onClick={() => onUseProduct(body)}>
-              {t("use {{body}}", { body: bodyName(body) })}
-            </Button>
-          ))}
+        // the words on their own lines, the choices under them: side by side, a narrow panel squeezed the text into a column
+        <div className="space-y-1.5 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]" data-testid="tree-choose-part">
+          <p>{t("There are {{count}} separate shapes, and a part is one piece. Which one is the part?", { count: state.open.length })}</p>
+          <div className="flex flex-wrap gap-1.5">
+            {state.open.map((body) => (
+              <Button key={body} type="button" size="sm" className="h-7 px-2.5" disabled={busy} onClick={() => onUseProduct(body)}>
+                {t("use {{body}}", { body: bodyName(body) })}
+              </Button>
+            ))}
+          </div>
+          <p className="text-[11px] text-muted-foreground">{t("To make them one piece, join them: Boolean → Union.")}</p>
         </div>
       )}
       {error && <div className="border-b border-fail px-3 py-1 text-[11px] text-fail" title={error}>{plainGuiError(error)}</div>}
+      {unsure.length > 0 && (
+        <div className="flex items-start gap-2 border-b-2 border-focus bg-accent px-3 py-2 text-[12px]" data-testid="tree-unsure">
+          <span className="min-w-0 flex-1">
+            {t("{{names}} came back, but maybe not in its old place: check the order of the steps.", {
+              names: unsureNames(unsure).join(t(", ")),
+            })}
+          </span>
+          {onDismissUnsure && (
+            <button type="button" className="shrink-0 text-muted-foreground hover:text-foreground" aria-label={t("Close")} title={t("Close")} onClick={onDismissUnsure}>
+              ×
+            </button>
+          )}
+        </div>
+      )}
       <ScrollArea
         className="min-h-0 flex-1"
         onClick={(event) => {
           // a click on the empty part of the list (not on a row or a button) clears what the tree picked
-          if (!(event.target as HTMLElement).closest("li, button")) sketches?.onSelect(null, false);
+          if (!(event.target as HTMLElement).closest("li, button")) {
+            sketches?.onSelect(null, false);
+            show?.onPin(null);
+          }
         }}
       >
         {state.features.length === 0 ? (
@@ -229,26 +288,43 @@ export function FeatureTree({
               // several solids are open, the banners above the list say so and offer the choice (the product is chosen, never
               // guessed: design-docs/part-holds-one-solid.md).
               const canEdit = Boolean(feature.gui && spec);
+              const codeStep = !feature.gui && Boolean(onEditCode); // a step written as code: its numbers, or the code
               const Icon = feature.gui ? FEATURE_ICONS[feature.gui.spec] : CODE_FEATURE_ICON;
               const sketch = sketches?.infos.find((info) => info.cell === feature.cell);
               const hiddenSketch = sketch ? sketches?.hidden.has(sketch.name) : false;
               const selectedSketch = sketch ? sketches?.selected.includes(sketch.name) : false;
               const hoveredSketch = sketch ? sketches?.hover === sketch.name : false;
+              // a step that is not a sketch: pointed at, its faces light up on the model
+              const pinned = !sketch && show?.pinned === feature.cell;
+              const hovered = !sketch && show?.hover === feature.cell;
+              // while the pointer is on another row, the model shows that one: the pinned row's bar steps back (no double marking)
+              const shownHere = hovered || (pinned && !show?.hover);
               return (
                 <li
                   key={feature.cell}
                   data-sketch={sketch?.name}
                   data-selected={selectedSketch || undefined}
                   data-hover={hoveredSketch || undefined}
-                  className={cn("border-b border-border px-3 py-2", sketch && "cursor-pointer", hoveredSketch && "bg-accent", selectedSketch && "border-l-4 border-l-focus bg-accent")}
-                  onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : undefined}
-                  onMouseLeave={sketch ? () => sketches?.onHover(null) : undefined}
-                  onClick={sketch ? (event) => {
+                  data-shown={pinned || undefined}
+                  className={cn(
+                    "border-b border-border px-3 py-2",
+                    (sketch || show) && "cursor-pointer",
+                    (hoveredSketch || hovered) && "bg-accent",
+                    selectedSketch && "border-l-4 border-l-focus bg-accent",
+                    pinned && (shownHere ? "border-l-4 border-l-focus bg-accent" : "border-l-4 border-l-border"),
+                  )}
+                  onMouseEnter={sketch ? () => sketches?.onHover(sketch.name) : () => show?.onHover(feature.cell)}
+                  onMouseLeave={sketch ? () => sketches?.onHover(null) : () => show?.onHover(null)}
+                  onClick={(event) => {
                     if ((event.target as HTMLElement).closest("button")) return;
+                    if (!sketch) {
+                      show?.onPin(pinned ? null : feature.cell); // the shown row again: nothing shown
+                      return;
+                    }
                     const click = rowClick(sketch.name, sketches?.selected ?? [], event.ctrlKey || event.metaKey);
                     if (click.kind === "clear") sketches?.onSelect(null, false); // the picked row again: nothing picked
                     else sketches?.onSelect(sketch.name, click.additive);
-                  } : undefined}
+                  }}
                 >
                   <div className="flex items-center gap-2">
                     <span className={cn("inline-block h-2 w-2 shrink-0", statusColor(feature))} title={feature.status ?? "unknown"} />
@@ -261,11 +337,20 @@ export function FeatureTree({
                       </Badge>
                     )}
                   </div>
-                  <div className="mt-1 flex items-center gap-2 pl-[22px]">
+                  <div className={cn("mt-1 flex gap-2 pl-[22px]", pinned || selectedSketch ? "items-start" : "items-center")}>
                     {(() => {
-                      // what the step does, in a sentence: its written note (# 说明：…), else what it builds on
-                      const lineage = feature.reads.length > 0 ? t("builds on {{names}}", { names: feature.reads.map((body) => `「${bodyName(body)}」`).join(t(", ")) }) : t("a new shape");
+                      // what the step does, in a sentence: its note (# 说明：…, or its code's first comment), else what it does to what
+                      const lineage = describeStep(feature, spec);
                       const text = feature.note || lineage;
+                      // one line in the list; the row clicked (or the sketch picked) opens it whole, with what it builds on under it
+                      if (pinned || selectedSketch) {
+                        return (
+                          <span className="min-w-0 flex-1 whitespace-normal break-words text-[11px] text-muted-foreground" data-testid="step-words">
+                            {text}
+                            {feature.note && <span className="mt-0.5 block text-muted-foreground/80">{lineage}</span>}
+                          </span>
+                        );
+                      }
                       return (
                         <span className="min-w-0 flex-1 truncate text-[11px] text-muted-foreground" title={feature.note ? `${feature.note}\n${lineage}` : lineage}>
                           {text}
@@ -287,8 +372,24 @@ export function FeatureTree({
                         {hiddenSketch ? <EyeOff className="text-muted-foreground" /> : <Eye />}
                       </Button>
                     )}
-                    <span title={canEdit ? t("Edit this feature") : t("This step was written as code (by the AI or by hand): to change it, leave the AI a comment, or edit it in code mode")}>
-                      <Button type="button" size="icon" variant="ghost" className="h-6 w-6" disabled={!canEdit || busy} aria-label={t("edit {{name}}", { name: feature.slug })} onClick={() => spec && onEdit(feature, spec)}>
+                    <span
+                      title={
+                        canEdit
+                          ? t("Edit this feature")
+                          : codeStep
+                            ? t("Change this step's numbers (it was written as code, by the AI or by hand: its shape itself is changed in code mode, or by leaving the AI a comment)")
+                            : t("This step was written as code (by the AI or by hand): to change it, leave the AI a comment, or edit it in code mode")
+                      }
+                    >
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="h-6 w-6"
+                        disabled={(!canEdit && !codeStep) || busy}
+                        aria-label={t("edit {{name}}", { name: feature.slug })}
+                        onClick={() => (spec ? onEdit(feature, spec) : codeStep && onEditCode?.(feature))}
+                      >
                         <Pencil />
                       </Button>
                     </span>
@@ -310,6 +411,13 @@ export function FeatureTree({
                       <Trash2 />
                     </Button>
                   </div>
+                  {pinned && show?.found && show.found.faces === 0 && (
+                    <p className="mt-1 pl-[22px] text-[11px] text-muted-foreground" data-testid="tree-no-faces">
+                      {show.found.whole
+                        ? t("This step made no new faces: it changed the whole part (moved or scaled it, for example), so the whole part is lit up.")
+                        : t("None of the faces this step made are left on the finished part (a later step cut them away or covered them).")}
+                    </p>
+                  )}
                   {failed && <FailureNote name={name} texts={errorTexts(feature)} />}
                   {failed && onRepairRef && spec?.slots.some((slot) => slot.kind === "select") && (
                     <ReferenceHealth cell={feature.cell} version={`${feature.status}:${errorTexts(feature).join("|")}`} busy={busy} onRepair={(slot, index, choice) => onRepairRef(feature.cell, slot, index, choice)} />

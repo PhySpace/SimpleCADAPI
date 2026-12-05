@@ -198,6 +198,21 @@ def test_a_steps_name_and_note_for_a_person_are_read_from_its_comment_lines():
     assert feature_words("# name: Flange\n# note: a flange\n") == ("Flange", "a flange")
 
 
+def test_without_a_note_line_a_steps_first_plain_comment_says_what_it_does():
+    from simplecadapi.editor.gui_features import feature_words
+
+    code = (
+        "# ---- feature: flange (build) ----\n"
+        "# gui: {\"spec\": \"box\"}\n"
+        "# 法兰 = 圆盘 + 中间凸台，再打中心通孔\n"
+        "_t = 1  # noqa: F841\n"
+        "# 中心通孔：切穿\n"
+    )
+    assert feature_words(code) == (None, "法兰 = 圆盘 + 中间凸台，再打中心通孔")
+    assert feature_words("# ---- feature: a (build) ----\n# 名称：甲\n# 说明：一句话\n# 别的注释\n") == ("甲", "一句话")
+    assert feature_words("# 名称：甲\n# 后面这句才是说明\n") == ("甲", "后面这句才是说明")
+
+
 def test_the_prompt_asks_the_agent_for_a_name_and_a_note_and_the_known_roles(tmp_path):
     from simplecadapi.editor.gui_features import feature_words
 

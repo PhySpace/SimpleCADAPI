@@ -787,3 +787,133 @@ def test_several_open_solids_have_no_product_until_the_author_picks_one(tmp_path
     finally:
         if state.kernel is not None:
             state.kernel.stop()
+
+
+def test_a_cell_brought_back_goes_next_to_its_nearest_neighbour_that_is_left():
+    from simplecadapi.editor.gui_features import neighbours, place
+
+    where = neighbours(["a", "b", "c", "d"], 2)  # c sat between b and d
+    assert where == {"prev": ["b", "a", "start"], "next": ["d"]}
+    assert place(["a", "b", "d"], where) == ("b", False)
+    assert place(["a", "d"], where) == ("a", False)  # b is gone: after a, still just before d
+    assert place(["a", "b"], where) == ("b", False)
+    assert place(["d"], where) == ("start", False)
+    # the cells around it changed: the nearest one wins, and the place is reported as not certain
+    assert place(["a", "b", "x", "d"], where) == ("b", True)
+    assert place(["a", "d", "b"], where) == ("b", True)
+    assert place(["a"], {"after": "gone"}) == ("end", True)  # an old step with one neighbour, which is gone
+
+
+def test_undo_puts_a_deleted_step_back_in_its_place_and_says_when_that_place_is_not_certain(tmp_path):
+    """A deleted feature comes back next to the nearest cell that is left, never silently at the end of the notebook."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "blocks", "part")
+    state = WorkspaceState(tmp_path)
+    state.port = 17736
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        service = state.features
+        cells = {}
+        for spec, values in (
+            ("box", {"width": 20.0, "height": 20.0, "depth": 5.0}),
+            ("sphere", {"radius": 4.0, "origin": [40.0, 0.0, 0.0], "operation": "new"}),
+            ("cylinder", {"radius": 3.0, "height": 6.0, "origin": [80.0, 0.0, 0.0], "operation": "new"}),
+        ):
+            made = service.add({"spec": spec, "values": values})
+            _wait_idle(state)
+            cells[spec] = made["cell"]["id"]
+        ids = lambda: [c["id"] for c in state.cells]  # noqa: E731
+
+        # plain delete and undo: back between the same cells, nothing to report
+        order = ids()
+        service.delete({"cell": cells["sphere"]})
+        _wait_idle(state)
+        result = service.undo()
+        _wait_idle(state)
+        assert result["unsure"] == []
+        back = [f for f in service.snapshot()["features"] if f["slug"] == "sphere"][0]["cell"]
+        assert len(ids()) == len(order)
+        assert ids().index(back) == ids().index(cells["box"]) + 1
+
+        # a cell written in its place meanwhile (in the code, not by a GUI command): it still comes back after the box, and
+        # the result says its place is not certain
+        service.delete({"cell": back})
+        _wait_idle(state)
+        state.cell_command("insert", {"after": cells["box"], "code": "spacer = 1", "run": False})
+        _wait_idle(state)
+        result = service.undo()
+        _wait_idle(state)
+        back = [f for f in service.snapshot()["features"] if f["slug"] == "sphere"][0]["cell"]
+        assert back in result["unsure"]
+        assert ids().index(back) == ids().index(cells["box"]) + 1
+        assert ids().index(back) < ids().index(cells["cylinder"])
+
+        # the cell it sat after is gone meanwhile: it comes back just before the cell that followed it, not at the end
+        service.delete({"cell": back})
+        _wait_idle(state)
+        spacer = ids()[ids().index(cells["box"]) + 1]
+        state.cell_command("delete", {"cell": spacer})
+        state.cell_command("delete", {"cell": cells["box"]})
+        _wait_idle(state)
+        result = service.undo()
+        _wait_idle(state)
+        back = [f for f in service.snapshot()["features"] if f["slug"] == "sphere"][0]["cell"]
+        assert ids().index(back) == ids().index(cells["cylinder"]) - 1
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
+
+
+def test_the_faces_a_step_made_on_the_model_are_found_by_its_recorded_history(tmp_path):
+    """The feature tree lights up a step's faces: the box's six (the cut keeps them), the hole's wall for the cut, none for a
+    scale (it made no face of its own; the part's nodes come back to light it up whole), and code written by hand alike."""
+    import threading
+
+    import uvicorn
+
+    from simplecadapi.editor.server import WorkspaceState, create_app
+    from simplecadapi.editor.templates import create_notebook
+
+    path = create_notebook(tmp_path, "plate", "part")
+    state = WorkspaceState(tmp_path)
+    state.port = 17737
+    server = uvicorn.Server(uvicorn.Config(create_app(state), port=state.port, log_level="error"))
+    threading.Thread(target=server.run, daemon=True).start()
+    state.hub.attach_loop(__import__("asyncio").new_event_loop())
+    try:
+        state.start_kernel(path)
+        service = state.features
+        service.add({"spec": "box", "values": {"width": 40.0, "height": 30.0, "depth": 10.0}})
+        _wait_idle(state)
+        service.add({"spec": "cylinder", "values": {"radius": 5.0, "height": 30.0, "origin": [0.0, 0.0, -10.0], "operation": "cut", "target": "box"}})
+        _wait_idle(state)
+        service.add({"spec": "scale", "values": {"body": "cylinder", "factor": 0.5}})
+        _wait_idle(state)
+        state.settle()  # builds the preview the faces are looked up in, as a settle after a run does
+        _wait_idle(state)
+
+        def faces(slug):
+            cell = next(f["cell"] for f in service.snapshot()["features"] if f["slug"] == slug)
+            key = next(c["key"] for c in state.cells if c["id"] == cell)
+            return state.kernel.step_faces([key, key.split(".", 1)[0]])
+
+        box, hole, scale = faces("box"), faces("cylinder"), faces("scale")
+        assert len({face["entity_id"] for face in box["faces"]}) == 6
+        assert len({face["entity_id"] for face in hole["faces"]}) == 1
+        assert not {face["entity_id"] for face in box["faces"]} & {face["entity_id"] for face in hole["faces"]}
+        assert scale["faces"] == [] and scale["nodes"]
+        assert state.kernel.step_faces(["nothing_made_this"]) == {"faces": [], "nodes": box["nodes"]}
+    finally:
+        if state.kernel is not None:
+            state.kernel.stop()
+        server.should_exit = True
