@@ -54,6 +54,9 @@ export type FeatureRow = {
   index: number;
   slug: string;
   role: string;
+  /** The step's name and one-line note for a person, from its `# 名称：…` / `# 说明：…` lines (null: none written). */
+  title?: string | null;
+  note?: string | null;
   /** `refs`: what each selection slot holds, as references (a slot written as an older recipe is absent). */
   gui: { spec: string; values: Record<string, unknown>; picked: Record<string, unknown>; refs?: Record<string, RefRecord[]> } | null;
   makes: string[];
@@ -169,7 +172,7 @@ export function refTone(state: RefState): "pass" | "warn" | "fail" {
 export function candidateLabel(candidate: RefCandidate): string {
   const at = candidate.center.map((v) => (Math.abs(v) < 5e-5 ? "0" : String(Math.round(v * 10) / 10))).join(", ");
   const unit = candidate.kind === "edge" ? "mm" : "mm²";
-  return `${candidate.geom_type.toLowerCase()} at (${at}), ${Math.round(candidate.size * 10) / 10} ${unit}`;
+  return t("{{kind}} at ({{at}}), {{size}} {{unit}}", { kind: t(candidate.geom_type.toLowerCase()), at, size: Math.round(candidate.size * 10) / 10, unit });
 }
 
 /** How the references of a feature resolve now (asks the kernel). */

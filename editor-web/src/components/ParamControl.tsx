@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { plainParamLabel } from "@/lib/plain-label";
 
 import { Slider } from "@/components/ui/slider";
 import { cn } from "@/lib/utils";
@@ -28,10 +29,11 @@ export type ParamMeta = {
 export function ParamControl({
   param,
   forwardParam,
-  editable = false,
+  editable = true,
 }: {
   param: ParamMeta;
-  /** A slider also has a box to type the value in (the operation panel: exact values matter while tuning). */
+  /** A slider also has a box to type the value in (on by default: a person who knows the number types it rather than drags to
+   * it); false leaves the slider alone. */
   editable?: boolean;
   /** `now`: send at once (a click, a release) instead of when the changes settle. */
   forwardParam: (id: string, value: ParamValue, now?: boolean) => void;
@@ -43,7 +45,7 @@ export function ParamControl({
   useEffect(() => {
     if (!dragging.current) setDrag(null);
   }, [param.value]);
-  const label = param.label || param.id;
+  const label = plainParamLabel(param.label || param.id);
   const title = [param.comment, ...(param.issues ?? [])].filter(Boolean).join("\n") || undefined;
   const ink = param.modified ? "text-focus" : "text-name";
   if (param.control === "toggle") {

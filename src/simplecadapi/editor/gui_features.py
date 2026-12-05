@@ -27,6 +27,17 @@ _PARAMS_HEADER = re.compile(r"^#\s*-{3,}\s*params\b[^\n]*", re.MULTILINE)
 _PARAMS_FOR = re.compile(r"^#\s*-{3,}\s*params:\s*(?P<slug>[a-z][a-z0-9_]*)\s*-{3,}\s*$")
 _PRODUCT_BODY = re.compile(r"(\bbody\s*=\s*)([A-Za-z_][A-Za-z0-9_]*)")
 _ROLES_WITH_BODIES = {"build", "add", "subtract", "modifier", "intersect"}
+# The tags a person writes over a feature cell: ``# name: ...`` / ``# note: ...``, or the Chinese words for "name" and
+# "note" with an ASCII or a full-width colon (escaped here: the library's source stays English).
+_TITLE = re.compile(r"^\s*#\s*(?:\u540d\u79f0|name)\s*[:\uff1a]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_NOTE = re.compile(r"^\s*#\s*(?:\u8bf4\u660e|note)\s*[:\uff1a]\s*(?P<text>.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+
+
+def feature_words(code: str) -> tuple[str | None, str | None]:
+    """A feature cell's name and one-line note for a person, from its ``# name: ...`` and ``# note: ...`` comment lines
+    (or the same tags in Chinese)."""
+    title, note = _TITLE.search(code), _NOTE.search(code)
+    return (title.group("text") if title else None), (note.group("text") if note else None)
 
 
 class GuiError(Exception):
@@ -66,6 +77,7 @@ class FeatureService:
         self._lock = threading.RLock()
         self._undo: list[list[dict]] = []
         self._redo: list[list[dict]] = []
+        self._applying: list[dict] | None = None  # the steps an undo or redo is applying (off both stacks meanwhile)
         self._notebook: Any = None
 
     # -- reading ----------------------------------------------------------------------------------------------------
@@ -128,6 +140,8 @@ class FeatureService:
                     "index": index + 1,
                     "slug": head.slug,
                     "role": head.role,
+                    "title": feature_words(code)[0],
+                    "note": feature_words(code)[1],
                     "gui": {
                         "spec": gui["spec"],
                         "values": gui.get("values", {}),
@@ -515,8 +529,12 @@ class FeatureService:
             if not self._undo:
                 raise GuiError("nothing to undo")
             steps = self._undo.pop()
-            for step in reversed(steps):
-                self._apply(step, forward=False)
+            self._applying = steps  # off both stacks while it runs: _rename must still reach it
+            try:
+                for step in reversed(steps):
+                    self._apply(step, forward=False)
+            finally:
+                self._applying = None
             self._redo.append(steps)
             return self._result(None, [], "undo")
 
@@ -526,10 +544,30 @@ class FeatureService:
             if not self._redo:
                 raise GuiError("nothing to redo")
             steps = self._redo.pop()
-            for step in steps:
-                self._apply(step, forward=True)
+            self._applying = steps  # off both stacks while it runs: _rename must still reach it
+            try:
+                for step in steps:
+                    self._apply(step, forward=True)
+            finally:
+                self._applying = None
             self._undo.append(steps)
             return self._result(None, [], "redo")
+
+    def follow(self, changes: Mapping[str, tuple[str, str]]) -> None:
+        """Cells the person changed through the GUI outside a command (a slider's value kept into its params cell): the
+        history takes the new code as the cell's, so undo and redo go on from it.  ``changes`` maps a cell id to
+        (old code, new code); a step remembers a cell's code only where it equals the old one.  An edit made in the code
+        itself does not come here: undoing over that is still refused, never forced."""
+        with self._lock:
+            for steps in (*self._undo, *self._redo):
+                for step in steps:
+                    change = changes.get(step.get("id", ""))
+                    if change is None:
+                        continue
+                    old, new = change
+                    for key in ("code", "old", "new"):
+                        if isinstance(step.get(key), str) and step[key].strip() == old.strip():
+                            step[key] = new
 
     # -- internals ------------------------------------------------------------------------------------------------------
     def _sync(self) -> None:
@@ -701,7 +739,7 @@ class FeatureService:
             raise GuiError(f"cannot {'redo' if forward else 'undo'}: the notebook changed since ({exc})", conflict=exc.conflict) from exc
 
     def _rename(self, old: str, new: str) -> None:
-        for steps in (*self._undo, *self._redo):
+        for steps in (*self._undo, *self._redo, *([self._applying] if self._applying else [])):
             for step in steps:
                 if step.get("id") == old:
                     step["id"] = new

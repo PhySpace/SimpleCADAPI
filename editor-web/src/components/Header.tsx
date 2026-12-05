@@ -1,4 +1,4 @@
-import { Languages, Monitor, Moon, Sun } from "lucide-react";
+import { Download, Languages, Monitor, Moon, Sun } from "lucide-react";
 
 import type { ThemePreference } from "@/lib/theme";
 
@@ -15,6 +15,7 @@ export function Header({
   status,
   themePreference,
   onTheme,
+  onExport,
 }: {
   notebook: string | null;
   kind: string | null;
@@ -22,6 +23,8 @@ export function Header({
   status: string;
   themePreference: ThemePreference;
   onTheme: () => void;
+  /** Write STEP and STL of the model next to the notebook (in out/); absent: no button. */
+  onExport?: () => void;
 }) {
   const { t, language } = useI18n();
   const failing = status.startsWith("error");
@@ -32,8 +35,8 @@ export function Header({
       <span className="h-5 w-[2px] bg-border" />
       {notebook ? (
         <span className="flex items-center gap-2">
-          <span className="text-name">{notebook}</span>
-          {kind && kind !== "helper" && <Badge variant="outline">{kind}</Badge>}
+          <span className="text-name" title={notebook}>{notebook.replace(/\.py$/, "")}</span>
+          {kind && kind !== "helper" && <Badge variant="outline">{t(kind)}</Badge>}
         </span>
       ) : (
         <span className="text-muted-foreground">{t("no notebook")}</span>
@@ -48,6 +51,18 @@ export function Header({
       >
         {status}
       </span>
+      {onExport && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={onExport}
+          disabled={!notebook || !kernelAlive}
+          title={t("Export the model as STEP and STL into the out folder next to the notebook")}
+        >
+          <Download />
+          {t("Export")}
+        </Button>
+      )}
       <Button
         size="sm"
         variant="ghost"

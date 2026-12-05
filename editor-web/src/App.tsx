@@ -37,6 +37,7 @@ import { viewPose } from "@/lib/sketch-plane";
 import * as THREE from "three";
 import { addConnectorFrame, connectorFrameFromFace, setConnectorsCommand, setRef } from "@/lib/assembly";
 import { useAssemblyEditor, useConnectorDraft } from "@/lib/useAssembly";
+import { ExportDialog, type ExportState } from "@/components/ExportDialog";
 import { Header } from "@/components/Header";
 import { Inspector } from "@/components/Inspector";
 import { SketchMode, type FaceCheck, type SketchAfter, type SketchSession } from "@/components/sketch/SketchMode";
@@ -90,7 +91,7 @@ const MANUAL_TABS = ["features", "assembly"];
 const CODE_TABS = ["notebook", "module"];
 
 export function App() {
-  useI18n(); // a change of language renders the whole editor again
+  const { language } = useI18n(); // a change of language renders the whole editor again
   const viewRef = useRef<SceneView | null>(null);
   // Whether a model of the open notebook is on screen (it may be the last run's,
   // restored while the kernel boots): then nothing is being waited for.
@@ -137,6 +138,7 @@ export function App() {
   const [currentPath, setCurrentPath] = useState<string | null>(null);
   const [kernelAlive, setKernelAlive] = useState(false);
   const [status, setStatus] = useState(() => t("Connecting…"));
+  const [exportState, setExportState] = useState<ExportState>(null);
 
   const [params, setParams] = useState<ParamMeta[]>([]);
   const [cells, setCells] = useState<NotebookCell[]>([]);
@@ -464,6 +466,8 @@ export function App() {
         if (envelope["error"]) {
           log.push("error", envelope["error"]);
           setLoading(null);
+          const message = envelope["error"];
+          setExportState((current) => (current?.phase === "working" ? { phase: "error", message } : current));
         }
       } else if (typeof envelope["info"] === "string") {
         setStatus(t(envelope["info"]));
@@ -476,6 +480,10 @@ export function App() {
       } else if (typeof envelope["exported"] === "string") {
         setStatus(t("exported {{path}}", { path: envelope["exported"] }));
         log.push("ok", t("exported {{file}}", { file: envelope["exported"] }));
+        setLoading(null);
+        const dir = envelope["export_dir"];
+        const files = envelope["export_files"];
+        if (typeof dir === "string" && Array.isArray(files)) setExportState({ phase: "done", dir, files: files.map(String) });
       } else if (typeof envelope["created"] === "string") {
         setStatus(t("created {{path}}", { path: envelope["created"] }));
         log.push("ok", t("created {{name}}", { name: envelope["created"] }));
@@ -1700,6 +1708,18 @@ export function App() {
     [selection, livePickedSurfaces],
   );
   const inspectorPanel = <Inspector selection={selection} sketches={[...inspectedSketches, ...inspectedCurves, ...inspectedSurfaces]} />;
+  // the names the feature tree shows (# 名称：…, or the operation in the person's language), for notices about a step
+  const stepNames = useMemo(() => {
+    const names = new Map(cellTitles);
+    for (const feature of gui.state.features) {
+      const spec = feature.gui ? gui.catalog?.specs.find((item) => item.id === feature.gui?.spec) : undefined;
+      const name = feature.title || (spec ? t(plainLabel(spec.id, spec.label)) : "");
+      if (name) names.set(feature.cell, name);
+    }
+    return names;
+    // the names are translated: a change of language makes them again
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cellTitles, gui.state.features, gui.catalog, language]);
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
@@ -1711,7 +1731,12 @@ export function App() {
         status={status}
         themePreference={theme.preference}
         onTheme={theme.cycle}
+        onExport={() => {
+          setExportState({ phase: "working" });
+          socketRef.current?.send({ type: "export.request" });
+        }}
       />
+      <ExportDialog state={exportState} onClose={() => setExportState(null)} />
       </div>
       <div className="relative flex min-h-0 flex-1 flex-col">
         <ResizablePanelGroup className="min-h-0 flex-1">
@@ -1739,7 +1764,7 @@ export function App() {
                     </Button>
                   ))}
               </div>
-              <div inert={moving} className="min-h-0 flex-1 overflow-hidden">
+              <div inert={moving} className="min-h-0 flex-1 overflow-clip">
                 {!MANUAL_MODE ? (
                   panelFor("code")
                 ) : (
@@ -1901,7 +1926,7 @@ export function App() {
                     task={taskOpen}
                     locked={sketching || moving}
                     leftNotice={!taskOpen && viewRef.current ? <TagSplits docked view={viewRef.current} splits={tagSplits} sceneVersion={sceneVersion} /> : null}
-                    rightNotice={partial && !sketching ? <PartialNotice docked partial={partial} titles={cellTitles} /> : null}
+                    rightNotice={partial && !sketching ? <PartialNotice docked partial={partial} titles={stepNames} /> : null}
                   />
                 )}
                 {sketchSession && viewRef.current && (

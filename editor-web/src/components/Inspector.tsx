@@ -3,6 +3,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { JsonTree } from "@/components/JsonTree";
 import type { SelectionItem } from "@/lib/selection";
 import { MANUAL_MODE } from "@/lib/manual-mode";
+import { measureItem, measureMany, measurePair, type MeasureRow } from "@/lib/measure";
 import { t } from "@/i18n";
 
 /** Right-hand inspector: what is selected in the viewport, each item with
@@ -12,9 +13,11 @@ export function Inspector({ selection, sketches = [] }: { selection: SelectionIt
   const count = selection.length + sketches.length;
   return (
     <div className="flex h-full flex-col">
-      <div className="flex h-9 shrink-0 items-center justify-between border-b-2 border-border pl-3 pr-10">
-        <span className="label text-foreground">{t("selection")}</span>
-        {count > 0 && <span className="label">{count}</span>}
+      <div className="flex h-9 shrink-0 cursor-move items-center justify-between gap-2 border-b-2 border-border pl-3 pr-10" data-drag-handle title={t("Drag to move · double-click to put it back")}>
+        <span className="label shrink-0 text-foreground">{t("selection")}</span>
+        <span className="flex items-center gap-2">
+          {count > 0 && <span className="label">{count}</span>}
+        </span>
       </div>
       <ScrollArea className="min-h-0 flex-1">
         {count === 0 ? (
@@ -41,33 +44,86 @@ export function Inspector({ selection, sketches = [] }: { selection: SelectionIt
                 </dl>
               </li>
             ))}
-            {selection.map((item) => (
-              <li key={item.key} className="border-b-2 border-border">
-                <div className="flex items-center gap-2 px-3 py-2">
-                  <Badge variant="focus">{item.kind}</Badge>
-                  <span className="min-w-0 flex-1 truncate text-name" title={item.variable}>
-                    {item.variable}
-                  </span>
-                </div>
-                <dl className="space-y-0.5 px-3 pb-2 text-[11px]">
-                  <Line label={t("entity")} value={item.entityId ?? "—"} />
-                  <Line label={t("node")} value={item.nodeId} />
-                  {item.definitionId && <Line label={t("definition")} value={item.definitionId} />}
-                </dl>
-                {item.pending && <p className="label px-3 pb-2">{t("loading details…")}</p>}
-                {(item.properties || item.geometry) && (
-                  <div className="space-y-2 border-t border-border px-3 py-2">
-                    {item.properties && <Group title={t("properties")} value={item.properties} />}
-                    {item.geometry && <Group title={t("geometry")} value={item.geometry} />}
-                    {item.tags && item.tags.length > 0 && <Group title={t("tags")} value={item.tags} />}
-                  </div>
-                )}
+            {selection.length >= 2 && selection.every((item) => !item.pending) && (
+              <li className="border-b-2 border-border bg-accent/40 px-3 py-2" data-testid="inspector-between">
+                <p className="label mb-1 text-foreground">{selection.length === 2 ? t("Between the two") : t("Altogether")}</p>
+                <Rows rows={selection.length === 2 ? measurePair(selection[0], selection[1]) : measureMany(selection)} />
               </li>
-            ))}
+            )}
+            {selection.map((item) => {
+              const measured = measureItem(item);
+              const title = measured.titleValues
+                ? t(measured.title, { kind: t(measured.titleValues.kind), way: t(measured.titleValues.way) })
+                : t(measured.title);
+              return (
+                <li key={item.key} className="border-b-2 border-border">
+                  <div className="flex items-center gap-2 px-3 pt-2">
+                    <Badge variant="focus">{t(item.kind)}</Badge>
+                    <span className="min-w-0 flex-1 truncate font-medium">{item.pending ? t("loading details…") : title}</span>
+                  </div>
+                  {/* while the details load there is nothing to measure yet: say nothing rather than "nothing to measure" */}
+                  {!item.pending && (
+                    <div className="px-3 py-2">
+                      <Rows rows={measured.rows} />
+                    </div>
+                  )}
+                  {/* what the code and the AI use: kept, out of the way */}
+                  <details className="border-t border-border px-3 py-1.5 text-[11px]">
+                    <summary className="cursor-pointer select-none text-muted-foreground">{t("Details (for the AI and developers)")}</summary>
+                    <dl className="mt-1 space-y-0.5">
+                      <Line label={t("variable")} value={item.variable} />
+                      <Line label={t("entity")} value={item.entityId ?? "—"} />
+                      <Line label={t("node")} value={item.nodeId} />
+                      {item.definitionId && <Line label={t("definition")} value={item.definitionId} />}
+                    </dl>
+                    {(item.properties || item.geometry) && (
+                      <div className="mt-2 space-y-2">
+                        {item.properties && <Group title={t("properties")} value={item.properties} />}
+                        {item.geometry && <Group title={t("geometry")} value={item.geometry} />}
+                        {item.tags && item.tags.length > 0 && <Group title={t("tags")} value={item.tags} />}
+                      </div>
+                    )}
+                  </details>
+                </li>
+              );
+            })}
           </ul>
         )}
       </ScrollArea>
     </div>
+  );
+}
+
+/** Measured numbers: a label, the value with its unit, and a button that copies the plain number. */
+function Rows({ rows }: { rows: MeasureRow[] }) {
+  if (!rows.length) return <p className="text-[11px] text-muted-foreground">{t("Nothing to measure here")}</p>;
+  return (
+    <dl className="space-y-1 text-[12px]">
+      {rows.map((row) => (
+        <div key={row.label} className="group flex items-baseline gap-2">
+          <dt className="w-[5.5rem] shrink-0 text-muted-foreground">{t(row.label)}</dt>
+          <dd className="min-w-0 flex-1 whitespace-nowrap tabular-nums" title={`${row.value} ${row.unit ?? ""}`}>
+            {row.value} {row.unit && <span className="text-muted-foreground">{row.unit}</span>}
+          </dd>
+          {row.copy && (
+            <button
+              type="button"
+              className="shrink-0 text-[10px] text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100"
+              title={t("Copy")}
+              onClick={() => {
+                try {
+                  void navigator.clipboard?.writeText(row.copy ?? row.value).catch(() => undefined);
+                } catch {
+                  /* the clipboard may be refused; the number is on screen to select */
+                }
+              }}
+            >
+              {t("Copy")}
+            </button>
+          )}
+        </div>
+      ))}
+    </dl>
   );
 }
 
