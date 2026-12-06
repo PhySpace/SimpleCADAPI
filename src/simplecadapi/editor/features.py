@@ -973,7 +973,7 @@ def check_values(spec: Spec, values: Mapping[str, Any], bodies: Mapping[str, str
             clean[slot.name] = raw
         elif slot.kind == "sketch":
             try:
-                clean[slot.name] = sketch_doc.validate(raw)
+                clean[slot.name] = sketch_doc.validate_current(raw)
             except sketch_doc.SketchError as exc:
                 raise FeatureError(f"{slot.label}: {exc}") from exc
         elif slot.kind == "curve":
