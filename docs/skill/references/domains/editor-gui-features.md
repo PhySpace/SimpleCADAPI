@@ -155,6 +155,20 @@ sca sketch op CELL insert_spline_anchor --args '{"spline": "s1", "at": [12, 8]}'
   anchor mode: a click on a curve adds an anchor, a click on an inner anchor removes it (`remove_spline_anchor_rsketch`);
   Esc or Shift+A leaves. Delete removes the picked anchor; a double-click on the curve inserts one. A B-spline with control
   points (older documents) shows its control polygon and a "convert to anchors" button (K).
+- A face sketch (the default output) makes ONE FACE PER REGION, as the SDK defines it (`inspect_sketch_rsketchprofiles()["regions"]`:
+  a closed outer loop minus the loops directly inside it; a loop inside a hole is the outer loop of another region; open chains
+  and holes are no face of their own). Nothing is chosen and there is no `profile` / `inner`: the document lists
+  `"faces": [{"id": <profile id of the outer loop>, "name": "face1", "holes": [<profile ids>]}, ...]` and `"face_next"`, and the
+  cell binds one variable per face,
+  `<slug>_face1 = scad.make_face_from_sketch_rface(sketch=_sketch, profile="<id>", inner_profiles=["<hole id>", ...], ...)`.
+  A rectangle with a circle in it is one face with a hole; four separate circles are four faces. A name is never renumbered, a
+  deleted face's number is not given again, and a face keeps its name while its outer loop keeps its id (its holes may change);
+  `sca sketch put` (any write of the feature) brings `faces` up to date from the solve, so a document without them gets
+  `face1 ... faceN` (an agent that edits the document it got from `sca sketch get` keeps the names). Each variable is an
+  ordinary Face and a profile of its own: `extrude_sketch`, `revolve_sketch`, `cut_sketch`, `boss_sketch` and the sweep profile
+  take ONE face, so four faces are four features ("Extrude (cut)" once per face). A sketch with no region yet
+  defines no face. In the editor every region is drawn filled and numbered, the tree row has a button per face and a click on
+  the row picks them all (a form that takes one face then lists them and takes none for you).
 - A sketch document may say `"output": "wire"`: the sketch then makes EVERY closed loop and open chain it has, one wire
   each, none chosen. The document has no `profile` / `inner`; it lists `"loops": [{"id": <profile id>, "name": "loop1"}, ...]`
   and `"loop_next"`, and the cell binds one variable per loop,
@@ -164,7 +178,7 @@ sca sketch op CELL insert_spline_anchor --args '{"spline": "s1", "at": [12, 8]}'
   from the solve, so a document without them gets `loop1 ... loopN`. Each variable is an ordinary Wire: `op.sweep_rsolid`
   (path) and `op.loft_rsolid` (sections) take them one by one, so a loft of two four-circle sketches is four lofts
   (`low_loop1` + `up_loop1`, ...), each with operation "new" to stay apart. Face sketches stay the profiles
-  extrude/revolve/cut take. The editor's sketch bar has the face / wire switch; in wire mode every loop is labelled with
+  extrude/revolve/cut take (one face each). The editor's sketch bar has the face / wire switch; in wire mode every loop is labelled with
   its number.
 - Errors name ids (`there is no entity 'x'`, `nothing is ahead of the end of h`); fix the call, do not retry it unchanged.
 - Everything a command writes is an ordinary cell; `sca cell` still works on it (see the `# gui:` rules above).
