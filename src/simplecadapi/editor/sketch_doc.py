@@ -319,7 +319,8 @@ def region_ids(listed: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
 def reconcile_faces(faces: list[Mapping[str, Any]], face_next: int, regions: list[tuple[str, list[str]]]) -> tuple[list[dict[str, Any]], int]:
     """The faces of a face sketch after a solve: a face keeps its name while its outer loop is still the outer loop of a
     region (its holes follow the SDK), one whose outer loop vanished or became a hole is dropped (its name is never given
-    again), a region that is new gets the next number.  The order follows the SDK's region order."""
+    again), a region that is new gets the next number (new regions in the SDK's region order).  The list is in the order of the
+    numbers."""
     known = {item["id"]: item["name"] for item in faces}
     out: list[dict[str, Any]] = []
     for outer, holes in regions:
@@ -327,6 +328,7 @@ def reconcile_faces(faces: list[Mapping[str, Any]], face_next: int, regions: lis
         if name is None:
             name, face_next = f"face{face_next}", face_next + 1
         out.append({"id": outer, "name": name, "holes": list(holes)})
+    out.sort(key=lambda face: int(face["name"][len("face"):]))  # by number: the cell, the tree and the first face a form opens on follow it
     return out, face_next
 
 

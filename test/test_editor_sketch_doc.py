@@ -316,7 +316,7 @@ def test_a_loop_inside_a_hole_is_the_outer_loop_of_another_region():
 
 def test_the_faces_are_the_sdks_regions_on_several_layouts():
     """The document takes the nesting from the SDK (``inspect_sketch_rsketchprofiles()["regions"]``): the faces it lists are
-    exactly the faces ``make_faces_from_sketch_rfacelist`` makes, with the same areas."""
+    exactly the faces ``make_faces_from_sketch_rfacelist`` makes, with the same areas (the document lists them by number)."""
     layouts = {
         "nested": _layout(rects=[(0, 0, 100, 100)], circles=[(50, 50, 30), (50, 50, 10)]),
         "side by side": _layout(rects=[(0, 0, 40, 40), (60, 0, 100, 40)], circles=[(20, 20, 5), (200, 0, 7)]),
@@ -330,7 +330,7 @@ def test_the_faces_are_the_sdks_regions_on_several_layouts():
         sdk = [face.get_area() for face in scad.make_faces_from_sketch_rfacelist(sketch=sketch)]
         scope = _run_cell("probe", layout)
         mine = [scope[f"probe_{face['name']}"].get_area() for face in doc["faces"]]
-        assert mine == pytest.approx(sdk, rel=1e-9), label
+        assert sorted(mine) == pytest.approx(sorted(sdk), rel=1e-9), label
         assert len(doc["faces"]) == len(scad.inspect_sketch_rsketchprofiles(sketch=sketch)["regions"]), label
 
 
