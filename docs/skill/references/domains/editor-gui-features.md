@@ -155,10 +155,16 @@ sca sketch op CELL insert_spline_anchor --args '{"spline": "s1", "at": [12, 8]}'
   anchor mode: a click on a curve adds an anchor, a click on an inner anchor removes it (`remove_spline_anchor_rsketch`);
   Esc or Shift+A leaves. Delete removes the picked anchor; a double-click on the curve inserts one. A B-spline with control
   points (older documents) shows its control polygon and a "convert to anchors" button (K).
-- A sketch document may say `"output": "wire"`: the cell then ends in
-  `name = scad.make_wire_from_sketch_rwire(sketch=_sketch, profile=<i>, ...)` (a closed loop or an open chain from
-  `inspect_sketch_rsketchprofiles`, whose `closed` says which) and the notebook lists it as a wire, so `op.sweep_rsolid`
-  (path) and `op.loft_rsolid` (sections) take it; face sketches stay the profiles extrude/revolve/cut take. The editor's
-  sketch bar has the face / wire switch and the profile list.
+- A sketch document may say `"output": "wire"`: the sketch then makes EVERY closed loop and open chain it has, one wire
+  each, none chosen. The document has no `profile` / `inner`; it lists `"loops": [{"id": <profile id>, "name": "loop1"}, ...]`
+  and `"loop_next"`, and the cell binds one variable per loop,
+  `<slug>_loop1 = scad.make_wire_from_sketch_rwire(sketch=_sketch, profile="<id>", ...)` (the id is the profile id of
+  `inspect_sketch_rsketchprofiles`: a circle's own id, else the id of the chain's first edge). A name is never renumbered
+  and a deleted loop's number is not given again; `sca sketch put` (any write of the feature) brings `loops` up to date
+  from the solve, so a document without them gets `loop1 ... loopN`. Each variable is an ordinary Wire: `op.sweep_rsolid`
+  (path) and `op.loft_rsolid` (sections) take them one by one, so a loft of two four-circle sketches is four lofts
+  (`low_loop1` + `up_loop1`, ...), each with operation "new" to stay apart. Face sketches stay the profiles
+  extrude/revolve/cut take. The editor's sketch bar has the face / wire switch; in wire mode every loop is labelled with
+  its number.
 - Errors name ids (`there is no entity 'x'`, `nothing is ahead of the end of h`); fix the call, do not retry it unchanged.
 - Everything a command writes is an ordinary cell; `sca cell` still works on it (see the `# gui:` rules above).
