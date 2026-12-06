@@ -10,9 +10,8 @@ import {
   applicableConstraints,
   applySolved,
   blamedConstraints,
-  choiceFromDoc,
-  choiceToIndices,
   circleRadius,
+  faceRegions,
   constraintTargets,
   dimensionValue,
   dragDoc,
@@ -26,11 +25,8 @@ import {
   hitTest,
   isDimensional,
   isFixed,
-  loopAt,
   measure,
   parseDimension,
-  pickLoop,
-  reconcileChoice,
   removeItems,
   seedDelta,
   setConstruction,
@@ -38,7 +34,6 @@ import {
   solvedPoints,
   statusBadge,
   writable,
-  type Choice,
   type ConstraintKind,
   type Hit,
   type SConstraint,
@@ -62,7 +57,6 @@ import {
   projectRequest,
   projectedCount,
   pushHistory,
-  remapChoice,
   trimRequest,
   convertSplineRequest,
   insertAnchorRequest,
@@ -114,7 +108,7 @@ export type PointerInfo = { sx: number; sy: number; world: [number, number] | nu
 export type KeyOutcome = "handled" | "leave" | "ignored";
 
 /** The state and the behaviour of the sketch editor, apart from where it is drawn: the document with its undo history,
- * the live solve, loops and the chosen profile, the tools and their drafts, drag with a temporary fix, the value box.
+ * the live solve, the faces (or wires) it makes, the tools and their drafts, drag with a temporary fix, the value box.
  * The overlay feeds it pointer events already mapped into the plane. */
 export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [number, number][] = [], projectFrom: readonly string[] = [], faceEdges: readonly Segment[] = []) {
   const [doc, setDoc] = useState<SketchDoc>(initial);
@@ -135,9 +129,6 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
   const [auto, setAuto] = useState(true);
   const [snapOn, setSnapOn] = useState(true);
   const [construction, setConstructionMode] = useState(false);
-  const [choice, setChoice] = useState<Choice>({ outer: null, inner: [], chosen: false });
-  /** The choice before the outline last changed by a click: clicking back into the old outline brings back its holes too. */
-  const choiceBefore = useRef<Choice | null>(null);
   const [edits, setEdits] = useState(0);
   const [editNote, setEditNote] = useState<EditNote | null>(null);
   const [editBusy, setEditBusy] = useState(false);
@@ -161,7 +152,6 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
   const pen = useRef<{ index: number; at: [number, number]; sx: number; sy: number; closing: boolean } | null>(null);
   /** The last click of the select tool (a second one at the same place soon after is a double-click). */
   const lastClick = useRef<{ t: number; sx: number; sy: number } | null>(null);
-  const choiceReady = useRef(initial.points.length === 0);
 
   // -- document changes (history) --------------------------------------------------------------------------------------
   const commit = useCallback((next: SketchDoc, record = true) => {
@@ -231,51 +221,40 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
 
   const pts = useMemo(() => solvedPoints(doc, result), [doc, result]);
   const loops = useMemo(() => findLoops(doc, result), [doc, result]);
-  const loopKey = loops.map((l) => `${l.key}:${l.index}`).join("|");
-  const loopsRef = useRef(loops);
-  loopsRef.current = loops;
   const resultRef = useRef(result);
   resultRef.current = result;
-  const choiceRef = useRef(choice);
-  choiceRef.current = choice;
   const ptsRef = useRef(pts);
   ptsRef.current = pts;
 
-  // The chosen outer profile and holes follow the loops' identity; the document keeps the server's indices.
+  // A face sketch makes one face per region (an outer loop minus the loops directly inside it) and a wire sketch makes every
+  // closed loop and open chain it has: nothing is chosen.  The document lists them with the names they keep (face1 ... /
+  // loop1 ...); each solve answers with that list brought up to date (new ones numbered, vanished ones dropped, names never
+  // reused), and the document follows it, so the cell and the labels on the canvas agree.
+  const wires = useMemo(() => wireLoops(doc, result), [doc, result]);
+  const faces = useMemo(() => faceRegions(doc, result), [doc, result]);
   useEffect(() => {
-    if (drag || !result) return;
-    if (!choiceReady.current) {
-      choiceReady.current = true;
-      setChoice(reconcileChoice(choiceFromDoc(docRef.current, loops), loops));
+    const d = docRef.current;
+    if (drag || !solve || solve.for !== d) return;
+    const answer = solve.result;
+    if (d.output === "wire") {
+      if (!answer.loops || answer.loop_next === undefined) return;
+      const same = (d.loops ?? []).length === answer.loops.length && (d.loops ?? []).every((loop, i) => loop.id === answer.loops![i].id && loop.name === answer.loops![i].name);
+      if (!same || d.loop_next !== answer.loop_next) commit({ ...d, loops: answer.loops, loop_next: answer.loop_next }, false);
       return;
     }
-    setChoice((current) => reconcileChoice(current, loops));
+    if (!answer.faces || answer.face_next === undefined) return;
+    const same =
+      (d.faces ?? []).length === answer.faces.length &&
+      (d.faces ?? []).every((face, i) => face.id === answer.faces![i].id && face.name === answer.faces![i].name && face.holes.join(",") === answer.faces![i].holes.join(","));
+    if (!same || d.face_next !== answer.face_next) commit({ ...d, faces: answer.faces, face_next: answer.face_next }, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loopKey, result === null]);
-  useEffect(() => {
-    if (drag || !result || docRef.current.output === "wire") return;
-    const { profile, inner } = choiceToIndices(choice, loops);
-    const d = docRef.current;
-    if (d.profile !== profile || d.inner.length !== inner.length || d.inner.some((v, i) => v !== inner[i])) commit({ ...d, profile, inner }, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [choice, loopKey, drag, doc.profile, doc.inner, doc.output]);
-
-  // A wire sketch makes every closed loop and open chain it has: none is chosen.  The document lists them with the names they
-  // keep (loop1, loop2 ...); each solve answers with that list brought up to date (new loops numbered, vanished ones dropped,
-  // names never reused), and the document follows it, so the cell and the labels on the canvas agree.
-  const wires = useMemo(() => wireLoops(doc, result), [doc, result]);
-  useEffect(() => {
-    const d = docRef.current;
-    if (drag || !solve || solve.for !== d || d.output !== "wire" || !solve.result.loops || solve.result.loop_next === undefined) return;
-    const same = (d.loops ?? []).length === solve.result.loops.length && (d.loops ?? []).every((loop, i) => loop.id === solve.result.loops![i].id && loop.name === solve.result.loops![i].name);
-    if (!same || d.loop_next !== solve.result.loop_next) commit({ ...d, loops: solve.result.loops, loop_next: solve.result.loop_next }, false);
-  }, [solve, drag, commit]);
-  /** Face or wire: what the sketch cell makes.  A face has one chosen profile, a wire sketch makes all its loops. */
+  }, [solve, drag]);
+  /** Face or wire: what the sketch cell makes.  A face sketch makes a face of every region, a wire sketch a wire of every loop. */
   const setOutput = useCallback((output: SketchOutput) => {
     const d = docRef.current;
     if ((d.output ?? "face") === output) return;
-    const { output: _old, loops: _loops, loop_next: _next, ...rest } = d;
-    commit(output === "wire" ? { ...rest, output: "wire", loops: [], loop_next: 1 } : rest);
+    const { output: _old, loops: _loops, loop_next: _next, faces: _faces, face_next: _faceNext, ...rest } = d;
+    commit(output === "wire" ? { ...rest, output: "wire", loops: [], loop_next: 1 } : { ...rest, faces: [], face_next: 1 });
   }, [commit]);
 
   // -- anchors and handles of B-splines in anchor form ---------------------------------------------------------------------
@@ -393,9 +372,7 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
       try {
         const response = await fetchSketchOp(request);
         const { doc: next, flash: created } = applyEdit(response);
-        // The server resets the profile and the holes: the chosen loops are carried over to the loops that replace them and
-        // the live solve writes the indices back.
-        setChoice(remapChoice(loopsRef.current, choiceRef.current, findLoops(next, resultRef.current)));
+        // The faces keep their names through an edit by the outer loop's id; the live solve brings the list up to date.
         commit(next);
         setSelection(select ? select(next, created) : []);
         setHover(null);
@@ -769,33 +746,7 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
         press.current = { hit, sx: info.sx, sy: info.sy, world, shift: shiftKey, wasSelected };
         return "press";
       }
-      const loop = loopAt(loops, world);
-      // A click just beside a point missed it: points are small and aimed at, so a near miss inside a loop is a missed pick,
-      // never a silent change of what the sketch makes.  Only in a loop with room around the point: in a small one (a hole
-      // a few millimetres across) every click inside is near its centre, and must still choose it.
-      const xs = loop?.polygon.map((p) => p[0]) ?? [];
-      const ys = loop?.polygon.map((p) => p[1]) ?? [];
-      const roomy = loop ? Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) > 8 * tol : false;
-      if (loop && roomy && hitTest(d, result, world, tol * 2, hidden)?.kind === "point") {
-        if (!shiftKey) setSelection([]);
-        setEditNote({ tone: "fail", text: t("Missed the point by a little: click right on it to pick it.") });
-        return "handled";
-      }
-      if (loop && d.output !== "wire") {  // a wire sketch has no outline to choose: every loop is in
-        let next = pickLoop(choice, loop.key, shiftKey);
-        if (!shiftKey && next.outer !== choice.outer) {
-          if (choiceBefore.current?.outer === loop.key) next = { ...choiceBefore.current, chosen: true }; // back, holes and all
-          choiceBefore.current = choice;
-        }
-        setChoice(next);
-        if (!shiftKey) setSelection([]);
-        // what the sketch makes changed: say so, in shapes, and how to change it back
-        const shape = t(loop.shape.key, loop.shape.values);
-        if (next.outer !== choice.outer) setEditNote({ tone: "ok", text: t("The outline is now the {{shape}}. Not what you meant? Click inside the other shape.", { shape }) });
-        else if (next.inner.length > choice.inner.length) setEditNote({ tone: "ok", text: t("The {{shape}} is now a hole.", { shape }) });
-        else if (next.inner.length < choice.inner.length) setEditNote({ tone: "ok", text: t("The {{shape}} is no longer a hole.", { shape }) });
-        return "handled";
-      }
+      // a click on nothing clears the selection: what the sketch makes is not chosen by clicking (every region is a face)
       if (!shiftKey) setSelection([]);
       return "handled";
     }
@@ -1015,7 +966,6 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
   const solved = result?.status === "solved";
   const badge = statusBadge(result, error);
   const diagnostics = (result?.diagnostics ?? []).filter((d) => d.code !== "underconstrained");
-  const outer = loops.find((l) => l.key === choice.outer);
 
   /** The bounding box of the sketch (points and the extent of circles and arcs), or null when it is empty. */
   const extents = useCallback((): { min: [number, number]; max: [number, number] } | null => {
@@ -1041,7 +991,7 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
         ? t("Drag an anchor (its handles follow) or a handle: each side has its own direction and pull. Hold Shift while dragging a handle to put the other one in line (smooth); S smooths the selected anchors. Shift+A: anchor mode (add/remove anchors by clicking); Delete removes the selected anchor.")
         : convertTarget
           ? t("{{spline}} has control points, not anchors: K (or the button by the curve) converts it, keeping its shape.", { spline: convertTarget })
-          : t("Click or shift-click to select; drag a point or a line to move it; click inside a loop for the profile, shift-click for a hole. Click a spline to show its handles.")
+          : t("Click or shift-click to select; drag a point or a line to move it; every closed shape is a face (a shape inside another is its hole). Click a spline to show its handles.")
       : tool === "line"
         ? draft ? t("Click the next point; clicking an existing point ends the chain (a click on a spline's curve adds an anchor there and ends on it); Esc ends.") : t("Click the first point (on a spline's curve: an anchor is added there).")
         : tool === "rect"
@@ -1069,10 +1019,10 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
   return {
     cornerHover, pendingLine, cornerBox, setCornerBox, submitCorner, projectOpen, setProjectOpen, openProject, projectSketch, projectFrom,
     doc, commit, undo, redo, edits, editNote, editBusy, flash, hoverEnd, runEdit, tool, chooseTool, selection, highlight, setHighlight, draft, cursor, hover, drag, box, setBox, result, error, auto, setAuto, snapOn,
-    setSnapOn, construction, choice, pts, loops, applicable, blamed, fresh, crossings, finishSplineDraft: () => draft?.tool === "spline" && draft.points.length >= 2 && finishSpline(draft, false), entry,
+    setSnapOn, construction, pts, loops, faces, applicable, blamed, fresh, crossings, finishSplineDraft: () => draft?.tool === "spline" && draft.points.length >= 2 && finishSpline(draft, false), entry,
     wires, setOutput, faceEdges,
     anchorMode, anchorHover, toggleAnchorMode,
-    roles, shown, hidden, convertTarget, convertSpline, insertAnchor, smoothSelection, pressingPen: () => pen.current !== null, setEntry, entryFields, submitEntry, failing, highlighted, fixedPoints, solved, badge, diagnostics, outer, hint, extents,
+    roles, shown, hidden, convertTarget, convertSpline, insertAnchor, smoothSelection, pressingPen: () => pen.current !== null, setEntry, entryFields, submitEntry, failing, highlighted, fixedPoints, solved, badge, diagnostics, hint, extents,
     openBox, applyConstraint, submitBox, deleteSelection, toggleConstruction, pointerDown, pointerMove, pointerUp, pointerLeave, key,
   };
 }

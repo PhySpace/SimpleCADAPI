@@ -22,8 +22,12 @@ export type LayerSketch = {
   shape: SketchShape;
   /** Consumed by an extrude, revolve, cut or boss: drawn dimmer. */
   used: boolean;
-  /** False for a wire sketch: it is drawn, but a click picks one of its loops (a wire value drawn by the curve layer), never the sketch. */
+  /** False for what is drawn but not a face (a wire sketch, whose loops are wire values the curve layer picks; the open chains and
+   * construction lines of a face sketch): a click picks nothing there. */
   pickable?: boolean;
+  /** The sketch this part belongs to (hidden and edited as a whole): a face sketch is drawn as one part per face, each picked on
+   * its own by its face variable's name.  Defaults to the name. */
+  owner?: string;
 };
 
 export type LayerInk = { curve: string; construction: string; selected: string; hover: string; fail: string; halo: string };
@@ -106,7 +110,7 @@ export class SketchLayer {
   /** What the viewport can pick right now: the visible sketches. */
   private pickables(): Pickable[] {
     return this.sketches
-      .filter((sketch) => sketch.pickable !== false && this.visible(sketch.name))
+      .filter((sketch) => sketch.pickable !== false && this.visible(sketch))
       .map((sketch) => ({
         name: sketch.name,
         curves: sketch.shape.curves.filter((curve) => !curve.construction).map((curve) => curve.uv.map((uv) => toWorld(sketch.plane, uv))),
@@ -114,8 +118,9 @@ export class SketchLayer {
       }));
   }
 
-  private visible(name: string): boolean {
-    return !this.state.hidden.has(name) && this.state.editing !== name;
+  private visible(sketch: LayerSketch): boolean {
+    const owner = sketch.owner ?? sketch.name;
+    return !this.state.hidden.has(owner) && this.state.editing !== owner;
   }
 
   /** The sketch under a pointer position (client pixels), or null. */
@@ -189,13 +194,13 @@ export class SketchLayer {
   private rebuild(): void {
     if (this.disposed) return;
     this.clear();
-    const { hidden, editing, selected, hover, arrow } = this.state;
+    const { selected, hover, arrow } = this.state;
     for (const sketch of this.sketches) {
-      if (hidden.has(sketch.name) || editing === sketch.name) continue;
+      if (!this.visible(sketch)) continue;
       const built: Built = { name: sketch.name, group: new THREE.Group(), materials: [] };
       built.group.name = `sketch:${sketch.name}`;
       const isSelected = selected.has(sketch.name);
-      const isHover = hover === sketch.name;
+      const isHover = hover === sketch.name || (hover !== null && hover === sketch.owner); // a row of the tree lights all faces of its sketch
       const failed = sketch.shape.failed;
       const base = failed ? this.ink.fail : isSelected ? this.ink.selected : isHover ? this.ink.hover : this.ink.curve;
       const strong = isSelected || isHover;

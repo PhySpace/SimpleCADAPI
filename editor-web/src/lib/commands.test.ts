@@ -72,7 +72,8 @@ describe("what the selection offers", () => {
     const curve = selectionContext([], [], ["rail"]);
     expect(contextKind(curve)).toBe("curve");
     expect(whenFor("sweep_along")?.(curve)).toBe(true);
-    expect(whenFor("sweep_along")?.(selectionContext([], ["ring"], ["rail"]))).toBe(true);
+    expect(whenFor("sweep_along")?.(selectionContext([], ["ring_face1"], ["rail"]))).toBe(true);
+    expect(whenFor("sweep_along")?.(selectionContext([], ["ring_face1", "ring_face2"], ["rail"]))).toBe(true); // the form lists the faces
     expect(whenFor("sweep_along")?.(selectionContext([], [], ["rail", "rail2"]))).toBe(false);
   });
   it("offers a face: sketch on it, a hole, a shell", () => {
@@ -80,9 +81,12 @@ describe("what the selection offers", () => {
     expect(labels(selectionContext([{ kind: "face" }, { kind: "face" }]))).toEqual(["Shell"]);
   });
   it("offers edges: fillet and chamfer", () => expect(labels(selectionContext([{ kind: "edge" }, { kind: "edge" }]))).toEqual(["Fillet", "Chamfer"]));
-  it("offers a sketch: extrude, revolve, cut, boss, edit", () => {
-    expect(labels(selectionContext([], ["s"]))).toEqual(["Extrude", "Revolve", "Cut", "Boss", "Edit sketch"]);
-    expect(labels(selectionContext([], ["s", "t"]))).toEqual([]);
+  it("offers a sketch face: extrude, revolve, cut, boss, edit", () => {
+    expect(labels(selectionContext([], ["s_face1"], [], { sketchOwners: 1 }))).toEqual(["Extrude", "Revolve", "Cut", "Boss", "Edit sketch"]);
+    // a whole row (several faces of one sketch): the forms take ONE face and open with these as the choice; the sketch is one
+    expect(labels(selectionContext([], ["s_face1", "s_face2"], [], { sketchOwners: 1 }))).toEqual(["Extrude", "Revolve", "Cut", "Boss", "Edit sketch"]);
+    // faces of two sketches: the same forms, but no single sketch to edit
+    expect(labels(selectionContext([], ["s_face1", "t_face1"], [], { sketchOwners: 2 }))).toEqual(["Extrude", "Revolve", "Cut", "Boss"]);
   });
   it("offers a body: move, rotate, mirror, pattern", () => expect(labels(selectionContext([{ kind: "solid" }]))).toEqual(["Move", "Rotate", "Mirror", "Pattern"]));
   it("offers nothing for nothing, and a vertex alone has no actions", () => {
@@ -90,7 +94,7 @@ describe("what the selection offers", () => {
     expect(labels(selectionContext([{ kind: "vertex" }]))).toEqual([]);
   });
   it("puts the commands that fit the selection first in a search, in the order of the buttons", () => {
-    const context = selectionContext([], ["s"]);
+    const context = selectionContext([], ["s"], [], { sketchOwners: 1 });
     const found = searchCommands(registry, "", [], fitScore(context)).map((c) => c.id);
     expect(found.slice(0, 5)).toEqual(["extrude_sketch", "revolve_sketch", "cut_sketch", "boss_sketch", "edit_sketch"]);
     expect(searchCommands(registry, "cut", [], fitScore(context))[0].id).toBe("cut_sketch");
@@ -99,7 +103,8 @@ describe("what the selection offers", () => {
     expect(searchCommands(registry, "", [], fitScore(selectionContext([]))).map((c) => c.id)).toEqual(registry.map((c) => c.id));
   });
   it("says in one line what the selection can do", () => {
-    expect(selectionHint(selectionContext([], ["s"]), registry)).toBe("1 sketch selected: extrude, revolve, cut, boss or edit sketch.");
+    expect(selectionHint(selectionContext([], ["s"], [], { sketchOwners: 1 }), registry)).toBe("1 sketch face selected: extrude, revolve, cut, boss or edit sketch.");
+    expect(selectionHint(selectionContext([], ["s_face1", "s_face2"], [], { sketchOwners: 1 }), registry)).toBe("2 sketch faces selected: extrude, revolve, cut, boss or edit sketch.");
     expect(selectionHint(selectionContext([{ kind: "edge" }]), registry)).toBe("1 edge selected: fillet or chamfer.");
     expect(selectionHint(selectionContext([]), registry)).toBeNull();
   });

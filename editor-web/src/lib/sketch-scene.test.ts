@@ -7,10 +7,14 @@ import {
   defaultExtrudeDistance,
   docKey,
   hitSketches,
+  faceNames,
+  faceShapeOf,
+  faceSummary,
+  layerParts,
   nextSketchSelection,
-  profileSummary,
   readHidden,
   sketchInfos,
+  sketchOfPick,
   sketchShape,
   stableStringify,
   toggleHidden,
@@ -26,23 +30,27 @@ const rectDoc = (w: number, h: number, plane: SketchDoc["plane"] = "XY"): Sketch
   return doc;
 };
 
-const row = (cell: string, slug: string, spec: string, values: Record<string, unknown>, makes: string[] = [slug]): FeatureRow =>
-  ({ cell, index: 1, slug, role: "build", gui: { spec, values, picked: {} }, makes, reads: [], status: "ok", errors: [], params_cell: null }) as FeatureRow;
+const row = (cell: string, slug: string, spec: string, values: Record<string, unknown>, makes: string[] = [slug], reads: string[] = []): FeatureRow =>
+  ({ cell, index: 1, slug, role: "build", gui: { spec, values, picked: {} }, makes, reads, status: "ok", errors: [], params_cell: null }) as FeatureRow;
+
+/** A face sketch document with these faces (one region each: its outer loop's profile id and its holes'). */
+const withFaces = (doc: SketchDoc, faces: { id: string; name: string; holes?: string[] }[]): SketchDoc => ({ ...doc, faces: faces.map((face) => ({ holes: [], ...face })), face_next: faces.length + 1 });
 
 describe("the sketches of the notebook", () => {
   const features = [
-    row("c1", "base", "sketch", { sketch: rectDoc(40, 20) }),
-    row("c2", "pad", "extrude_sketch", { profile: "base", distance: 10 }, ["pad"]),
-    row("c3", "top", "sketch", { sketch: rectDoc(10, 10) }),
-    row("c4", "hole_cut", "cut_sketch", { profile: "top", body: "pad" }, ["hole_cut"]),
+    row("c1", "base", "sketch", { sketch: withFaces(rectDoc(40, 20), [{ id: "l1", name: "face1" }]) }, ["base_face1"]),
+    row("c2", "pad", "extrude_sketch", { profile: "base_face1", distance: 10 }, ["pad"], ["base_face1"]),
+    row("c3", "top", "sketch", { sketch: withFaces(rectDoc(10, 10), [{ id: "l1", name: "face1" }]) }, ["top_face1"]),
+    row("c4", "hole_cut", "cut_sketch", { profile: "top_face1", body: "pad" }, ["hole_cut"], ["pad", "top_face1"]),
     row("c5", "block", "box", {}),
   ];
   const infos = sketchInfos(features);
 
-  it("lists only the sketch features, in order", () => expect(infos.map((i) => i.name)).toEqual(["base", "top"]));
-  it("knows which ones an extrude, revolve, cut or boss consumes", () => {
+  it("lists only the sketch features, in order, each known by its slug", () => expect(infos.map((i) => i.name)).toEqual(["base", "top"]));
+  it("knows which steps read a sketch's faces (an extrude, revolve, cut or boss takes one)", () => {
     expect(infos[0].usedBy).toEqual(["pad"]);
     expect(infos[1].usedBy).toEqual(["hole_cut"]);
+    expect(infos[0].faces).toEqual([{ name: "base_face1", label: "1", holes: 0, usedBy: ["pad"] }]);
     expect(sketchInfos([features[0]])[0].usedBy).toEqual([]);
   });
   it("keys the document so an unchanged one has the same key and a changed one another", () => {
@@ -78,6 +86,100 @@ describe("a wire sketch is its loops", () => {
     expect(wireSummary([{ closed: true }, { closed: true }, { closed: true }, { closed: true }])).toBe("4 closed loops");
     expect(wireSummary([{ closed: true }, { closed: false }])).toBe("1 closed loop, 1 open chain");
     expect(wireSummary([])).toBeNull();
+  });
+});
+
+describe("a face sketch is its faces", () => {
+  // four separate circles, and a rectangle with a circle in it: five regions, one of them with a hole
+  const doc = (): SketchDoc =>
+    withFaces(
+      {
+        ...rectDoc(100, 60),
+        points: [...rectDoc(100, 60).points, ...[0, 1, 2, 3, 4].map((i) => ({ id: `q${i}`, x: i === 4 ? 50 : 200 + 30 * i, y: i === 4 ? 30 : 0 }))],
+        entities: [...rectDoc(100, 60).entities, ...[0, 1, 2, 3, 4].map((i) => ({ id: `k${i}`, kind: "circle" as const, center: `q${i}`, radius: i === 4 ? 10 : 5 }))],
+      },
+      [
+        { id: "k0", name: "face1" },
+        { id: "k1", name: "face2" },
+        { id: "k2", name: "face3" },
+        { id: "k3", name: "face4" },
+        { id: "l1", name: "face7", holes: ["k4"] },
+      ],
+    );
+  const solve = {
+    ok: true,
+    status: "solved",
+    dof: 0,
+    residual: 0,
+    points: {},
+    scalars: {},
+    entities: {},
+    diagnostics: [],
+    unusable: [],
+    profiles: [
+      ...[0, 1, 2, 3, 4].map((i) => ({ index: i, id: `k${i}`, kind: "circle", closed: true, entity_ids: [`k${i}`], reversed: [] as boolean[] })),
+      { index: 5, id: "l1", kind: "edge_loop", closed: true, entity_ids: ["l1", "l2", "l3", "l4"], reversed: [false, false, false, false] },
+    ],
+  } as unknown as SolveResult;
+  const names = ["fan_face1", "fan_face2", "fan_face3", "fan_face4", "fan_face7"];
+  const features = [row("c1", "fan", "sketch", { sketch: doc() }, names), row("c2", "post", "extrude_sketch", { profile: "fan_face2", distance: 4 }, ["post"], ["fan_face2"])];
+  const [info] = sketchInfos(features);
+
+  it("has no variable of its own: it is known by its slug and lists the face variable, number, holes and readers of each region", () => {
+    expect(info.name).toBe("fan");
+    expect(info.faces.map((f) => [f.name, f.label, f.holes, f.usedBy])).toEqual([
+      ["fan_face1", "1", 0, []],
+      ["fan_face2", "2", 0, ["post"]],
+      ["fan_face3", "3", 0, []],
+      ["fan_face4", "4", 0, []],
+      ["fan_face7", "7", 1, []], // the numbers are the faces': 5 and 6 belonged to faces that are gone
+    ]);
+    expect(info.usedBy).toEqual(["post"]);
+    expect(faceNames([info])).toEqual(names);
+    expect(sketchOfPick([info], "fan_face3")?.slug).toBe("fan");
+    expect(sketchOfPick([info], "fan")?.slug).toBe("fan");
+    expect(sketchOfPick([info], "elsewhere")).toBeUndefined();
+  });
+  it("draws every region as a face, the rectangle with its circle as a hole of it, and says how many", () => {
+    const shape = sketchShape(info.doc, solve);
+    expect(shape.faces.map((f) => [f.name, f.label, f.holes])).toEqual([["face1", "1", 0], ["face2", "2", 0], ["face3", "3", 0], ["face4", "4", 0], ["face7", "7", 1]]);
+    expect(shape.regions).toHaveLength(5);
+    expect(shape.faces[4].region.holes).toHaveLength(1);
+    expect(shape.faces[4].entities.sort()).toEqual(["k4", "l1", "l2", "l3", "l4"]); // the outline and the hole's lines are the face's
+    expect(faceSummary(shape.faces)).toBe("5 faces");
+    expect(faceSummary(shape.faces.slice(0, 1))).toBe("1 face");
+    expect(faceSummary([])).toBeNull();
+  });
+  it("is one part of the scene per face (each picked on its own), and what is no face stays drawn, not pickable", () => {
+    const shape = sketchShape({ ...info.doc, points: [...info.doc.points, { id: "a", x: 500, y: 0 }, { id: "b", x: 520, y: 0 }], entities: [...info.doc.entities, { id: "m1", kind: "line", start: "a", end: "b" }] }, solve);
+    const parts = layerParts(info, shape);
+    expect(parts.map((part) => [part.name, part.pickable, part.owner])).toEqual([...names.map((name) => [name, true, "fan"]), ["fan", false, "fan"]]);
+    expect(parts.find((part) => part.name === "fan_face2")?.used).toBe(true);
+    expect(parts.find((part) => part.name === "fan_face1")?.used).toBe(false);
+    const rect = parts.find((part) => part.name === "fan_face7")!;
+    expect(rect.shape.regions).toHaveLength(1);
+    expect(rect.shape.curves.map((c) => c.id).sort()).toEqual(["k4", "l1", "l2", "l3", "l4"]);
+    expect(rect.shape.extent).toEqual({ min: [0, 0], max: [100, 60] });
+    expect(parts.find((part) => part.name === "fan")?.shape.curves.map((c) => c.id)).toEqual(["m1"]);
+    expect(faceShapeOf([info], new Map([["fan", { shape }]]), "fan_face7")?.faces).toHaveLength(1);
+    expect(faceShapeOf([info], new Map(), "fan_face7")).toBeUndefined();
+  });
+  it("a click in a region picks THAT face; a click in the hole of one picks the face inside it, or nothing", () => {
+    const shape = sketchShape(info.doc, solve);
+    const items = layerParts(info, shape)
+      .filter((part) => part.pickable)
+      .map((part) => ({
+        name: part.name,
+        curves: part.shape.curves.filter((c) => !c.construction).map((c) => c.uv.map(([u, v]) => [u, v, 0] as [number, number, number])),
+        regions: part.shape.regions.map((r) => ({ outer: r.outer.map(([u, v]) => [u, v, 0] as [number, number, number]), holes: r.holes.map((h) => h.map(([u, v]) => [u, v, 0] as [number, number, number])) })),
+      }));
+    const project = (p: [number, number, number]): [number, number] => [p[0], p[1]];
+    expect(hitSketches(items, project, 200, 0, 1)?.name).toBe("fan_face1"); // on the first circle's centre
+    expect(hitSketches(items, project, 260, 0, 1)?.name).toBe("fan_face3");
+    expect(hitSketches(items, project, 10, 50, 1)?.name).toBe("fan_face7"); // in the rectangle, away from its hole
+    expect(hitSketches(items, project, 50, 30, 1)).toBeNull(); // the hole of the rectangle is no face (its circle has none of its own)
+    expect(hitSketches(items, project, 50, 38, 3)?.name).toBe("fan_face7"); // near the hole's edge: the line belongs to the face it bounds
+    expect(hitSketches(items, project, 600, 600, 1)).toBeNull();
   });
 });
 
@@ -131,8 +233,10 @@ describe("the shape of a sketch", () => {
     const shape = sketchShape(rectDoc(40, 20), { ok: true, status: "solved", dof: 0, residual: 0, points: {}, scalars: {}, entities: {}, diagnostics: [], profiles: [loop], unusable: [] });
     expect(shape.curves).toHaveLength(4);
     expect(shape.extent).toEqual({ min: [0, 0], max: [40, 20] });
-    expect(shape.regions).toHaveLength(1);
-    expect(shape.loopCount).toBe(1);
+    expect(shape.regions).toHaveLength(0); // the document lists no face yet: nothing is chosen by drawing
+    const named = sketchShape(withFaces(rectDoc(40, 20), [{ id: "l1", name: "face1" }]), { ok: true, status: "solved", dof: 0, residual: 0, points: {}, scalars: {}, entities: {}, diagnostics: [], profiles: [loop], unusable: [] });
+    expect(named.regions).toHaveLength(1);
+    expect(named.faces.map((f) => f.name)).toEqual(["face1"]);
     const circle = addCircle(emptyDoc(), { x: 0, y: 0 }, { x: 5, y: 0 }, { auto: false, construction: false });
     expect(circle).not.toBeNull();
     const round = sketchShape(circle!.doc, null);
@@ -178,21 +282,13 @@ describe("the default extrude distance", () => {
   });
 });
 
-describe("the profile summary", () => {
-  const loops = [
-    { index: 0, shape: { key: "rectangle" } },
-    { index: 1, shape: { key: "circle" } },
-    { index: 2, shape: { key: "circle" } },
-    { index: 3, shape: { key: "polygon with {{n}} sides", values: { n: 6 } } },
-  ];
-  it("names the outline and the holes by their shapes, not by loop numbers", () => {
-    expect(profileSummary({ profile: 0, inner: [] }, loops)).toBe("outline: rectangle");
-    expect(profileSummary({ profile: 0, inner: [1, 2] }, loops)).toBe("outline: rectangle; holes: 2 × circle");
-    expect(profileSummary({ profile: 0, inner: [1, 3] }, loops)).toBe("outline: rectangle; holes: circle, polygon with 6 sides");
-    expect(profileSummary({ profile: 1, inner: [] }, loops)).toBe("outline: circle");
+describe("the face summary", () => {
+  it("counts the faces a sketch makes", () => {
+    expect(faceSummary([{}])).toBe("1 face");
+    expect(faceSummary([{}, {}, {}, {}])).toBe("4 faces");
   });
-  it("says nothing without a closed loop", () => {
-    expect(profileSummary({ profile: 0, inner: [] }, [])).toBeNull();
+  it("says nothing without a closed shape", () => {
+    expect(faceSummary([])).toBeNull();
   });
 });
 

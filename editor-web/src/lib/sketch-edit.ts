@@ -3,7 +3,7 @@
  * cut, where an end stops, is the SDK's decision.  This file builds the request from a click, picks the end of a line
  * that a click is nearer to (a choice of what the person pointed at, not geometry of the result) and describes the answer. */
 
-import { entityMap, normalizeDoc, type Choice, type Loop, type SketchDoc } from "@/lib/sketch";
+import { entityMap, normalizeDoc, type SketchDoc } from "@/lib/sketch";
 import type { FeatureRow } from "@/lib/features";
 import { t } from "@/i18n";
 import { refusedMessage } from "@/lib/words";
@@ -151,27 +151,6 @@ export const isProjected = (id: string): boolean => id.startsWith("proj_");
 export function projectedCount(doc: SketchDoc, created: readonly string[]): { entities: number; points: number } {
   const made = new Set(created);
   return { entities: doc.entities.filter((e) => made.has(e.id) && isProjected(e.id)).length, points: doc.points.filter((p) => made.has(p.id) && isProjected(p.id)).length };
-}
-
-/** The choice of outer profile and holes carried over an edit: a loop of the new document takes the place of the chosen
- * loop it shares most entities with (same key first), when it shares more than half of them. */
-export function remapChoice(previous: readonly Loop[], choice: Choice, next: readonly Loop[]): Choice {
-  const carry = (key: string | null): string | null => {
-    if (!key) return null;
-    if (next.some((l) => l.key === key)) return key;
-    const old = previous.find((l) => l.key === key);
-    if (!old) return null;
-    let best: { key: string; score: number } | null = null;
-    for (const loop of next) {
-      const shared = loop.entities.filter((id) => old.entities.includes(id)).length;
-      const score = shared / new Set([...loop.entities, ...old.entities]).size;
-      if (shared > 0 && score > 0.5 && (!best || score > best.score)) best = { key: loop.key, score };
-    }
-    return best?.key ?? null;
-  };
-  const outer = carry(choice.outer);
-  const inner = choice.inner.map(carry).filter((k): k is string => k !== null && k !== outer);
-  return { ...choice, outer, inner: [...new Set(inner)] };
 }
 
 /** What the person is told after an edit: the SDK's notes, else a one-line account of the diff. */

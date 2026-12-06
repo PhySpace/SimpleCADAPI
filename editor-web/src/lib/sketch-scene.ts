@@ -7,14 +7,13 @@ import type { FeatureRow } from "@/lib/features";
 import { t } from "@/i18n";
 import {
   splinePath,
-  choiceFromDoc,
   circleRadius,
-  findLoops,
+  faceLabel,
+  faceRegions,
   isDimensional,
   loopLabel,
   normalizeDoc,
   pointInPolygon,
-  reconcileChoice,
   sampleArc,
   solvedPoints,
   type LoopShape,
@@ -27,16 +26,20 @@ import { refusedMessage } from "@/lib/words";
 
 // -- the sketch features of the notebook ---------------------------------------------------------------------------------------
 
-/** The operations that take a sketch as their profile: a sketch they consume is "used". */
+/** The operations that take a sketch face as their profile (a face they consume is "used"; other steps that read a face count too). */
 export const SKETCH_CONSUMERS = ["extrude_sketch", "revolve_sketch", "cut_sketch", "boss_sketch"] as const;
 export const isSketchConsumer = (spec: string | undefined | null): boolean => Boolean(spec) && (SKETCH_CONSUMERS as readonly string[]).includes(spec as string);
 
 export type SketchInfo = {
-  /** What a profile slot names (the face the sketch cell makes); for a wire sketch, which has no variable of its own, its slug. */
+  /** The sketch itself: its slug.  A sketch has no variable of its own: a face sketch makes one face variable per region
+   * (`faces`: what a profile slot names), a wire sketch one wire variable per loop (`loops`). */
   name: string;
   /** A wire sketch's loops and chains: the wire variable each is bound to (what a loft or a sweep names) and its number. Empty
    * for a face sketch. */
   loops: { name: string; label: string }[];
+  /** A face sketch's faces, one per region: the face variable each is bound to (what an extrude, revolve, cut or boss names), its
+   * number, how many holes it has and the steps that read it.  Empty for a wire sketch (and for a sketch with no region yet). */
+  faces: { name: string; label: string; holes: number; usedBy: string[] }[];
   slug: string;
   cell: string;
   doc: SketchDoc;
@@ -51,24 +54,28 @@ export type SketchInfo = {
 
 /** The sketch features of the notebook, in order, with the features that consume each. */
 export function sketchInfos(features: readonly FeatureRow[]): SketchInfo[] {
-  const consumers = features.filter((feature) => isSketchConsumer(feature.gui?.spec));
   const out: SketchInfo[] = [];
   for (const feature of features) {
     if (feature.gui?.spec !== "sketch") continue;
     const doc = normalizeDoc((feature.gui.values ?? {}).sketch);
     const wire = doc.output === "wire";
-    const name = wire ? feature.slug : (feature.makes[0] ?? feature.slug);
+    const readers = (variables: readonly string[]) => features.filter((other) => other.cell !== feature.cell && other.reads.some((read) => variables.includes(read))).map((other) => other.slug);
     const loops = wire ? feature.makes.map((variable) => ({ name: variable, label: loopLabelOf(doc, feature.slug, variable) })) : [];
+    const faces = wire
+      ? []
+      : feature.makes.map((variable) => {
+          const face = (doc.faces ?? []).find((item) => `${feature.slug}_${item.name}` === variable);
+          return { name: variable, label: face ? faceLabel(face) : variable, holes: face?.holes.length ?? 0, usedBy: readers([variable]) };
+        });
     out.push({
-      name,
+      name: feature.slug,
       loops,
+      faces,
       slug: feature.slug,
       cell: feature.cell,
       doc,
       key: docKey(doc),
-      usedBy: wire
-        ? features.filter((other) => other.cell !== feature.cell && other.reads.some((read) => feature.makes.includes(read))).map((other) => other.slug)
-        : consumers.filter((other) => [name, feature.slug].includes(String(other.gui?.values?.profile ?? ""))).map((other) => other.slug),
+      usedBy: readers(feature.makes),
       built: feature.makes.length > 0,
       status: feature.status,
     });
@@ -81,6 +88,21 @@ function loopLabelOf(doc: SketchDoc, slug: string, variable: string): string {
   const loop = (doc.loops ?? []).find((item) => `${slug}_${item.name}` === variable);
   return loop ? loopLabel(loop) : variable;
 }
+
+/** The sketch a picked name belongs to: a face variable of a face sketch (what the viewport and the tree pick), or the slug itself. */
+export function sketchOfPick(infos: readonly SketchInfo[], name: string | null | undefined): SketchInfo | undefined {
+  return name ? infos.find((info) => info.faces.some((face) => face.name === name)) ?? infos.find((info) => info.name === name) : undefined;
+}
+
+/** The drawn shape of one face (its outline, its holes, its extent), by its face variable. */
+export function faceShapeOf(infos: readonly SketchInfo[], shapes: ReadonlyMap<string, { shape: SketchShape }>, faceName: string): SketchShape | undefined {
+  const info = infos.find((item) => item.faces.some((face) => face.name === faceName));
+  const solved = info ? shapes.get(info.name) : undefined;
+  return info && solved ? layerParts(info, solved.shape).find((part) => part.name === faceName)?.shape : undefined;
+}
+
+/** Every face variable of the sketches (what a viewport click or a tree button picks). */
+export const faceNames = (infos: readonly Pick<SketchInfo, "faces">[]): string[] => infos.flatMap((info) => info.faces.map((face) => face.name));
 
 /** The sketch as the model builds it: each driving dimension takes its slider's current value, which may be a value tried in
  * the editor and not yet written into the code (the params cell names the sliders as sketch_doc.render does:
@@ -190,13 +212,15 @@ export async function fetchSolve(doc: SketchDoc): Promise<SolveResult> {
 type UV = [number, number];
 export type Curve = { id: string; construction: boolean; uv: UV[] };
 export type Region = { outer: UV[]; holes: UV[][] };
+/** One face of a face sketch as it is drawn and picked: its region (outer loop minus the holes) and the ids of the entities that
+ * bound it. */
+export type ShapeFace = { name: string; label: string; region: Region; entities: string[]; shape: LoopShape; holes: number };
 export type SketchShape = {
   curves: Curve[];
-  /** The profile chosen in the sketch (outer loop minus the holes): what gets lightly filled. */
+  /** The regions of the sketch (outer loop minus the holes), each a face: what gets lightly filled. */
   regions: Region[];
-  loopCount: number;
-  /** Each closed loop's SDK profile index and shape, for saying which shape is the outline and which are holes. */
-  loops: { index: number | null; shape: LoopShape }[];
+  /** The faces, one per region, with the name each keeps (``face2``). */
+  faces: ShapeFace[];
   /** The solve failed (or has not come yet): the seeds are drawn, in the fail ink when it failed. */
   failed: boolean;
   pending: boolean;
@@ -234,12 +258,38 @@ export function sketchShape(doc: SketchDoc, solve: SolveResult | null, state: { 
       if (c) curves.push({ id: entity.id, construction, uv: sampleArc(c, s, t, 40) });
     } else curves.push({ id: entity.id, construction, uv: [s, t] });
   }
-  const loops = findLoops(doc, usable);
-  let choice = choiceFromDoc(doc, loops);
-  if (!choice.outer) choice = reconcileChoice({ outer: null, inner: [], chosen: false }, loops);
-  const outer = doc.output === "wire" ? undefined : loops.find((loop) => loop.key === choice.outer); // a wire sketch has no filled outline
-  const regions: Region[] = outer ? [{ outer: outer.polygon, holes: choice.inner.map((key) => loops.find((loop) => loop.key === key)?.polygon).filter((poly): poly is UV[] => Boolean(poly)) }] : [];
-  return { curves, regions, loopCount: loops.length, loops: loops.map((loop) => ({ index: loop.index, shape: loop.shape })), failed: Boolean(state.failed) || solve?.status === "failed", pending: Boolean(state.pending), extent: extentOf(curves) };
+  // every region of a face sketch is a face (a wire sketch has no filled region)
+  const faces: ShapeFace[] = faceRegions(doc, usable).map((face) => ({
+    name: face.ref.name,
+    label: faceLabel(face.ref),
+    region: { outer: face.outer.polygon, holes: face.holes.map((hole) => hole.polygon) },
+    entities: [...face.outer.entities, ...face.holes.flatMap((hole) => hole.entities)],
+    shape: face.outer.shape,
+    holes: face.holes.length,
+  }));
+  return { curves, regions: faces.map((face) => face.region), faces, failed: Boolean(state.failed) || solve?.status === "failed", pending: Boolean(state.pending), extent: extentOf(curves) };
+}
+
+/** What the scene's sketch layer draws and picks for a sketch: each face of a face sketch on its own (its outline, its holes' lines
+ * and its region, named by its face variable: a click picks THAT face), and what the sketch has besides (open chains, construction
+ * lines, a loop that is no region) drawn but not pickable.  A wire sketch is drawn whole and not pickable (a click picks one of its
+ * wire values in the curve layer). */
+export type LayerPart = { name: string; owner: string; shape: SketchShape; used: boolean; pickable: boolean };
+
+export function layerParts(info: Pick<SketchInfo, "name" | "faces" | "usedBy" | "doc">, shape: SketchShape): LayerPart[] {
+  if (info.doc.output === "wire") return [{ name: info.name, owner: info.name, shape, used: info.usedBy.length > 0, pickable: false }];
+  const parts: LayerPart[] = [];
+  const inFace = new Set<string>();
+  for (const face of info.faces) {
+    const drawn = shape.faces.find((item) => `${info.name}_${item.name}` === face.name);
+    if (!drawn) continue;
+    drawn.entities.forEach((id) => inFace.add(id));
+    const curves = shape.curves.filter((curve) => drawn.entities.includes(curve.id));
+    parts.push({ name: face.name, owner: info.name, shape: { ...shape, curves, regions: [drawn.region], faces: [drawn], extent: extentOf(curves) }, used: face.usedBy.length > 0, pickable: true });
+  }
+  const rest = shape.curves.filter((curve) => !inFace.has(curve.id));
+  if (rest.length || !parts.length) parts.push({ name: info.name, owner: info.name, shape: { ...shape, curves: rest, regions: [], faces: [], extent: extentOf(rest) }, used: info.usedBy.length > 0, pickable: false });
+  return parts;
 }
 
 function extentOf(curves: readonly Curve[]): SketchShape["extent"] {
@@ -270,19 +320,9 @@ export function defaultExtrudeDistance(shape: Pick<SketchShape, "extent"> | null
 /** A shape's name in the person's language. */
 export const shapeWord = (shape: LoopShape): string => t(shape.key, shape.values);
 
-/** The outline and holes of a profile in words: "outline: rectangle; holes: 2 circles" (null with no closed loop). Shapes,
- * not loop numbers: a number says nothing about which shape it is and changes when another loop is drawn. */
-export function profileSummary(doc: Pick<SketchDoc, "profile" | "inner">, loops: readonly { index: number | null; shape: LoopShape }[]): string | null {
-  const outer = loops.find((loop) => loop.index === doc.profile);
-  if (!outer) return null;
-  const counts = new Map<string, number>();
-  for (const index of doc.inner) {
-    const hole = loops.find((loop) => loop.index === index);
-    if (hole) counts.set(shapeWord(hole.shape), (counts.get(shapeWord(hole.shape)) ?? 0) + 1);
-  }
-  if (!counts.size) return t("outline: {{outer}}", { outer: shapeWord(outer.shape) });
-  const holes = [...counts].map(([word, n]) => (n > 1 ? t("{{count}} × {{shape}}", { count: n, shape: word }) : word)).join(t(", "));
-  return t("outline: {{outer}}; holes: {{holes}}", { outer: shapeWord(outer.shape), holes });
+/** What a face sketch makes, counted in words: "1 face", "4 faces" (null with none: nothing drawn that is a closed shape yet). */
+export function faceSummary(faces: readonly unknown[]): string | null {
+  return faces.length === 0 ? null : faces.length === 1 ? t("1 face") : t("{{count}} faces", { count: faces.length });
 }
 
 /** What a wire sketch makes, counted in words: "4 closed loops", "2 closed loops, 1 open chain" (null with none: nothing drawn that
@@ -313,9 +353,9 @@ export function describeSketch(info: SketchInfo, shape: SketchShape | null, solv
     { label: t("geometry"), value: parts.join(", ") + (construction ? `, ${t("{{count}} construction", { count: construction })}` : "") },
     { label: t("constraints"), value: String(info.doc.constraints.length) },
     { label: t("solve"), value: solve ? t("{{status}}, {{dof}} degrees of freedom", { status: t(solve.status), dof: solve.dof }) : shape?.failed ? t("failed") : t("pending") },
-    info.loops.length > 0 || info.doc.output === "wire"
+    info.doc.output === "wire"
       ? { label: t("wires"), value: info.loops.length ? info.loops.map((loop) => `${loop.label} (${loop.name})`).join(", ") : t("no loop or chain yet") }
-      : { label: t("profile"), value: (shape ? profileSummary(info.doc, shape.loops) : null) ?? t("no closed loop yet") },
+      : { label: t("faces"), value: info.faces.length ? info.faces.map((face) => `${face.label} (${face.name})`).join(", ") : t("no closed loop yet") },
     { label: t("used by"), value: info.usedBy.length ? info.usedBy.join(", ") : t("nothing yet") },
   ];
   if (shape?.extent) rows.push({ label: t("size"), value: `${(shape.extent.max[0] - shape.extent.min[0]).toFixed(1)} x ${(shape.extent.max[1] - shape.extent.min[1]).toFixed(1)} mm` });

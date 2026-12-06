@@ -10,7 +10,7 @@ import { Select, SelectContent, SelectItem, SelectLabel, SelectGroup, SelectTrig
 import { Switch } from "@/components/ui/switch";
 import { plainDescription, plainLabel } from "@/lib/commands";
 import { OPERATION_SLOT, TARGET_SLOT, formDefaults, type CombineState, operationOptions, targetDisplay, visibleSlots } from "@/lib/combine";
-import { defaultExtrudeDistance, profileSummary, type SketchInfo } from "@/lib/sketch-scene";
+import { defaultExtrudeDistance, faceShapeOf, type SketchInfo } from "@/lib/sketch-scene";
 import type { SketchSolved } from "@/lib/useSketchShapes";
 import { frameNormal, normalizePlane, dot, type Vec3 } from "@/lib/sketch-plane";
 import { directionVector } from "@/scene/sketch-layer";
@@ -58,7 +58,11 @@ export type DialogRequest = { spec: Spec; edit?: FeatureRow; prefill?: Record<st
 export type DialogSketches = {
   infos: readonly SketchInfo[];
   shapes: ReadonlyMap<string, SketchSolved>;
+  /** The face picked in the viewport or the tree when exactly one is (the profile a new feature takes). */
   picked: string | null;
+  /** The faces picked when there are several (a whole row of a sketch, say): a form that takes ONE face offers these and takes none
+   * for the person. */
+  pickedMany: readonly string[];
   /** The arrow the viewport draws for the push the form describes (null: none). */
   onPreview: (arrow: { sketch: string; direction: Vec3; distance: number } | null) => void;
 };
@@ -132,12 +136,17 @@ function FeatureForm({
   const serverFlips = Boolean(spec.slots.find((slot) => slot.name === "direction")?.options?.some((option) => option.value === FLIP_NORMAL));
   const [form, setForm] = useState<RawForm>(() => {
     // A new feature takes the sketch selected in the viewport as its profile (the prefill of a command wins).
-    const chosen = !edit && profileSlotOf && sketches.picked && findProfile(state, sketches.picked) ? { [profileSlotOf.name]: sketches.picked } : {};
+    const chosen =
+      !edit && profileSlotOf && sketches.picked && findProfile(state, sketches.picked)
+        ? { [profileSlotOf.name]: sketches.picked }
+        : !edit && profileSlotOf && sketches.pickedMany.length > 1
+          ? { [profileSlotOf.name]: "" } // several faces picked: none is taken for the person (the form offers them), not even the last sketch's first
+          : {};
     const base = initialForm(spec, formDefaults(spec, state.defaults[spec.id] ?? {}, editing), { ...(edit?.gui?.values ?? {}), ...chosen, ...(request.prefill ?? {}) });
     const named = profileSlotOf && typeof base[profileSlotOf.name] === "string" ? (base[profileSlotOf.name] as string) : null;
     // A new push takes about a quarter of the sketch's largest extent as its distance (unless the command said one).
     const sizeSlot = spec.slots.find((slot) => slot.name === "distance" || slot.name === "depth");
-    const shape = named ? sketches.shapes.get(named)?.shape : undefined;
+    const shape = named ? faceShapeOf(sketches.infos, sketches.shapes, named) : undefined;
     const sized: RawForm = !edit && sizeSlot && shape?.extent && !(request.prefill && sizeSlot.name in request.prefill) ? { ...base, [sizeSlot.name]: String(defaultExtrudeDistance(shape, Number(base[sizeSlot.name]) || 10)) } : base;
     // A new feature on a sketch pushes along that sketch's plane normal.
     const normal = !edit && named ? directionForProfile(state, named) : null;
@@ -679,14 +688,12 @@ function SlotWidget({
     case "profile": {
       const profiles = state.profiles ?? [];
       const chosen = typeof raw === "string" ? findProfile(state, raw) : undefined;
-      const info = chosen ? sketches.infos.find((item) => item.name === chosen.name) : undefined;
-      const loops = chosen ? sketches.shapes.get(chosen.name)?.shape.loops ?? [] : [];
-      const summary = info && loops.length > 1 ? profileSummary(info.doc, loops) : null;
+      const offered = sketches.pickedMany.filter((name) => findProfile(state, name));
       return (
         <div className="flex flex-col gap-1">
           <div className="flex items-center gap-2 border-2 border-input px-2 py-1" data-testid="sketch-field" data-armed={armed}>
             <span className="min-w-0 flex-1 truncate text-[12px]">
-              {t("Sketch:")} {chosen ? <span className="text-name">{chosen.name}</span> : <span className="text-muted-foreground">{t("none picked")}</span>}
+              {t("Face:")} {chosen ? <span className="text-name">{chosen.name}</span> : <span className="text-muted-foreground">{t("none picked")}</span>}
             </span>
             <Button type="button" size="sm" variant={armed ? "default" : "outline"} className="h-6 px-2" data-testid="sketch-pick" aria-pressed={armed} title={t("Click a sketch in the viewport or the features list to use it")} onClick={() => onArm(!armed)}>
               <Crosshair /> {armed ? t("picking…") : t("pick in viewport")}
@@ -694,7 +701,7 @@ function SlotWidget({
           </div>
           <Select value={typeof raw === "string" ? raw : ""} onValueChange={onProfile}>
             <SelectTrigger aria-invalid={invalid} aria-label={t("Sketch (list)")}>
-              <SelectValue placeholder={t("no sketch yet")} />
+              <SelectValue placeholder={profiles.length > 0 ? t("choose a face") : t("no sketch yet")} />
             </SelectTrigger>
             <SelectContent>
               {profiles.map((profile) => (
@@ -709,10 +716,22 @@ function SlotWidget({
               {t("Plane {{plane}}, normal", { plane: profilePlaneLabel(chosen) })} <span className="text-name">{chosen.normal}</span>
             </span>
           )}
-          {summary && (
-            <span className="text-[11px] text-muted-foreground" data-testid="profile-summary">
-              {t("This sketch has several loops; it uses what was chosen in the sketch ({{summary}}).", { summary })}
+          {chosen && (chosen.holes ?? 0) > 0 && (
+            <span className="text-[11px] text-muted-foreground" data-testid="profile-holes">
+              {chosen.holes === 1 ? t("This face has 1 hole: it comes with it.") : t("This face has {{count}} holes: they come with it.", { count: chosen.holes })}
             </span>
+          )}
+          {!chosen && offered.length > 1 && (
+            <div className="flex flex-col gap-1" data-testid="profile-offer">
+              <span className="text-[11px] text-muted-foreground">{t("{{count}} faces are picked and this takes one: choose which.", { count: offered.length })}</span>
+              <div className="flex flex-wrap gap-1">
+                {offered.map((name) => (
+                  <Button key={name} type="button" size="sm" variant="outline" className="h-6 px-2" data-face={name} onClick={() => onProfile(name)}>
+                    {name}
+                  </Button>
+                ))}
+              </div>
+            </div>
           )}
         </div>
       );

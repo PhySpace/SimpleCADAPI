@@ -9,24 +9,23 @@ import {
   addLine,
   applicableConstraints,
   applySolved,
-  choiceToIndices,
   constraintTargets,
   docToJson,
   dragDoc,
   dragPoints,
   emptyDoc,
   ensurePoint,
+  faceLabel,
+  faceLabelSpot,
+  faceRegions,
   findLoops,
   gridStep,
   hitTest,
   isFixed,
-  loopAt,
   measure,
   nextId,
   normalizeDoc,
   parseDimension,
-  pickLoop,
-  reconcileChoice,
   removeEntity,
   removePoint,
   screenToWorld,
@@ -285,29 +284,45 @@ describe("loops", () => {
     const wrong = findLoops(doc, result({ profiles: [{ ...loopProfile(0, ["a1", "l1"]), reversed: [true, true] }] }));
     expect(wrong[0].area).toBeCloseTo(loop.area); // the same face walked the other way round
   });
-  it("find the loop under a position, smallest first", () => {
-    const loops = findLoops(withCircle(), result({ profiles: solved }));
-    expect(loopAt(loops, [20, 10])!.key).toBe("c1");
-    expect(loopAt(loops, [2, 2])!.entities).toHaveLength(4);
-    expect(loopAt(loops, [100, 100])).toBeNull();
-  });
 });
 
-describe("profile choice", () => {
-  const doc = withCircle();
-  it("defaults the outer profile to the largest loop and turns choices into the SDK's indices", () => {
-    const loops = findLoops(doc, result({ profiles: solved }));
-    let choice = reconcileChoice({ outer: null, inner: [], chosen: false }, loops);
-    expect(choiceToIndices(choice, loops)).toEqual({ profile: 1, inner: [] });
-    choice = pickLoop(choice, "c1", true);
-    expect(choiceToIndices(choice, loops)).toEqual({ profile: 1, inner: [0] });
-    choice = pickLoop(choice, "c1", true);
-    expect(choice.inner).toEqual([]);
-    choice = pickLoop(pickLoop(choice, "c1", true), "c1", false);
-    expect(choice.outer).toBe("c1");
-    expect(choice.inner).toEqual([]);
-    const removed = reconcileChoice(choice, loops.filter((l) => l.key !== "c1"));
-    expect(removed.outer).toBeNull();
+describe("faces", () => {
+  // a rectangle with a circle in it (the circle is the rectangle's hole), and a second, separate circle beside it
+  const nested = () => addCircle(withCircle(), { x: 80, y: 10 }, { x: 83, y: 10 }, opts)!.doc;
+  const profiles = [circleProfile(0, "c1"), circleProfile(1, "c2"), loopProfile(2, ["l1", "l2", "l3", "l4"])];
+  const withFaces = (faces: SketchDoc["faces"]) => ({ ...nested(), faces });
+  it("are the document's faces drawn from the solved loops: an outer loop and the loops directly inside it", () => {
+    const doc = withFaces([
+      { id: "c2", name: "face1", holes: [] },
+      { id: "l1", name: "face2", holes: ["c1"] },
+    ]);
+    const faces = faceRegions(doc, result({ profiles }));
+    expect(faces.map((f) => [f.ref.name, f.outer.id, f.holes.map((h) => h.id)])).toEqual([
+      ["face1", "c2", []],
+      ["face2", "l1", ["c1"]],
+    ]);
+    expect(faces[1].outer.area).toBeCloseTo(800); // the rectangle itself; the hole is its own loop
+    expect(faces.map((f) => faceLabel(f.ref))).toEqual(["1", "2"]);
+  });
+  it("leave out a face whose outer loop the solve no longer lists, and are none for a wire sketch or before a solve", () => {
+    const doc = withFaces([{ id: "gone", name: "face1", holes: [] }, { id: "c2", name: "face2", holes: ["vanished"] }]);
+    expect(faceRegions(doc, result({ profiles })).map((f) => [f.ref.name, f.holes.length])).toEqual([["face2", 0]]);
+    expect(faceRegions(doc, null)).toEqual([]);
+    expect(faceRegions({ ...doc, output: "wire" }, result({ profiles }))).toEqual([]);
+  });
+  it("write the number where the face is: under the top edge, and clear of a hole there", () => {
+    const outer: [number, number][] = [[0, 0], [100, 0], [100, 100], [0, 100]];
+    const open = faceLabelSpot(outer, []);
+    expect(open.x).toBeCloseTo(50);
+    expect(open.y).toBeLessThan(25);
+    const hole: [number, number][] = [[30, 5], [70, 5], [70, 40], [30, 40]];
+    const clear = faceLabelSpot(outer, [hole]);
+    const inside = (p: { x: number; y: number }, poly: [number, number][]) => p.x > poly[0][0] && p.x < poly[1][0] && p.y > poly[0][1] && p.y < poly[2][1];
+    expect(inside(clear, hole)).toBe(false); // the hole is where the top spot would be: the number goes beside it, still near the top
+    expect(inside(clear, [[0, 0], [100, 0], [100, 100], [0, 100]])).toBe(true);
+    const none = faceLabelSpot([[0, 0], [4, 0], [4, 4], [0, 4]], []);
+    expect(none.x).toBeGreaterThanOrEqual(0);
+    expect(none.x).toBeLessThanOrEqual(4);
   });
 });
 
@@ -316,19 +331,21 @@ describe("document round trip", () => {
     const doc = addConstraint(rectangle(), { kind: "length", targets: ["l1"], value: 40, driving: true });
     expect(normalizeDoc(JSON.parse(JSON.stringify(docToJson(doc))))).toEqual(doc);
     expect(normalizeDoc(null)).toEqual(emptyDoc());
-    expect(normalizeDoc({ plane: "XZ", profile: 2, inner: [0, "x"], points: [{ id: "a", x: 1, y: 2 }] })).toMatchObject({ plane: "XZ", profile: 2, inner: [0], fully_constrained: false });
+    expect(normalizeDoc({ plane: "XZ", profile: 2, inner: [0, "x"], points: [{ id: "a", x: 1, y: 2 }] })).toMatchObject({ plane: "XZ", faces: [], face_next: 1, fully_constrained: false }); // no chosen profile any more
     expect(normalizeDoc({ plane: "QQ" }).plane).toBe("XY");
   });
-  it("sends a wire document with its loops and no profile, a face document with its profile and no loops", () => {
-    const wire = normalizeDoc({ output: "wire", profile: 3, inner: [1], loops: [{ id: "k0", name: "loop2" }, { id: "k1", name: "first" }, { id: 7 }], points: [{ id: "a", x: 0, y: 0 }] });
+  it("sends a wire document with its loops and no faces, a face document with its faces and no loops", () => {
+    const wire = normalizeDoc({ output: "wire", profile: 3, inner: [1], faces: [{ id: "k0", name: "face1", holes: [] }], loops: [{ id: "k0", name: "loop2" }, { id: "k1", name: "first" }, { id: 7 }], points: [{ id: "a", x: 0, y: 0 }] });
     expect(wire.loops).toEqual([{ id: "k0", name: "loop2" }]); // only well-formed loops
     expect(wire.loop_next).toBe(3); // above the highest number in use
     const sent = docToJson(wire) as unknown as Record<string, unknown>;
-    expect("profile" in sent || "inner" in sent).toBe(false);
+    expect("profile" in sent || "inner" in sent || "faces" in sent || "face_next" in sent).toBe(false);
     expect(sent.loops).toEqual([{ id: "k0", name: "loop2" }]);
-    const face = docToJson({ ...normalizeDoc({ profile: 1 }), loops: [{ id: "k0", name: "loop1" }], loop_next: 2 }) as unknown as Record<string, unknown>;
-    expect(face.profile).toBe(1);
-    expect("loops" in face || "loop_next" in face).toBe(false);
+    const face = docToJson({ ...normalizeDoc({ faces: [{ id: "k0", name: "face3", holes: ["k1", 4] }, { id: "k2", name: "second", holes: [] }] }), loops: [{ id: "k0", name: "loop1" }], loop_next: 2 }) as unknown as Record<string, unknown>;
+    expect(face.faces).toEqual([{ id: "k0", name: "face3", holes: ["k1"] }]); // only well-formed faces, holes by profile id
+    expect(face.face_next).toBe(4); // above the highest number in use
+    expect("loops" in face || "loop_next" in face || "profile" in face || "inner" in face).toBe(false);
+    expect(normalizeDoc(face)).toEqual(normalizeDoc({ faces: face.faces }));
     expect(normalizeDoc(sent)).toEqual(wire);
   });
   it("writes solved coordinates and circle radii back into the seeds", () => {
@@ -376,15 +393,15 @@ describe("LatestSolver", () => {
     const calls: number[] = [];
     let release: (() => void) | null = null;
     const solver = new LatestSolver(async (doc) => {
-      calls.push(doc.profile);
+      calls.push(doc.face_next ?? 0);
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-      return result({ dof: doc.profile });
+      return result({ dof: doc.face_next ?? 0 });
     });
-    const first = solver.request({ ...emptyDoc(), profile: 1 });
-    const second = solver.request({ ...emptyDoc(), profile: 2 });
-    const third = solver.request({ ...emptyDoc(), profile: 3 });
+    const first = solver.request({ ...emptyDoc(), face_next: 1 });
+    const second = solver.request({ ...emptyDoc(), face_next: 2 });
+    const third = solver.request({ ...emptyDoc(), face_next: 3 });
     expect(calls).toEqual([1]);
     release!();
     expect((await first)!.dof).toBe(1);

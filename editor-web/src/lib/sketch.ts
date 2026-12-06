@@ -37,13 +37,16 @@ export type SketchDoc = {
   points: SPoint[];
   entities: SEntity[];
   constraints: SConstraint[];
-  /** The face's outline (a face sketch; a wire sketch has none: the field stays 0 here and is not sent). */
-  profile: number;
-  inner: number[];
   fully_constrained: boolean;
-  /** What the sketch cell makes: a face from one chosen profile (the default, left out), or wires: every closed loop and open
-   * chain of the sketch, each one a wire of its own (a sweep path, a loft section). */
+  /** What the sketch cell makes: faces (the default, left out): one per region of the sketch, none chosen; or wires: every closed
+   * loop and open chain of the sketch, each one a wire of its own (a sweep path, a loft section). */
   output?: SketchOutput;
+  /** A face sketch's faces, one per region (a closed outer loop minus the loops directly inside it, as the SDK defines it), each
+   * with the name it keeps for good (``face2``: the cell's variable is ``<sketch>_face2``); the server's solve says which regions
+   * exist, and the editor keeps this list current from it. */
+  faces?: FaceRef[];
+  /** The number the next new face of a face sketch is given (a deleted face's number is not given again). */
+  face_next?: number;
   /** A wire sketch's loops, each with the name it keeps for good (``loop3``: the cell's variable is ``<sketch>_loop3``); the
    * server's solve says which loops exist, and the editor keeps this list current from it. */
   loops?: LoopRef[];
@@ -54,6 +57,9 @@ export type SketchDoc = {
 export type SketchOutput = "face" | "wire";
 /** One loop or chain of a wire sketch: the SDK's profile id and the name it is known by. */
 export type LoopRef = { id: string; name: string };
+/** One face of a face sketch: the SDK profile id of its outer loop, the name it is known by, and the profile ids of the loops
+ * directly inside it (its holes). */
+export type FaceRef = { id: string; name: string; holes: string[] };
 
 export type Diagnostic = { constraint_id: string | null; severity: string; code: string; message: string; residual: number | null };
 /** One profile of the SDK's ``inspect_sketch_rsketchprofiles``: a free circle, or a loop / chain of edges in walking order. */
@@ -64,6 +70,9 @@ export type SolveResult = {
   /** A wire sketch's loops as this solve leaves them (the document's, reconciled with the SDK's profiles). */
   loops?: LoopRef[];
   loop_next?: number;
+  /** A face sketch's faces as this solve leaves them (the document's, reconciled with the SDK's regions). */
+  faces?: FaceRef[];
+  face_next?: number;
   status: SolveStatus;
   dof: number;
   residual: number | null;
@@ -144,7 +153,7 @@ export const CONSTRAINT_NEEDS: Record<ConstraintKind, string> = {
 // -- document -------------------------------------------------------------------------------------------------------
 
 export function emptyDoc(plane: PlaneSpec = "XY"): SketchDoc {
-  return { plane, points: [], entities: [], constraints: [], profile: 0, inner: [], fully_constrained: false };
+  return { plane, points: [], entities: [], constraints: [], fully_constrained: false, faces: [], face_next: 1 };
 }
 
 /** A document from whatever the recipe stored (missing parts filled in, wrong types dropped). */
@@ -158,15 +167,29 @@ export function normalizeDoc(raw: unknown): SketchDoc {
     points: list<SPoint>(source.points).map((p) => ({ id: String(p.id), x: num(p.x), y: num(p.y) })),
     entities: list<SEntity>(source.entities).map((e) => ({ ...e, construction: Boolean(e.construction) })),
     constraints: list<SConstraint>(source.constraints).map((c) => ({ ...c, targets: list<string>(c.targets).map(String) })),
-    profile: source.output !== "wire" && Number.isInteger(source.profile) && (source.profile as number) >= 0 ? (source.profile as number) : 0,
-    inner: source.output === "wire" ? [] : list<number>(source.inner).filter((i) => Number.isInteger(i) && i >= 0),
     fully_constrained: Boolean(source.fully_constrained),
-    ...(source.output === "wire" ? { output: "wire" as const, loops: loopRefs(source.loops), loop_next: Number.isInteger(source.loop_next) ? (source.loop_next as number) : nextLoopNumber(loopRefs(source.loops)) } : {}),
+    ...(source.output === "wire"
+      ? { output: "wire" as const, loops: loopRefs(source.loops), loop_next: Number.isInteger(source.loop_next) ? (source.loop_next as number) : nextLoopNumber(loopRefs(source.loops)) }
+      : { faces: faceRefs(source.faces), face_next: Number.isInteger(source.face_next) ? (source.face_next as number) : nextFaceNumber(faceRefs(source.faces)) }),
   };
 }
 
 const loopNumber = (loop: LoopRef): number => Number(/^loop(\d+)$/.exec(loop.name)?.[1] ?? 0);
 const nextLoopNumber = (loops: readonly LoopRef[]): number => Math.max(0, ...loops.map(loopNumber)) + 1;
+const faceNumber = (face: FaceRef): number => Number(/^face(\d+)$/.exec(face.name)?.[1] ?? 0);
+const nextFaceNumber = (faces: readonly FaceRef[]): number => Math.max(0, ...faces.map(faceNumber)) + 1;
+
+function faceRefs(value: unknown): FaceRef[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const { id, name, holes } = (item && typeof item === "object" ? item : {}) as Record<string, unknown>;
+    if (typeof id !== "string" || typeof name !== "string" || !/^face\d+$/.test(name)) return [];
+    return [{ id, name, holes: Array.isArray(holes) ? holes.filter((hole): hole is string => typeof hole === "string") : [] }];
+  });
+}
+
+/** The number a face is labelled with: its name's number ("face3" is 3), which never changes while the face exists. */
+export const faceLabel = (face: FaceRef): string => String(faceNumber(face) || face.name);
 
 function loopRefs(value: unknown): LoopRef[] {
   if (!Array.isArray(value)) return [];
@@ -182,9 +205,9 @@ export const loopLabel = (loop: LoopRef): string => String(loopNumber(loop) || l
 /** The JSON the server takes (a plain deep copy; the round trip normalizeDoc(docToJson(d)) is the identity). */
 export function docToJson(doc: SketchDoc): SketchDoc {
   const copy = JSON.parse(JSON.stringify(doc)) as SketchDoc;
-  // a wire document has no chosen profile, a face document no loops: the fields of the other output are not sent
+  // a wire document has no faces, a face document no loops: the fields of the other output are not sent
   if (doc.output === "wire") {
-    const { profile: _profile, inner: _inner, ...wire } = copy;
+    const { faces: _faces, face_next: _faceNext, ...wire } = copy;
     return wire as SketchDoc;
   }
   const { loops: _loops, loop_next: _next, ...face } = copy;
@@ -997,48 +1020,42 @@ export function findLoops(doc: SketchDoc, solve: SolveResult | null): Loop[] {
   return loops;
 }
 
-/** The loop under a position: the smallest one containing it. */
-export function loopAt(loops: readonly Loop[], pos: readonly [number, number]): Loop | null {
-  let best: Loop | null = null;
-  for (const loop of loops) if (pointInPolygon(pos, loop.polygon) && (!best || loop.area < best.area)) best = loop;
-  return best;
-}
+/** One face of a face sketch as the editor draws and labels it: the name it keeps, its outer loop and the loops directly inside it
+ * (its holes). */
+export type FaceRegion = { ref: FaceRef; outer: Loop; holes: Loop[] };
 
-export type Choice = { outer: string | null; inner: string[]; chosen: boolean };
-
-/** The loops chosen as outer profile and holes, kept across edits by identity; an unchosen outer defaults to the largest loop. */
-export function reconcileChoice(choice: Choice, loops: readonly Loop[]): Choice {
-  const keys = new Set(loops.map((l) => l.key));
-  let outer = choice.outer && keys.has(choice.outer) ? choice.outer : null;
-  if (!outer && !choice.chosen && loops.length) outer = [...loops].sort((a, b) => b.area - a.area)[0].key;
-  const inner = choice.inner.filter((k) => keys.has(k) && k !== outer);
-  return outer === choice.outer && inner.length === choice.inner.length ? choice : { ...choice, outer, inner };
-}
-
-/** The initial choice of an existing document: its profile and inner indices resolved to loops. */
-export function choiceFromDoc(doc: SketchDoc, loops: readonly Loop[]): Choice {
-  const byIndex = (i: number) => loops.find((l) => l.index === i)?.key ?? null;
-  return { outer: byIndex(doc.profile), inner: doc.inner.map(byIndex).filter((k): k is string => Boolean(k)), chosen: doc.points.length > 0 };
-}
-
-/** The profile / inner indices a choice means, for the loops the server listed. */
-export function choiceToIndices(choice: Choice, loops: readonly Loop[]): { profile: number; inner: number[] } {
-  const index = (key: string | null) => loops.find((l) => l.key === key)?.index ?? null;
-  const profile = index(choice.outer);
-  return {
-    profile: profile ?? 0,
-    inner: choice.inner.map(index).filter((i): i is number => i !== null),
-  };
-}
-
-/** Click or shift-click on a loop: a click makes it the outer profile, shift toggles it as a hole. */
-export function pickLoop(choice: Choice, key: string, shift: boolean): Choice {
-  if (shift) {
-    if (key === choice.outer) return choice;
-    const inner = choice.inner.includes(key) ? choice.inner.filter((k) => k !== key) : [...choice.inner, key];
-    return { ...choice, inner, chosen: true };
+/** The faces a face sketch makes: the document's `faces` whose outer loop this solve lists as a closed profile, in the document's
+ * order.  Every region is a face: none is chosen, none left out (a loop is the outer loop of one, or a hole of one). */
+export function faceRegions(doc: SketchDoc, solve: SolveResult | null): FaceRegion[] {
+  if (doc.output === "wire") return [];
+  const loops = new Map(findLoops(doc, solve).map((loop) => [loop.id, loop]));
+  const out: FaceRegion[] = [];
+  for (const ref of doc.faces ?? []) {
+    const outer = loops.get(ref.id);
+    if (!outer) continue; // a result older than the document
+    out.push({ ref, outer, holes: ref.holes.map((id) => loops.get(id)).filter((loop): loop is Loop => loop !== undefined) });
   }
-  return { outer: key, inner: choice.inner.filter((k) => k !== key), chosen: true };
+  return out;
+}
+
+/** Where a face's number is written (screen px): the first spot, searching down from the top edge of its outline, that lies in the
+ * face and not in one of its holes; the middle of the outline when there is none. */
+export function faceLabelSpot(outer: readonly [number, number][], holes: readonly (readonly [number, number][])[]): { x: number; y: number } {
+  const xs = outer.map((p) => p[0]);
+  const ys = outer.map((p) => p[1]);
+  const left = Math.min(...xs);
+  const right = Math.max(...xs);
+  const top = Math.min(...ys);
+  const bottom = Math.max(...ys);
+  const middle = (left + right) / 2;
+  const free = (x: number, y: number) => pointInPolygon([x, y], outer as [number, number][]) && !holes.some((hole) => pointInPolygon([x, y], hole as [number, number][]));
+  for (let y = top + 14; y <= bottom - 4; y += 5) {
+    for (const share of [0, -0.12, 0.12, -0.24, 0.24, -0.36, 0.36]) {
+      const x = middle + share * (right - left);
+      if (free(x, y) && free(x - 6, y - 8) && free(x + 6, y - 8) && free(x, y + 4)) return { x, y };
+    }
+  }
+  return { x: middle, y: (top + bottom) / 2 };
 }
 
 // -- constraint anchors --------------------------------------------------------------------------------------------------
