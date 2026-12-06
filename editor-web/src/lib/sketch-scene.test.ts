@@ -15,6 +15,7 @@ import {
   stableStringify,
   toggleHidden,
   withParamValues,
+  wireSummary,
   writeHidden,
 } from "@/lib/sketch-scene";
 
@@ -47,6 +48,36 @@ describe("the sketches of the notebook", () => {
   it("keys the document so an unchanged one has the same key and a changed one another", () => {
     expect(infos[0].key).toBe(sketchInfos(features)[0].key);
     expect(infos[0].key).not.toBe(infos[1].key);
+  });
+});
+
+describe("a wire sketch is its loops", () => {
+  const circles = (): SketchDoc => ({
+    ...emptyDoc(),
+    output: "wire",
+    points: [0, 1, 2, 3].map((i) => ({ id: `c${i}`, x: 30 * i, y: 0 })),
+    entities: [0, 1, 2, 3].map((i) => ({ id: `k${i}`, kind: "circle" as const, center: `c${i}`, radius: 5 })),
+    loops: [0, 1, 3].map((i) => ({ id: `k${i}`, name: `loop${i + 1}` })),
+    loop_next: 5,
+  });
+  const names = ["rings_loop1", "rings_loop2", "rings_loop4"];
+  const features = [
+    row("c1", "rings", "sketch", { sketch: circles() }, names),
+    { ...row("c2", "tube", "op.loft_rsolid", { profiles: ["rings_loop1", "rings_loop2"] }, ["tube"]), reads: ["rings_loop1", "rings_loop2"] },
+  ];
+
+  it("has no variable of its own: it is known by its slug and lists the wire variable and number of each loop", () => {
+    const [info] = sketchInfos(features);
+    expect(info.name).toBe("rings");
+    expect(info.loops).toEqual([{ name: "rings_loop1", label: "1" }, { name: "rings_loop2", label: "2" }, { name: "rings_loop4", label: "4" }]); // a number is never reused
+    expect(info.usedBy).toEqual(["tube"]);
+  });
+  it("fills no outline, and says how many loops and chains it makes", () => {
+    const solve = { status: "solved", points: {}, scalars: {}, entities: {}, profiles: [0, 1, 3].map((i) => ({ index: i, id: `k${i}`, kind: "circle", closed: true, entity_ids: [`k${i}`], reversed: [] })) } as unknown as SolveResult;
+    expect(sketchShape(circles(), solve).regions).toEqual([]);
+    expect(wireSummary([{ closed: true }, { closed: true }, { closed: true }, { closed: true }])).toBe("4 closed loops");
+    expect(wireSummary([{ closed: true }, { closed: false }])).toBe("1 closed loop, 1 open chain");
+    expect(wireSummary([])).toBeNull();
   });
 });
 

@@ -436,9 +436,9 @@ function SketchEditorView({
     if (editor.error) return editor.error;
     if (!editor.fresh) return t("solving the sketch…");
     if (editor.doc.output === "wire") {
-      if (!editor.wire) {
+      if (editor.wires.length === 0) {
         const why = editor.result?.unusable?.[0];
-        return why ? t("no profile for the wire: {{why}}", { why }) : t("draw a chain of lines, arcs or splines (or a closed loop): the wire needs a profile");
+        return why ? t("no loop or chain for the wire: {{why}}", { why }) : t("draw a chain of lines, arcs or splines (or a closed loop): a wire sketch needs at least one");
       }
     } else if (editor.loops.length === 0) {
       const why = editor.result?.unusable?.[0];
@@ -546,8 +546,8 @@ function SketchEditorView({
   );
 }
 
-/** Face or wire: what the sketch becomes, and for a wire which profile (a closed loop or an open chain, as the SDK lists them;
- * a click inside a loop picks it too). */
+/** Face or wire: what the sketch becomes.  A face is made of one chosen profile; a wire sketch makes every loop and chain it has,
+ * each a wire of its own (nothing to choose). */
 function OutputChoice({ editor }: { editor: ReturnType<typeof useSketchEditor> }) {
   const wire = editor.doc.output === "wire";
   const tab = "h-7 px-2 text-[10px] font-bold uppercase tracking-[0.08em] aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:bg-accent aria-pressed:hover:bg-primary";
@@ -557,26 +557,10 @@ function OutputChoice({ editor }: { editor: ReturnType<typeof useSketchEditor> }
         <button type="button" className={tab} aria-pressed={!wire} data-output="face" title={t("Face (closed profile): what extrude, revolve and cut take")} onClick={() => editor.setOutput("face")}>
           {t("face")}
         </button>
-        <button type="button" className={tab} aria-pressed={wire} data-output="wire" title={t("Wire (path / profile curve): an open chain or a closed loop, for a sweep path or a loft section")} onClick={() => editor.setOutput("wire")}>
+        <button type="button" className={tab} aria-pressed={wire} data-output="wire" title={t("Wires (paths / profile curves): every closed loop and open chain of the sketch is a wire of its own, for a sweep path or a loft section")} onClick={() => editor.setOutput("wire")}>
           {t("wire")}
         </button>
       </span>
-      {wire && editor.wires.length > 0 && (
-        <select
-          aria-label={t("Profile of the wire")}
-          data-testid="sketch-wire-profile"
-          className="h-7 max-w-44 border-2 border-input bg-background px-1 text-[11px]"
-          value={editor.wire?.key ?? ""}
-          onChange={(event) => editor.setWireKey(event.target.value)}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {editor.wires.map((w) => (
-            <option key={w.key} value={w.key}>
-              {w.index}: {w.closed ? t("loop") : t("chain")} {w.entities.join(", ")}
-            </option>
-          ))}
-        </select>
-      )}
     </span>
   );
 }

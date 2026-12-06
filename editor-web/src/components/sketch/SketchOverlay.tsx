@@ -10,6 +10,7 @@ import { splinePath,
   formatValue,
   gridStep,
   isDimensional,
+  loopLabel,
   sampleArc,
   type SketchDoc,
 } from "@/lib/sketch";
@@ -221,8 +222,8 @@ export function SketchOverlay({
   // Fillet and chamfer: the corner under the cursor (or the one being valued) shows its point and both lines.
   const corner = editor.cornerBox?.corner ?? editor.cornerHover;
   const cornerLines = new Set<string>(corner ? [corner.a, corner.b] : editor.pendingLine ? [editor.pendingLine] : []);
-  // A wire sketch: the entities of the chosen profile are drawn as the wire.
-  const wireIds = new Set(editor.wire?.entities ?? []);
+  // A wire sketch: the entities of every loop and chain are drawn as the wire set (each is a wire of its own).
+  const wireIds = new Set(editor.wires.flatMap((w) => w.entities));
   const strokeOf = (id: string, construct?: boolean) => {
     if (editor.flash.has(id)) return NAME;
     if (cutting && hover?.id === id) return FAIL;
@@ -609,8 +610,8 @@ export function SketchOverlay({
           <path d={editor.faceEdges.map((seg) => polyline(seg)).join(" ")} stroke={NAME} strokeWidth={1.6} opacity={0.55} fill="none" pointerEvents="none" data-face-edges={editor.faceEdges.length} />
         )}
         {loops.map((loop) => {
-          const wireMode = doc.output === "wire"; // a wire sketch fills the loop it makes the wire of, and has no holes
-          const isOuter = wireMode ? loop.key === editor.wire?.key : loop.key === choice.outer;
+          const wireMode = doc.output === "wire"; // a wire sketch has no outline and no holes: every loop is a wire
+          const isOuter = !wireMode && loop.key === choice.outer;
           const isInner = !wireMode && choice.inner.includes(loop.key);
           // with several loops, the outline and the holes say so on the canvas: which shape is which, not a number
           // placed off the middle (where a hole or a centre point usually is): the outline's under its top edge, a hole's just
@@ -629,8 +630,8 @@ export function SketchOverlay({
             <g key={loop.key} pointerEvents="none">
               <path
                 d={polyline(loop.polygon, true)}
-                fill={isOuter ? FOCUS : isInner ? NAME : MUTED}
-                fillOpacity={isOuter ? 0.28 : isInner ? 0.36 : 0.1}
+                fill={isOuter ? FOCUS : isInner || wireMode ? NAME : MUTED}
+                fillOpacity={isOuter ? 0.28 : isInner ? 0.36 : wireMode ? 0.12 : 0.1}
                 stroke="none"
                 data-loop={loop.key}
                 data-role={isOuter ? "outer" : isInner ? "hole" : "loop"}
@@ -691,6 +692,33 @@ export function SketchOverlay({
               <path d={d} stroke={HALO} strokeWidth={picked ? 6.5 : 5} opacity={0.85} strokeDasharray={dash} />
               <path d={d} stroke={strokeOf(e.id, e.construction)} strokeWidth={picked ? 3 : projected ? 2.6 : 2.2} strokeDasharray={dash} />
             </g>
+          );
+        })}
+        {editor.wires.map((w) => {
+          // every loop and chain carries its number (the one in the name of its variable): a closed loop's under its top edge, a
+          // chain's beside its middle
+          const screen = w.outline.map(([u, v]) => project(u, v)).filter((p): p is NonNullable<typeof p> => p !== null);
+          if (!screen.length) return null;
+          const at = w.closed
+            ? { x: (Math.min(...screen.map((p) => p[0])) + Math.max(...screen.map((p) => p[0]))) / 2, y: Math.min(...screen.map((p) => p[1])) + 15 }
+            : { x: screen[Math.floor(screen.length / 2)][0], y: screen[Math.floor(screen.length / 2)][1] - 9 };
+          return (
+            <text
+              key={`wire-${w.ref.name}`}
+              x={at.x}
+              y={at.y}
+              fill={NAME}
+              fontSize={12}
+              fontWeight={700}
+              textAnchor="middle"
+              stroke={HALO}
+              strokeWidth={3}
+              paintOrder="stroke"
+              pointerEvents="none"
+              data-wire-label={w.ref.name}
+            >
+              {loopLabel(w.ref)}
+            </text>
           );
         })}
         {doc.points.map((p) => {

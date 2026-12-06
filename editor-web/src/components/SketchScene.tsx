@@ -74,7 +74,7 @@ export function SketchScene({
     () =>
       infos.flatMap((info) => {
         const solved = shapes.get(info.name);
-        return solved ? [{ name: info.name, plane: info.doc.plane, shape: solved.shape, used: info.usedBy.length > 0 }] : [];
+        return solved ? [{ name: info.name, plane: info.doc.plane, shape: solved.shape, used: info.usedBy.length > 0, pickable: info.doc.output !== "wire" }] : [];
       }),
     [infos, shapes],
   );

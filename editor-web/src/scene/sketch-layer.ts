@@ -22,6 +22,8 @@ export type LayerSketch = {
   shape: SketchShape;
   /** Consumed by an extrude, revolve, cut or boss: drawn dimmer. */
   used: boolean;
+  /** False for a wire sketch: it is drawn, but a click picks one of its loops (a wire value drawn by the curve layer), never the sketch. */
+  pickable?: boolean;
 };
 
 export type LayerInk = { curve: string; construction: string; selected: string; hover: string; fail: string; halo: string };
@@ -104,7 +106,7 @@ export class SketchLayer {
   /** What the viewport can pick right now: the visible sketches. */
   private pickables(): Pickable[] {
     return this.sketches
-      .filter((sketch) => this.visible(sketch.name))
+      .filter((sketch) => sketch.pickable !== false && this.visible(sketch.name))
       .map((sketch) => ({
         name: sketch.name,
         curves: sketch.shape.curves.filter((curve) => !curve.construction).map((curve) => curve.uv.map((uv) => toWorld(sketch.plane, uv))),

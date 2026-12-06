@@ -319,6 +319,18 @@ describe("document round trip", () => {
     expect(normalizeDoc({ plane: "XZ", profile: 2, inner: [0, "x"], points: [{ id: "a", x: 1, y: 2 }] })).toMatchObject({ plane: "XZ", profile: 2, inner: [0], fully_constrained: false });
     expect(normalizeDoc({ plane: "QQ" }).plane).toBe("XY");
   });
+  it("sends a wire document with its loops and no profile, a face document with its profile and no loops", () => {
+    const wire = normalizeDoc({ output: "wire", profile: 3, inner: [1], loops: [{ id: "k0", name: "loop2" }, { id: "k1", name: "first" }, { id: 7 }], points: [{ id: "a", x: 0, y: 0 }] });
+    expect(wire.loops).toEqual([{ id: "k0", name: "loop2" }]); // only well-formed loops
+    expect(wire.loop_next).toBe(3); // above the highest number in use
+    const sent = docToJson(wire) as unknown as Record<string, unknown>;
+    expect("profile" in sent || "inner" in sent).toBe(false);
+    expect(sent.loops).toEqual([{ id: "k0", name: "loop2" }]);
+    const face = docToJson({ ...normalizeDoc({ profile: 1 }), loops: [{ id: "k0", name: "loop1" }], loop_next: 2 }) as unknown as Record<string, unknown>;
+    expect(face.profile).toBe(1);
+    expect("loops" in face || "loop_next" in face).toBe(false);
+    expect(normalizeDoc(sent)).toEqual(wire);
+  });
   it("writes solved coordinates and circle radii back into the seeds", () => {
     const doc = addCircle(rectangle(), { x: 20, y: 10 }, { x: 23, y: 10 }, opts)!.doc;
     const next = applySolved(doc, result({ points: { p2: [41.00001, 0] }, entities: { c1: { radius: 4.25 } } }));

@@ -11,6 +11,7 @@ import {
   circleRadius,
   findLoops,
   isDimensional,
+  loopLabel,
   normalizeDoc,
   pointInPolygon,
   reconcileChoice,
@@ -19,6 +20,7 @@ import {
   type LoopShape,
   type SketchDoc,
   type SolveResult,
+  type WireLoop,
 } from "@/lib/sketch";
 import { planeLabel, planeToWorld, type Vec3 } from "@/lib/sketch-plane";
 import { refusedMessage } from "@/lib/words";
@@ -30,8 +32,11 @@ export const SKETCH_CONSUMERS = ["extrude_sketch", "revolve_sketch", "cut_sketch
 export const isSketchConsumer = (spec: string | undefined | null): boolean => Boolean(spec) && (SKETCH_CONSUMERS as readonly string[]).includes(spec as string);
 
 export type SketchInfo = {
-  /** What a profile slot names (the body the sketch cell makes). */
+  /** What a profile slot names (the face the sketch cell makes); for a wire sketch, which has no variable of its own, its slug. */
   name: string;
+  /** A wire sketch's loops and chains: the wire variable each is bound to (what a loft or a sweep names) and its number. Empty
+   * for a face sketch. */
+  loops: { name: string; label: string }[];
   slug: string;
   cell: string;
   doc: SketchDoc;
@@ -50,20 +55,31 @@ export function sketchInfos(features: readonly FeatureRow[]): SketchInfo[] {
   const out: SketchInfo[] = [];
   for (const feature of features) {
     if (feature.gui?.spec !== "sketch") continue;
-    const name = feature.makes[0] ?? feature.slug;
     const doc = normalizeDoc((feature.gui.values ?? {}).sketch);
+    const wire = doc.output === "wire";
+    const name = wire ? feature.slug : (feature.makes[0] ?? feature.slug);
+    const loops = wire ? feature.makes.map((variable) => ({ name: variable, label: loopLabelOf(doc, feature.slug, variable) })) : [];
     out.push({
       name,
+      loops,
       slug: feature.slug,
       cell: feature.cell,
       doc,
       key: docKey(doc),
-      usedBy: consumers.filter((other) => [name, feature.slug].includes(String(other.gui?.values?.profile ?? ""))).map((other) => other.slug),
+      usedBy: wire
+        ? features.filter((other) => other.cell !== feature.cell && other.reads.some((read) => feature.makes.includes(read))).map((other) => other.slug)
+        : consumers.filter((other) => [name, feature.slug].includes(String(other.gui?.values?.profile ?? ""))).map((other) => other.slug),
       built: feature.makes.length > 0,
       status: feature.status,
     });
   }
   return out;
+}
+
+/** The number a loop variable of a wire sketch is labelled with (the number in its name: ``rings_loop3`` is 3). */
+function loopLabelOf(doc: SketchDoc, slug: string, variable: string): string {
+  const loop = (doc.loops ?? []).find((item) => `${slug}_${item.name}` === variable);
+  return loop ? loopLabel(loop) : variable;
 }
 
 /** The sketch as the model builds it: each driving dimension takes its slider's current value, which may be a value tried in
@@ -221,7 +237,7 @@ export function sketchShape(doc: SketchDoc, solve: SolveResult | null, state: { 
   const loops = findLoops(doc, usable);
   let choice = choiceFromDoc(doc, loops);
   if (!choice.outer) choice = reconcileChoice({ outer: null, inner: [], chosen: false }, loops);
-  const outer = loops.find((loop) => loop.key === choice.outer);
+  const outer = doc.output === "wire" ? undefined : loops.find((loop) => loop.key === choice.outer); // a wire sketch has no filled outline
   const regions: Region[] = outer ? [{ outer: outer.polygon, holes: choice.inner.map((key) => loops.find((loop) => loop.key === key)?.polygon).filter((poly): poly is UV[] => Boolean(poly)) }] : [];
   return { curves, regions, loopCount: loops.length, loops: loops.map((loop) => ({ index: loop.index, shape: loop.shape })), failed: Boolean(state.failed) || solve?.status === "failed", pending: Boolean(state.pending), extent: extentOf(curves) };
 }
@@ -269,6 +285,18 @@ export function profileSummary(doc: Pick<SketchDoc, "profile" | "inner">, loops:
   return t("outline: {{outer}}; holes: {{holes}}", { outer: shapeWord(outer.shape), holes });
 }
 
+/** What a wire sketch makes, counted in words: "4 closed loops", "2 closed loops, 1 open chain" (null with none: nothing drawn that
+ * is a loop or a chain yet). */
+export function wireSummary(wires: readonly Pick<WireLoop, "closed">[]): string | null {
+  const loops = wires.filter((w) => w.closed).length;
+  const chains = wires.length - loops;
+  const parts = [
+    loops === 1 ? t("1 closed loop") : loops > 1 ? t("{{count}} closed loops", { count: loops }) : null,
+    chains === 1 ? t("1 open chain") : chains > 1 ? t("{{count}} open chains", { count: chains }) : null,
+  ].filter((part): part is string => part !== null);
+  return parts.length ? parts.join(t(", ")) : null;
+}
+
 /** The centre of the sketch's extent in the world (mm), or the plane's origin. */
 export function sketchCentre(doc: Pick<SketchDoc, "plane">, shape: Pick<SketchShape, "extent"> | null): Vec3 {
   const e = shape?.extent;
@@ -285,7 +313,9 @@ export function describeSketch(info: SketchInfo, shape: SketchShape | null, solv
     { label: t("geometry"), value: parts.join(", ") + (construction ? `, ${t("{{count}} construction", { count: construction })}` : "") },
     { label: t("constraints"), value: String(info.doc.constraints.length) },
     { label: t("solve"), value: solve ? t("{{status}}, {{dof}} degrees of freedom", { status: t(solve.status), dof: solve.dof }) : shape?.failed ? t("failed") : t("pending") },
-    { label: t("profile"), value: (shape ? profileSummary(info.doc, shape.loops) : null) ?? t("no closed loop yet") },
+    info.loops.length > 0 || info.doc.output === "wire"
+      ? { label: t("wires"), value: info.loops.length ? info.loops.map((loop) => `${loop.label} (${loop.name})`).join(", ") : t("no loop or chain yet") }
+      : { label: t("profile"), value: (shape ? profileSummary(info.doc, shape.loops) : null) ?? t("no closed loop yet") },
     { label: t("used by"), value: info.usedBy.length ? info.usedBy.join(", ") : t("nothing yet") },
   ];
   if (shape?.extent) rows.push({ label: t("size"), value: `${(shape.extent.max[0] - shape.extent.min[0]).toFixed(1)} x ${(shape.extent.max[1] - shape.extent.min[1]).toFixed(1)} mm` });

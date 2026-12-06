@@ -46,7 +46,7 @@ import {
   type SketchOutput,
   type SolveResult,
   type Spot,
-  wireProfiles,
+  wireLoops,
 } from "@/lib/sketch";
 import {
   applyEdit,
@@ -260,33 +260,22 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [choice, loopKey, drag, doc.profile, doc.inner, doc.output]);
 
-  // A wire is made of one profile, a closed loop or an open chain, followed across edits by its key like a loop.  Unchosen,
-  // it is the first open chain (a path is what a wire is usually for), else the first profile.
-  const wires = useMemo(() => wireProfiles(result), [result]);
-  const wireList = wires.map((w) => `${w.key}:${w.index}`).join("|");
-  const [wireKey, setWireKey] = useState<string | null>(null);
-  const wireReady = useRef(false);
+  // A wire sketch makes every closed loop and open chain it has: none is chosen.  The document lists them with the names they
+  // keep (loop1, loop2 ...); each solve answers with that list brought up to date (new loops numbered, vanished ones dropped,
+  // names never reused), and the document follows it, so the cell and the labels on the canvas agree.
+  const wires = useMemo(() => wireLoops(doc, result), [doc, result]);
   useEffect(() => {
-    if (drag || !result || doc.output !== "wire") return;
-    let key = wireKey;
-    if (!wireReady.current) {
-      wireReady.current = true;
-      key = wires.find((w) => w.index === docRef.current.profile)?.key ?? null;
-    }
-    if (!key || !wires.some((w) => w.key === key)) key = (wires.find((w) => !w.closed) ?? wires[0])?.key ?? null;
-    if (key !== wireKey) setWireKey(key);
-    const index = wires.find((w) => w.key === key)?.index ?? 0;
     const d = docRef.current;
-    if (d.profile !== index || d.inner.length) commit({ ...d, profile: index, inner: [] }, false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [wireList, doc.output, drag, wireKey, doc.profile]);
-  const wire = doc.output === "wire" ? (wires.find((w) => w.key === wireKey) ?? null) : null;
-  /** Face or wire: what the sketch cell makes (switching back to a face picks the chosen loop again). */
+    if (drag || !solve || solve.for !== d || d.output !== "wire" || !solve.result.loops || solve.result.loop_next === undefined) return;
+    const same = (d.loops ?? []).length === solve.result.loops.length && (d.loops ?? []).every((loop, i) => loop.id === solve.result.loops![i].id && loop.name === solve.result.loops![i].name);
+    if (!same || d.loop_next !== solve.result.loop_next) commit({ ...d, loops: solve.result.loops, loop_next: solve.result.loop_next }, false);
+  }, [solve, drag, commit]);
+  /** Face or wire: what the sketch cell makes.  A face has one chosen profile, a wire sketch makes all its loops. */
   const setOutput = useCallback((output: SketchOutput) => {
     const d = docRef.current;
     if ((d.output ?? "face") === output) return;
-    const { output: _old, ...rest } = d;
-    commit(output === "wire" ? { ...rest, output: "wire" } : rest);
+    const { output: _old, loops: _loops, loop_next: _next, ...rest } = d;
+    commit(output === "wire" ? { ...rest, output: "wire", loops: [], loop_next: 1 } : rest);
   }, [commit]);
 
   // -- anchors and handles of B-splines in anchor form ---------------------------------------------------------------------
@@ -792,12 +781,7 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
         setEditNote({ tone: "fail", text: t("Missed the point by a little: click right on it to pick it.") });
         return "handled";
       }
-      if (loop && d.output === "wire") {
-        setWireKey(loop.key); // a closed loop as the wire
-        setSelection([]);
-        return "handled";
-      }
-      if (loop) {
+      if (loop && d.output !== "wire") {  // a wire sketch has no outline to choose: every loop is in
         let next = pickLoop(choice, loop.key, shiftKey);
         if (!shiftKey && next.outer !== choice.outer) {
           if (choiceBefore.current?.outer === loop.key) next = { ...choiceBefore.current, chosen: true }; // back, holes and all
@@ -1086,7 +1070,7 @@ export function useSketchEditor(initial: SketchDoc, modelPoints: readonly [numbe
     cornerHover, pendingLine, cornerBox, setCornerBox, submitCorner, projectOpen, setProjectOpen, openProject, projectSketch, projectFrom,
     doc, commit, undo, redo, edits, editNote, editBusy, flash, hoverEnd, runEdit, tool, chooseTool, selection, highlight, setHighlight, draft, cursor, hover, drag, box, setBox, result, error, auto, setAuto, snapOn,
     setSnapOn, construction, choice, pts, loops, applicable, blamed, fresh, crossings, finishSplineDraft: () => draft?.tool === "spline" && draft.points.length >= 2 && finishSpline(draft, false), entry,
-    wires, wire, setWireKey, setOutput, faceEdges,
+    wires, setOutput, faceEdges,
     anchorMode, anchorHover, toggleAnchorMode,
     roles, shown, hidden, convertTarget, convertSpline, insertAnchor, smoothSelection, pressingPen: () => pen.current !== null, setEntry, entryFields, submitEntry, failing, highlighted, fixedPoints, solved, badge, diagnostics, outer, hint, extents,
     openBox, applyConstraint, submitBox, deleteSelection, toggleConstruction, pointerDown, pointerMove, pointerUp, pointerLeave, key,

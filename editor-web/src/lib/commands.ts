@@ -147,6 +147,7 @@ export const CONTEXT_ACTIONS: Record<ContextKind, { id: string; label: string }[
     { id: "sweep_along", label: "Sweep" },
     { id: "ruled_surface", label: "Ruled surface" },
     { id: "loft_surface", label: "Loft surface" },
+    { id: "loft_solid", label: "Loft solid" },
     { id: "fill_curves", label: "Fill" },
     { id: "plane_from_curves", label: "Flat face" },
     { id: "gordon_surface", label: "Network surface" },
@@ -200,6 +201,7 @@ const WHEN: Record<string, (context: SelectionContext) => boolean> = {
   // surfaces from curves only
   ruled_surface: (c) => onlyCurves(c) && c.curves === 2,
   loft_surface: (c) => onlyCurves(c) && c.curves >= 2,
+  loft_solid: (c) => onlyCurves(c) && c.curves >= 2,
   fill_curves: (c) => onlyCurves(c) && c.curveLoop && !c.curveFlat,
   plane_from_curves: (c) => onlyCurves(c) && c.curveLoop && c.curveFlat,
   gordon_surface: (c) => onlyCurves(c) && c.curveNet,

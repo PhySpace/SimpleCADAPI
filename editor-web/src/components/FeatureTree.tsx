@@ -175,10 +175,14 @@ export type TreeSketches = {
   infos: readonly SketchInfo[];
   hidden: ReadonlySet<string>;
   selected: readonly string[];
+  /** The 3D curves picked: a wire sketch's loops are curves (one wire value each), and its row picks them all. */
+  curves: readonly string[];
   hover: string | null;
   onToggleHidden: (name: string) => void;
-  /** Pick a row (Ctrl/Cmd: add or take out); null clears the selection. */
+  /** Pick a row (Ctrl/Cmd: add or take out); null clears the selection.  A loop of a wire sketch is picked by its variable's name. */
   onSelect: (name: string | null, additive: boolean) => void;
+  /** Pick several curves at once (the loops of a wire sketch): Ctrl/Cmd adds them, or takes them out when all are picked. */
+  onSelectCurves: (names: string[], additive: boolean) => void;
   onHover: (name: string | null) => void;
 };
 
@@ -359,7 +363,8 @@ export function FeatureTree({
               const Icon = feature.gui ? FEATURE_ICONS[feature.gui.spec] : CODE_FEATURE_ICON;
               const sketch = sketches?.infos.find((info) => info.cell === feature.cell);
               const hiddenSketch = sketch ? sketches?.hidden.has(sketch.name) : false;
-              const selectedSketch = sketch ? sketches?.selected.includes(sketch.name) : false;
+              const loopNames = sketch?.loops.map((loop) => loop.name) ?? [];
+              const selectedSketch = sketch ? (loopNames.length > 0 ? loopNames.every((name) => sketches?.curves.includes(name)) : sketches?.selected.includes(sketch.name)) : false;
               const hoveredSketch = sketch ? sketches?.hover === sketch.name : false;
               // a step that is not a sketch: pointed at, its faces light up on the model
               const pinned = !sketch && show?.pinned === feature.cell;
@@ -389,6 +394,13 @@ export function FeatureTree({
                     if ((event.target as HTMLElement).closest("button")) return;
                     if (!sketch) {
                       show?.onPin(pinned ? null : feature.cell); // the shown row again: nothing shown
+                      return;
+                    }
+                    if (loopNames.length > 0) {
+                      // a wire sketch is its loops: the row picks every one of them (a loop alone is picked by its own button below)
+                      const held = sketches?.curves ?? [];
+                      if (!(event.ctrlKey || event.metaKey) && selectedSketch && held.length === loopNames.length) sketches?.onSelect(null, false);
+                      else sketches?.onSelectCurves(loopNames, event.ctrlKey || event.metaKey);
                       return;
                     }
                     const click = rowClick(sketch.name, sketches?.selected ?? [], event.ctrlKey || event.metaKey);
@@ -482,6 +494,30 @@ export function FeatureTree({
                       <Trash2 />
                     </Button>
                   </div>
+                  {sketch && sketch.loops.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1 pl-[22px]" data-testid={`sketch-loops-${sketch.slug}`}>
+                      <span className="text-[10px] text-muted-foreground">{t("wires")}</span>
+                      {sketch.loops.map((loop) => {
+                        const on = sketches?.curves.includes(loop.name);
+                        return (
+                          <button
+                            key={loop.name}
+                            type="button"
+                            data-loop={loop.name}
+                            aria-pressed={on}
+                            title={t("Pick this loop of {{sketch}}: the wire {{name}}", { sketch: sketch.slug, name: loop.name })}
+                            className={cn("h-5 min-w-5 border px-1 font-mono text-[10px] font-bold hover:bg-accent", on ? "border-focus text-focus" : "border-input text-name")}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              sketches?.onSelect(loop.name, event.ctrlKey || event.metaKey);
+                            }}
+                          >
+                            {loop.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {pinned && show?.found && show.found.faces === 0 && (
                     <p className="mt-1 pl-[22px] text-[11px] text-muted-foreground" data-testid="tree-no-faces">
                       {show.found.whole

@@ -262,6 +262,11 @@ export function App() {
   /** The 3D curves picked (with the sketches: the sketch selection mode picks both). */
   const [pickedCurves, setPickedCurves] = useState<string[]>([]);
   const [hoverCurve, setHoverCurve] = useState<string | null>(null);
+  // the loops of a wire sketch being edited are drawn by the sketch canvas: their lines and labels in the scene would double them
+  const shownCurves = useMemo(() => {
+    const editing = sketchSession?.mode === "edit" ? sketchList.find((info) => info.slug === sketchSession.name) : undefined;
+    return editing && editing.loops.length ? curves.filter((curve) => !editing.loops.some((loop) => loop.name === curve.name)) : curves;
+  }, [curves, sketchSession, sketchList]);
   /** The notebook's surfaces the preview shows (face and shell values no later cell builds on), and those picked. */
   const [surfaces, setSurfaces] = useState<string[]>([]);
   const surfacesRef = useRef(surfaces);
@@ -720,6 +725,22 @@ export function App() {
     setPickedSketches(kind === "sketch" ? pick : keep(false));
     setPickedCurves(kind === "curve" ? pick : keep(false));
     setPickedSurfaces(kind === "surface" ? pick : keep(false));
+  }, []);
+
+  /** Several curves at once, from the row of a wire sketch (its loops): they replace what was picked, or with Ctrl/Cmd join it, or
+   * leave it when all of them were already picked. */
+  const pickCurves = useCallback((names: string[], additive: boolean) => {
+    if (sketchingRef.current) return;
+    setBarNote(null);
+    setPicked((previous) => (previous.length ? [] : previous));
+    if (!additive) {
+      setPickedSketches((previous) => (previous.length ? [] : previous));
+      setPickedSurfaces((previous) => (previous.length ? [] : previous));
+    }
+    setPickedCurves((previous) => {
+      if (!additive) return names;
+      return names.every((name) => previous.includes(name)) ? previous.filter((name) => !names.includes(name)) : [...previous, ...names.filter((name) => !previous.includes(name))];
+    });
   }, []);
 
   // The notebook follows the selection: the server writes it as ql code into
@@ -1464,6 +1485,8 @@ export function App() {
         start("op.make_ruled_surface_rface", () => ({ edge_a: curvesPicked()[0], edge_b: curvesPicked()[1] }))),
       command("loft_surface", "Loft a surface through curves", "A smooth surface through the picked curves, in the order picked.", ["loft", "surface", "skin", "through"],
         start("op.loft_rshell", () => ({ sections: curvesPicked() }))),
+      command("loft_solid", "Loft a solid through curves", "A solid through the picked curves (wires: a closed loop each), in the order picked.", ["loft", "solid", "skin", "through", "sections"],
+        start("op.loft_rsolid", () => ({ profiles: curvesPicked() }))),
       command("fill_curves", "Fill a loop of curves", "A surface filling the closed loop the picked curves make.", ["fill", "patch", "surface", "boundary"],
         start("fill", () => ({ curves: loopOrder() }))),
       command("plane_from_curves", "Flat face from curves", "The flat face the picked curves bound (they make a closed loop in one plane).", ["face", "plane", "flat", "fill"],
@@ -1756,12 +1779,14 @@ export function App() {
       infos: sketchList,
       hidden: hiddenSketches,
       selected: pickedSketches,
+      curves: pickedCurves,
       hover: hoverSketch,
       onToggleHidden: toggleSketchHidden,
       onSelect: pickSketch,
+      onSelectCurves: pickCurves,
       onHover: setHoverSketch,
     }),
-    [sketchList, hiddenSketches, pickedSketches, hoverSketch, toggleSketchHidden, pickSketch],
+    [sketchList, hiddenSketches, pickedSketches, pickedCurves, hoverSketch, toggleSketchHidden, pickSketch, pickCurves],
   );
   const dialogSketches = useMemo(
     () => ({ infos: sketchList, shapes: sketchShapes, picked: pickedSketches.length === 1 ? pickedSketches[0] : null, onPreview: setPushArrow }),
@@ -2085,8 +2110,8 @@ export function App() {
                 />
                 {viewRef.current && workplanes.length > 0 && <WorkplanePatches view={viewRef.current} workplanes={workplanes} active={activeWorkplane} />}
                 {needNotebook && <NewNotebookPrompt onCreate={(name) => handleCreate(name, "part")} onClose={() => setNeedNotebook(false)} />}
-                {viewRef.current && curves.length > 0 && (
-                  <CurveLines view={viewRef.current} curves={curves} selected={livePickedCurves} hover={hoverCurve} hoverEnabled={selectionMode === "sketch"} onHover={setHoverCurve} />
+                {viewRef.current && shownCurves.length > 0 && (
+                  <CurveLines view={viewRef.current} curves={shownCurves} selected={livePickedCurves} hover={hoverCurve} hoverEnabled={selectionMode === "sketch"} onHover={setHoverCurve} />
                 )}
                 {drawing && viewRef.current && (
                   <CurveDrawer

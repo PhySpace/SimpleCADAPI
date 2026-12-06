@@ -174,6 +174,8 @@ describe("curves and surfaces make surfaces and solids", () => {
     expect(whenFor("ruled_surface")?.(curves(2))).toBe(true);
     expect(whenFor("ruled_surface")?.(curves(3))).toBe(false);
     expect(whenFor("loft_surface")?.(curves(3))).toBe(true);
+    expect(whenFor("loft_solid")?.(curves(2))).toBe(true); // loop 1 of one sketch and loop 1 of another
+    expect(whenFor("loft_solid")?.(curves(1))).toBe(false);
     expect(whenFor("fill_curves")?.(curves(4, { curveLoop: true }))).toBe(true);
     expect(whenFor("plane_from_curves")?.(curves(4, { curveLoop: true, curveFlat: true }))).toBe(true);
     expect(whenFor("fill_curves")?.(curves(4, { curveLoop: true, curveFlat: true }))).toBe(false);
