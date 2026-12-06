@@ -119,7 +119,7 @@ def test_a_sketch_on_a_workplane_variable_writes_plane_equals_the_variable():
     # the cell runs on the notebook's workplane, wherever it is now (not the frame in the document)
     scope = {"scad": scad, "wp_top": scad.make_workplane_rworkplane((0, 0, 12))}
     _run(rendered, scope)
-    x0, y0, z0, x1, y1, z1 = scope["boss"]._bounds()
+    x0, y0, z0, x1, y1, z1 = scope["boss_face1"]._bounds()
     assert abs(z0 - 12) < 1e-6 and abs(z1 - 12) < 1e-6
     for bad in ("not a name", "class", 3):
         with pytest.raises(S.SketchError):
@@ -166,7 +166,7 @@ def test_a_sketch_drawn_on_a_face_through_its_workplane_follows_the_face_when_th
             scope["base"] = base
             _run(plane, scope)
             _run(sketch, scope)
-        return scope["boss"]._bounds()
+        return scope["boss_face1"]._bounds()
 
     here = sketch_bounds(scad.make_box_rsolid(10.0, 20.0, 5.0, tag_prefix="base"))
     moved = sketch_bounds(scad.make_box_rsolid(10.0, 20.0, 8.0, (44.0, 0.0, 0.0), tag_prefix="base"))

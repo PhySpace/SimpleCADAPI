@@ -87,7 +87,7 @@ def test_a_sketch_on_a_face_frame_extrudes_along_its_normal():
         sketch = F.render_feature("sketch", "outline", {"sketch": doc}, bodies={})
         exec("\n".join(sketch.params), scope)
         exec(sketch.feature, scope)
-        extrude = F.render_feature("extrude_sketch", "tab", {"profile": "outline", "direction": "normal", "distance": 4.0}, bodies={"outline": "face"}, env={"profile_normals": {"outline": S.plane_normal(S.validate(doc)["plane"])}})
+        extrude = F.render_feature("extrude_sketch", "tab", {"profile": "outline_face1", "direction": "normal", "distance": 4.0}, bodies={"outline_face1": "face"}, env={"profile_normals": {"outline_face1": S.plane_normal(S.validate(doc)["plane"])}})
         exec("\n".join(extrude.params), scope)
         exec(extrude.feature, scope)
         center = scope["tab"].get_center()
@@ -175,9 +175,43 @@ def test_a_wire_sketch_exposes_every_loop_under_a_name_that_is_never_renumbered(
     assert answer["loops"] == final["loops"] and answer["loop_next"] == 6
 
 
-def test_a_face_sketch_keeps_its_profile_and_has_no_loops():
-    face = S.validate({**_circles(2), "output": "face", "profile": 1, "loops": [{"id": "k0", "name": "loop1"}]})
-    assert face["profile"] == 1 and face["inner"] == [] and "loops" not in face and "output" not in face
+def _layout(*, rects=(), circles=(), chain=False) -> dict:
+    """A face sketch of axis-parallel rectangles ``(x0, y0, x1, y1)`` (four lines each, ids ``r<i>l<j>``) and free circles
+    ``(x, y, radius)`` (ids ``k<i>``), and optionally an open chain far away."""
+    doc: dict = {"plane": "XY", "points": [], "entities": [], "constraints": []}
+    for i, (x0, y0, x1, y1) in enumerate(rects):
+        corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+        doc["points"] += [{"id": f"r{i}p{j}", "x": float(x), "y": float(y)} for j, (x, y) in enumerate(corners)]
+        doc["entities"] += [{"id": f"r{i}l{j}", "kind": "line", "start": f"r{i}p{j}", "end": f"r{i}p{(j + 1) % 4}"} for j in range(4)]
+    for i, (x, y, radius) in enumerate(circles):
+        doc["points"].append({"id": f"c{i}", "x": float(x), "y": float(y)})
+        doc["entities"].append({"id": f"k{i}", "kind": "circle", "center": f"c{i}", "radius": float(radius)})
+    if chain:
+        doc["points"] += [{"id": "a", "x": 500.0, "y": 0.0}, {"id": "b", "x": 520.0, "y": 0.0}, {"id": "c", "x": 520.0, "y": 20.0}]
+        doc["entities"] += [{"id": "m1", "kind": "line", "start": "a", "end": "b"}, {"id": "m2", "kind": "line", "start": "b", "end": "c"}]
+    return doc
+
+
+def _faces_of(doc: dict) -> list[tuple[str, list[str]]]:
+    return [(face["name"], face["holes"]) for face in S.validate_current(doc)["faces"]]
+
+
+def test_a_face_sketch_names_its_faces_and_has_no_profile_or_loops():
+    face = S.validate({**_circles(2), "output": "face", "profile": 1, "inner": [0], "loops": [{"id": "k0", "name": "loop1"}]})
+    assert face["faces"] == [] and face["face_next"] == 1  # nothing chosen: the list is filled from a solve
+    assert not {"profile", "inner", "loops", "loop_next", "output"} & set(face)
+    good = S.validate({**_circles(2), "output": "face", "faces": [{"id": "k0", "name": "face2", "holes": ["k1"]}]})
+    assert good["faces"] == [{"id": "k0", "name": "face2", "holes": ["k1"]}] and good["face_next"] == 3
+    for bad, message in (
+        ([{"id": "k0", "name": "first", "holes": []}], "faceN"),
+        ([{"id": "k0", "name": "face1", "holes": []}, {"id": "k1", "name": "face1", "holes": []}], "listed twice"),
+        ([{"id": "k0", "name": "face1", "holes": ["k0"]}], "holes of"),
+        ([{"id": "k0", "name": "face1", "holes": ["k1", "k1"]}], "holes of"),
+    ):
+        with pytest.raises(S.SketchError, match=message):
+            S.validate({**_circles(2), "output": "face", "faces": bad})
+    with pytest.raises(S.SketchError, match="face_next"):
+        S.validate({**_circles(1), "output": "face", "faces": [{"id": "k0", "name": "face3", "holes": []}], "face_next": 2})
     with pytest.raises(S.SketchError, match="loopN"):
         S.validate({**_circles(1), "loops": [{"id": "k0", "name": "first"}]})
     with pytest.raises(S.SketchError, match="listed twice"):
@@ -233,3 +267,123 @@ def test_the_feature_list_offers_each_loop_of_a_wire_sketch_as_a_wire_of_its_own
     assert snap["bodies"] == [{"name": name, "produces": "wire"} for name in names]
     assert snap["features"][0]["makes"] == names and snap["profiles"] == []  # a wire sketch is no profile of a solid
     assert "profiles" not in snap["defaults"]["op.loft_rsolid"]  # the sections of a loft are chosen, not guessed
+
+
+# ---- face sketches: one face per region ------------------------------------------------------------------------------------
+
+
+def _run_cell(slug: str, doc: dict) -> dict:
+    rendered = F.render_feature("sketch", slug, {"sketch": doc}, bodies={})
+    scope: dict = {"scad": scad}
+    exec("\n".join(rendered.params), scope)  # noqa: S102 - the code under test is ours
+    exec(rendered.feature, scope)  # noqa: S102
+    return scope
+
+
+def test_four_separate_circles_are_four_faces_each_its_own_variable():
+    doc = {**_circles(4), "output": "face"}
+    assert _faces_of(doc) == [("face1", []), ("face2", []), ("face3", []), ("face4", [])]
+    scope = _run_cell("dots", doc)
+    faces = [scope[f"dots_face{i}"] for i in range(1, 5)]
+    assert all(isinstance(face, scad.Face) for face in faces) and "dots" not in scope  # no variable stands for the sketch itself
+    assert all(face.get_area() == pytest.approx(3.141592653589793 * 25, rel=1e-6) for face in faces)
+    # each is extruded on its own: four solids with the same volume (the features that take a face take one)
+    with scad.GraphSession(graph_id="four-dots"):
+        scope = _run_cell("dots", doc)
+        volumes = [scad.extrude_rsolid(profile=scope[f"dots_face{i}"], direction=(0, 0, 1), distance=4.0).get_volume() for i in range(1, 5)]
+    assert volumes == pytest.approx([3.141592653589793 * 25 * 4] * 4, rel=1e-6)
+
+
+def test_a_rectangle_with_two_circles_inside_is_one_face_with_two_holes():
+    doc = _layout(rects=[(0, 0, 100, 60)], circles=[(25, 30, 8), (70, 30, 10)])
+    assert _faces_of(doc) == [("face1", ["k0", "k1"])]  # the loops directly inside come by themselves; nobody marks a hole
+    scope = _run_cell("plate", doc)
+    plate = scope["plate_face1"]
+    assert plate.get_area() == pytest.approx(100 * 60 - 3.141592653589793 * (64 + 100), rel=1e-6)
+    assert [name for name in scope if name.startswith("plate_face")] == ["plate_face1"]
+    cell = F.render_feature("sketch", "plate", {"sketch": doc}, bodies={}).feature
+    assert '(sketch=_sketch, profile="r0l0", inner_profiles=["k0", "k1"]' in cell
+
+
+def test_a_loop_inside_a_hole_is_the_outer_loop_of_another_region():
+    doc = _layout(rects=[(0, 0, 100, 100)], circles=[(50, 50, 30), (50, 50, 10)])
+    # the SDK lists circles before chains, so the numbers follow its region order: the innermost circle first, the rectangle last
+    assert _faces_of(doc) == [("face1", []), ("face2", ["k0"])]
+    scope = _run_cell("target", doc)
+    assert scope["target_face1"].get_area() == pytest.approx(3.141592653589793 * 100, rel=1e-6)  # the circle inside the hole
+    assert scope["target_face2"].get_area() == pytest.approx(100 * 100 - 3.141592653589793 * 900, rel=1e-6)  # the rectangle minus the ring's circle
+
+
+def test_the_faces_are_the_sdks_regions_on_several_layouts():
+    """The document takes the nesting from the SDK (``inspect_sketch_rsketchprofiles()["regions"]``): the faces it lists are
+    exactly the faces ``make_faces_from_sketch_rfacelist`` makes, with the same areas."""
+    layouts = {
+        "nested": _layout(rects=[(0, 0, 100, 100)], circles=[(50, 50, 30), (50, 50, 10)]),
+        "side by side": _layout(rects=[(0, 0, 40, 40), (60, 0, 100, 40)], circles=[(20, 20, 5), (200, 0, 7)]),
+        "rect with holes": _layout(rects=[(0, 0, 100, 60)], circles=[(25, 30, 8), (70, 30, 10)]),
+        "rings": _layout(circles=[(0, 0, 50), (0, 0, 40), (0, 0, 30), (0, 0, 20), (150, 0, 10)]),
+        "with a chain": _layout(rects=[(0, 0, 40, 40)], circles=[(20, 20, 5)], chain=True),
+    }
+    for label, layout in layouts.items():
+        doc = S.validate_current(layout)
+        sketch = S.to_sketch(doc)
+        sdk = [face.get_area() for face in scad.make_faces_from_sketch_rfacelist(sketch=sketch)]
+        scope = _run_cell("probe", layout)
+        mine = [scope[f"probe_{face['name']}"].get_area() for face in doc["faces"]]
+        assert mine == pytest.approx(sdk, rel=1e-9), label
+        assert len(doc["faces"]) == len(scad.inspect_sketch_rsketchprofiles(sketch=sketch)["regions"]), label
+
+
+def test_a_face_keeps_its_name_while_its_outer_loop_stays_and_a_number_is_never_given_again():
+    doc = S.validate_current({**_layout(rects=[(0, 0, 100, 60)], circles=[(500, 0, 5)]), "output": "face"})
+    assert [(f["id"], f["name"]) for f in doc["faces"]] == [("k0", "face1"), ("r0l0", "face2")] and doc["face_next"] == 3
+    # a circle drawn inside the rectangle is a hole of its face, not a new face
+    holed = {**doc, "points": [*doc["points"], {"id": "h", "x": 30.0, "y": 30.0}], "entities": [*doc["entities"], {"id": "kh", "kind": "circle", "center": "h", "radius": 6.0}]}
+    after = S.validate_current(holed)
+    assert [(f["name"], f["holes"]) for f in after["faces"]] == [("face1", []), ("face2", ["kh"])] and after["face_next"] == 3
+    # a face deleted: the other keeps its name, and the number is not used again by the next one drawn
+    fewer = {**after, "points": [p for p in after["points"] if p["id"] != "c0"], "entities": [e for e in after["entities"] if e["id"] != "k0"]}
+    kept = S.validate_current(fewer)
+    assert [f["name"] for f in kept["faces"]] == ["face2"] and kept["face_next"] == 3
+    more = {**kept, "points": [*kept["points"], {"id": "n", "x": 300.0, "y": 0.0}], "entities": [*kept["entities"], {"id": "kn", "kind": "circle", "center": "n", "radius": 4.0}]}
+    final = S.validate_current(more)
+    assert sorted((f["id"], f["name"]) for f in final["faces"]) == [("kn", "face3"), ("r0l0", "face2")] and final["face_next"] == 4
+    # the solve says the same to a canvas that is still drawing
+    answer = S.solve(more)
+    assert answer["faces"] == final["faces"] and answer["face_next"] == 4
+
+
+def test_a_circle_drawn_around_a_face_makes_it_a_hole_and_its_name_is_gone_for_good():
+    doc = S.validate_current(_layout(circles=[(0, 0, 10)]))
+    assert [(f["id"], f["name"]) for f in doc["faces"]] == [("k0", "face1")]
+    around = {**doc, "points": [*doc["points"], {"id": "big", "x": 0.0, "y": 0.0}], "entities": [*doc["entities"], {"id": "kb", "kind": "circle", "center": "big", "radius": 30.0}]}
+    after = S.validate_current(around)  # the small circle is now a hole of the new region
+    assert [(f["id"], f["name"], f["holes"]) for f in after["faces"]] == [("kb", "face2", ["k0"])] and after["face_next"] == 3
+
+
+def test_a_sketch_with_no_region_yet_has_a_cell_that_defines_no_face():
+    for doc in ({"plane": "XY", "points": [], "entities": [], "constraints": []}, _layout(chain=True)):
+        rendered = F.render_feature("sketch", "blank", {"sketch": doc}, bodies={})
+        assert rendered.produces == "face" and "make_face_from_sketch_rface" not in rendered.feature
+        scope: dict = {"scad": scad}
+        exec(rendered.feature, scope)  # noqa: S102
+        assert not [name for name in scope if name.startswith("blank")]
+
+
+def test_the_feature_list_offers_each_face_of_a_sketch_as_a_profile_of_its_own():
+    from types import SimpleNamespace
+
+    from simplecadapi.editor.gui_features import FeatureService
+
+    doc = _layout(rects=[(0, 0, 100, 100)], circles=[(50, 50, 30), (50, 50, 10), (300, 0, 5)])
+    rendered = F.render_feature("sketch", "target", {"sketch": doc}, bodies={})
+    names = ["target_face1", "target_face2", "target_face3"]
+    state = SimpleNamespace(cells=[{"id": "c1", "code": rendered.feature}], notebook=None, workspace=None, value_kinds={name: "face" for name in names}, config=None)
+    snap = FeatureService(state).snapshot()
+    assert snap["features"][0]["makes"] == names
+    assert [(p["name"], p["sketch"], p["holes"], p["plane_label"], p["normal"]) for p in snap["profiles"]] == [
+        ("target_face1", "target", 0, "XY", "+z"),
+        ("target_face2", "target", 0, "XY", "+z"),
+        ("target_face3", "target", 1, "XY", "+z"),  # the rectangle, with the ring's circle as its hole
+    ]
+    assert snap["defaults"]["extrude_sketch"]["profile"] == "target_face1"  # a form not told which opens on the sketch's first face

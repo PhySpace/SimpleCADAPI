@@ -291,19 +291,26 @@ class FeatureService:
         faces = [name for name in order if bodies[name] == "face"]
         open_bodies = [name for name in solids if name not in consumed]
         profiles = []
+        first_face: dict[str, str] = {}  # a face -> the first face of its sketch (what a form opens with when it is not told which)
         for feature in features:
             gui = feature["gui"]
             if gui and gui["spec"] == "sketch" and feature["makes"] and sketch_doc.output_of(gui["values"].get("sketch") or {}) == "face":
-                plane = (gui["values"].get("sketch") or {}).get("plane", "XY")
-                profiles.append(
-                    {
-                        "name": feature["makes"][0],
-                        "plane": plane,
-                        "plane_label": plane if isinstance(plane, str) else (sketch_doc.plane_workplane(plane) or "face"),
-                        "normal": sketch_doc.PLANE_NORMALS.get(plane, "normal") if isinstance(plane, str) else "normal",
-                        "normal_vec": sketch_doc.plane_normal(plane),
-                    }
-                )
+                doc = gui["values"].get("sketch") or {}
+                plane = doc.get("plane", "XY")
+                holes = {sketch_doc.face_variable(feature["slug"], face): len(face.get("holes") or []) for face in doc.get("faces") or []}
+                for name in feature["makes"]:  # every region of the sketch is a profile of its own
+                    first_face[name] = feature["makes"][0]
+                    profiles.append(
+                        {
+                            "name": name,
+                            "sketch": feature["slug"],
+                            "holes": holes.get(name, 0),
+                            "plane": plane,
+                            "plane_label": plane if isinstance(plane, str) else (sketch_doc.plane_workplane(plane) or "face"),
+                            "normal": sketch_doc.PLANE_NORMALS.get(plane, "normal") if isinstance(plane, str) else "normal",
+                            "normal_vec": sketch_doc.plane_normal(plane),
+                        }
+                    )
         if product is None and len(open_bodies) == 1 and self._implicit_part():
             # no cell builds the Part: the runtime makes it from the one open body.  Several open solids have no product
             # yet (a Part holds exactly one solid): they are shown side by side and the author picks (use_as_product).
@@ -325,7 +332,7 @@ class FeatureService:
             ),
             "product": product,
             "connectors": self._connectors(cells, product),
-            "defaults": self._defaults(open_bodies, faces, [(name, bodies[name]) for name in order]),
+            "defaults": self._defaults(open_bodies, faces, [(name, bodies[name]) for name in order], first_face),
             "taken": sorted(taken),
             "undo": len(self._undo),
             "redo": len(self._redo),
@@ -342,10 +349,10 @@ class FeatureService:
         return assembly_doc.parse_connectors(code)
 
     @staticmethod
-    def _defaults(open_bodies: list[str], faces: list[str], made: list[tuple[str, str]] = ()) -> dict[str, dict[str, Any]]:
+    def _defaults(open_bodies: list[str], faces: list[str], made: list[tuple[str, str]] = (), first_face: Mapping[str, str] = {}) -> dict[str, dict[str, Any]]:  # noqa: B006 - read only
         last = open_bodies[-1] if open_bodies else None
         before = open_bodies[-2] if len(open_bodies) > 1 else last
-        profile = faces[-1] if faces else None
+        profile = first_face.get(faces[-1], faces[-1]) if faces else None  # the last sketch's first face: a sketch has several, none is "the" one
         out: dict[str, dict[str, Any]] = {}
         for spec in F.BY_ID.all():
             chosen: dict[str, Any] = {}
