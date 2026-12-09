@@ -1,5 +1,4 @@
 import { Eye, EyeOff, Pencil, Redo2, Trash2, Undo2 } from "lucide-react";
-import { rowClick } from "@/lib/tree-click";
 import { plainGuiError, sdkErrorParts } from "@/lib/plain-label";
 import { useEffect, useRef, useState } from "react";
 
@@ -174,11 +173,18 @@ export type TreeShow = {
 export type TreeSketches = {
   infos: readonly SketchInfo[];
   hidden: ReadonlySet<string>;
+  /** The faces picked (a face sketch is its faces: one face variable each, and its row picks them all). */
   selected: readonly string[];
+  /** The 3D curves picked: a wire sketch's loops are curves (one wire value each), and its row picks them all. */
+  curves: readonly string[];
   hover: string | null;
   onToggleHidden: (name: string) => void;
-  /** Pick a row (Ctrl/Cmd: add or take out); null clears the selection. */
+  /** Pick a face or a loop (Ctrl/Cmd: add or take out) by its variable's name; null clears the selection. */
   onSelect: (name: string | null, additive: boolean) => void;
+  /** Pick several curves at once (the loops of a wire sketch): Ctrl/Cmd adds them, or takes them out when all are picked. */
+  onSelectCurves: (names: string[], additive: boolean) => void;
+  /** Pick several faces at once (the faces of a face sketch): Ctrl/Cmd adds them, or takes them out when all are picked. */
+  onSelectFaces: (names: string[], additive: boolean) => void;
   onHover: (name: string | null) => void;
 };
 
@@ -359,8 +365,15 @@ export function FeatureTree({
               const Icon = feature.gui ? FEATURE_ICONS[feature.gui.spec] : CODE_FEATURE_ICON;
               const sketch = sketches?.infos.find((info) => info.cell === feature.cell);
               const hiddenSketch = sketch ? sketches?.hidden.has(sketch.name) : false;
-              const selectedSketch = sketch ? sketches?.selected.includes(sketch.name) : false;
-              const hoveredSketch = sketch ? sketches?.hover === sketch.name : false;
+              const loopNames = sketch?.loops.map((loop) => loop.name) ?? [];
+              const faceNames = sketch?.faces.map((face) => face.name) ?? [];
+              // a sketch is its loops (wire) or its faces (face): the row is picked while all of them are
+              const selectedSketch = sketch
+                ? loopNames.length > 0
+                  ? loopNames.every((name) => sketches?.curves.includes(name))
+                  : faceNames.length > 0 && faceNames.every((name) => sketches?.selected.includes(name))
+                : false;
+              const hoveredSketch = sketch ? sketches?.hover === sketch.name || faceNames.includes(sketches?.hover ?? "") : false;
               // a step that is not a sketch: pointed at, its faces light up on the model
               const pinned = !sketch && show?.pinned === feature.cell;
               const hovered = !sketch && show?.hover === feature.cell;
@@ -391,9 +404,19 @@ export function FeatureTree({
                       show?.onPin(pinned ? null : feature.cell); // the shown row again: nothing shown
                       return;
                     }
-                    const click = rowClick(sketch.name, sketches?.selected ?? [], event.ctrlKey || event.metaKey);
-                    if (click.kind === "clear") sketches?.onSelect(null, false); // the picked row again: nothing picked
-                    else sketches?.onSelect(sketch.name, click.additive);
+                    if (loopNames.length > 0) {
+                      // a wire sketch is its loops: the row picks every one of them (a loop alone is picked by its own button below)
+                      const held = sketches?.curves ?? [];
+                      if (!(event.ctrlKey || event.metaKey) && selectedSketch && held.length === loopNames.length) sketches?.onSelect(null, false);
+                      else sketches?.onSelectCurves(loopNames, event.ctrlKey || event.metaKey);
+                      return;
+                    }
+                    if (faceNames.length > 0) {
+                      // a face sketch is its faces: the row picks every one of them (a face alone is picked by its own button below)
+                      const held = sketches?.selected ?? [];
+                      if (!(event.ctrlKey || event.metaKey) && selectedSketch && held.length === faceNames.length) sketches?.onSelect(null, false);
+                      else sketches?.onSelectFaces(faceNames, event.ctrlKey || event.metaKey);
+                    }
                   }}
                 >
                   <div className="flex items-center gap-2">
@@ -482,6 +505,56 @@ export function FeatureTree({
                       <Trash2 />
                     </Button>
                   </div>
+                  {sketch && sketch.loops.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1 pl-[22px]" data-testid={`sketch-loops-${sketch.slug}`}>
+                      <span className="text-[10px] text-muted-foreground">{t("wires")}</span>
+                      {sketch.loops.map((loop) => {
+                        const on = sketches?.curves.includes(loop.name);
+                        return (
+                          <button
+                            key={loop.name}
+                            type="button"
+                            data-loop={loop.name}
+                            aria-pressed={on}
+                            title={t("Pick this loop of {{sketch}}: the wire {{name}}", { sketch: sketch.slug, name: loop.name })}
+                            className={cn("h-5 min-w-5 border px-1 font-mono text-[10px] font-bold hover:bg-accent", on ? "border-focus text-focus" : "border-input text-name")}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              sketches?.onSelect(loop.name, event.ctrlKey || event.metaKey);
+                            }}
+                          >
+                            {loop.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {sketch && sketch.faces.length > 0 && (
+                    <div className="mt-1 flex flex-wrap items-center gap-1 pl-[22px]" data-testid={`sketch-faces-${sketch.slug}`}>
+                      <span className="text-[10px] text-muted-foreground">{t("faces")}</span>
+                      {sketch.faces.map((face) => {
+                        const on = sketches?.selected.includes(face.name);
+                        return (
+                          <button
+                            key={face.name}
+                            type="button"
+                            data-face={face.name}
+                            aria-pressed={on}
+                            title={face.holes === 1 ? t("Pick this face of {{sketch}}: {{name}}, with 1 hole", { sketch: sketch.slug, name: face.name }) : face.holes > 1 ? t("Pick this face of {{sketch}}: {{name}}, with {{count}} holes", { sketch: sketch.slug, name: face.name, count: face.holes }) : t("Pick this face of {{sketch}}: {{name}}", { sketch: sketch.slug, name: face.name })}
+                            className={cn("h-5 min-w-5 border px-1 font-mono text-[10px] font-bold hover:bg-accent", on ? "border-focus text-focus" : "border-input text-name")}
+                            onMouseEnter={() => sketches?.onHover(face.name)}
+                            onMouseLeave={() => sketches?.onHover(sketch.name)}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              sketches?.onSelect(face.name, event.ctrlKey || event.metaKey);
+                            }}
+                          >
+                            {face.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                   {pinned && show?.found && show.found.faces === 0 && (
                     <p className="mt-1 pl-[22px] text-[11px] text-muted-foreground" data-testid="tree-no-faces">
                       {show.found.whole

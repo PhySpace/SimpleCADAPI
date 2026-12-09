@@ -18,14 +18,14 @@ RECT_SKETCH = {
     "constraints": [{"kind": "fix", "targets": ["a"]}, {"kind": "horizontal", "targets": ["l0"]}, {"kind": "vertical", "targets": ["l1"]},
                     {"kind": "horizontal", "targets": ["l2"]}, {"kind": "vertical", "targets": ["l3"]},
                     {"kind": "length", "targets": ["l0"], "value": 40.0}, {"kind": "length", "targets": ["l1"], "value": 20.0}],
-    "profile": 0, "inner": [], "fully_constrained": True,
+    "fully_constrained": True,
 }
 HOLE_SKETCH = {
     "plane": "XY",
     "points": [{"id": "o", "x": 20, "y": 10}],
     "entities": [{"id": "ring", "kind": "circle", "center": "o", "radius": 4.0}],
     "constraints": [{"kind": "fix", "targets": ["o"]}, {"kind": "radius", "targets": ["ring"], "value": 4.0}],
-    "profile": 0, "inner": [], "fully_constrained": True,
+    "fully_constrained": True,
 }
 DEFAULTS = {spec.id: {slot.name: slot.default for slot in spec.slots if slot.kind not in ("select", "profile")} for spec in F.SPECS}
 
@@ -527,22 +527,24 @@ def test_a_sketch_becomes_a_face_and_the_sketch_features_build_on_it():
             return rendered
 
         outline = add("sketch", "outline", {"sketch": RECT_SKETCH})
+        bodies["outline_face1"] = "face"  # the face of the sketch's one region is its own variable
         assert outline.produces == "face" and "OUTLINE_LENGTH_L0" in "\n".join(outline.params)
         assert outline.feature.splitlines()[0] == "# ---- feature: outline (build, profile=sketch) ----"
-        plate = add("extrude_sketch", "plate", {"profile": "outline", "direction": "+z", "distance": 6.0})
-        assert abs(scope["plate"].get_volume() - 40 * 20 * 6) < 1e-6 and plate.reads == ["outline"]
+        plate = add("extrude_sketch", "plate", {"profile": "outline_face1", "direction": "+z", "distance": 6.0})
+        assert abs(scope["plate"].get_volume() - 40 * 20 * 6) < 1e-6 and plate.reads == ["outline_face1"]
         add("sketch", "bore", {"sketch": HOLE_SKETCH})
-        add("cut_sketch", "drilled", {"body": "plate", "profile": "bore", "direction": "+z", "depth": 6.0})
+        bodies["bore_face1"] = "face"
+        add("cut_sketch", "drilled", {"body": "plate", "profile": "bore_face1", "direction": "+z", "depth": 6.0})
         assert scope["drilled"].get_volume() < scope["plate"].get_volume()
-        add("boss_sketch", "stud", {"body": "drilled", "profile": "bore", "direction": "+z", "distance": 3.0})
+        add("boss_sketch", "stud", {"body": "drilled", "profile": "bore_face1", "direction": "+z", "distance": 3.0})
         assert scope["stud"].get_volume() > scope["drilled"].get_volume()
-        add("revolve_sketch", "ring", {"profile": "outline", "axis": "+y", "origin": [0.0, 0.0, 0.0], "angle": 90.0})
+        add("revolve_sketch", "ring", {"profile": "outline_face1", "axis": "+y", "origin": [0.0, 0.0, 0.0], "angle": 90.0})
         assert scope["ring"].get_volume() > 0
         # a sketch face is not a body, and a body is not a profile
         with pytest.raises(F.FeatureError, match="not a sketch profile"):
             F.render_feature("extrude_sketch", "bad", {"profile": "plate", "direction": "+z", "distance": 1.0}, bodies=bodies)
         with pytest.raises(F.FeatureError, match="not a body"):
-            F.render_feature("fillet", "bad", {"body": "outline", "radius": 1.0}, bodies=bodies, selections={"edges": [{"kind": "edge", "properties": {"centroid": [0, 0, 0], "length": 1.0}, "geometry": {"type": "line"}}]})
+            F.render_feature("fillet", "bad", {"body": "outline_face1", "radius": 1.0}, bodies=bodies, selections={"edges": [{"kind": "edge", "properties": {"centroid": [0, 0, 0], "length": 1.0}, "geometry": {"type": "line"}}]})
 
 
 def test_a_sketch_feature_added_through_the_editor_is_extruded_into_the_product(tmp_path):
@@ -565,9 +567,9 @@ def test_a_sketch_feature_added_through_the_editor_is_extruded_into_the_product(
         service.add({"spec": "sketch", "name": "outline", "values": {"sketch": RECT_SKETCH}})
         _wait_idle(state)
         snap = service.snapshot()
-        assert snap["profiles"] == [{"name": "outline", "plane": "XY", "plane_label": "XY", "normal": "+z", "normal_vec": [0, 0, 1]}]
+        assert snap["profiles"] == [{"name": "outline_face1", "sketch": "outline", "holes": 0, "plane": "XY", "plane_label": "XY", "normal": "+z", "normal_vec": [0, 0, 1]}]
         assert snap["tip"] is None and snap["product"] is None  # a face is not a body: no product yet
-        assert snap["defaults"]["extrude_sketch"] == {"profile": "outline", "operation": "new"}
+        assert snap["defaults"]["extrude_sketch"] == {"profile": "outline_face1", "operation": "new"}
         service.add({"spec": "extrude_sketch", "name": "tab_body", "values": {"direction": "+z", "distance": 5.0}})
         _wait_idle(state)
         snap = service.snapshot()

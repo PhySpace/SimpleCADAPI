@@ -71,14 +71,16 @@ export const PRESETS: Record<string, { suffix: string; label: string; descriptio
  * families that cross each other, see lib/curve-net.ts); `surfaces`: its face and shell values picked (`shells` of
  * them shells: one bounds a solid when it is closed, which the operation checks). */
 export type SelectionContext = {
-  sketches: number; curves: number; surfaces: number; shells: number;
+  /** The faces of sketches picked (each face of a face sketch is picked on its own, or all of a sketch's with its row) and how many
+   * sketches they belong to. */
+  sketches: number; sketchOwners: number; curves: number; surfaces: number; shells: number;
   curveLoop: boolean; curveFlat: boolean; curveNet: boolean;
   solids: number; components: number; faces: number; planarFaces: number; edges: number; vertices: number;
 };
 export type ContextKind = "sketch" | "curve" | "surface" | "edge" | "face" | "solid";
 
 export const EMPTY_CONTEXT: SelectionContext = {
-  sketches: 0, curves: 0, surfaces: 0, shells: 0, curveLoop: false, curveFlat: false, curveNet: false,
+  sketches: 0, sketchOwners: 0, curves: 0, surfaces: 0, shells: 0, curveLoop: false, curveFlat: false, curveNet: false,
   solids: 0, components: 0, faces: 0, planarFaces: 0, edges: 0, vertices: 0,
 };
 
@@ -87,7 +89,7 @@ export function selectionContext(
   items: readonly { kind: string; geometry?: Record<string, unknown> | null }[],
   sketches: readonly string[] = [],
   curves: readonly string[] = [],
-  values: Partial<Pick<SelectionContext, "surfaces" | "shells" | "curveLoop" | "curveFlat" | "curveNet">> = {},
+  values: Partial<Pick<SelectionContext, "surfaces" | "shells" | "curveLoop" | "curveFlat" | "curveNet" | "sketchOwners">> = {},
 ): SelectionContext {
   const out = { ...EMPTY_CONTEXT, ...values, sketches: sketches.length, curves: curves.length };
   for (const item of items) {
@@ -147,6 +149,7 @@ export const CONTEXT_ACTIONS: Record<ContextKind, { id: string; label: string }[
     { id: "sweep_along", label: "Sweep" },
     { id: "ruled_surface", label: "Ruled surface" },
     { id: "loft_surface", label: "Loft surface" },
+    { id: "loft_solid", label: "Loft solid" },
     { id: "fill_curves", label: "Fill" },
     { id: "plane_from_curves", label: "Flat face" },
     { id: "gordon_surface", label: "Network surface" },
@@ -186,20 +189,23 @@ const WHEN: Record<string, (context: SelectionContext) => boolean> = {
   inset_face: (c) => c.faces === 1 && c.planarFaces === 1 && c.edges === 0 && c.sketches === 0,
   fillet: (c) => c.edges >= 1 && c.sketches === 0,
   chamfer: (c) => c.edges >= 1 && c.sketches === 0,
-  extrude_sketch: (c) => c.sketches === 1,
-  extrude_sketch_join: (c) => c.sketches === 1,
-  extrude_sketch_cut: (c) => c.sketches === 1,
-  revolve_sketch: (c) => c.sketches === 1,
-  cut_sketch: (c) => c.sketches === 1,
-  boss_sketch: (c) => c.sketches === 1,
-  edit_sketch: (c) => c.sketches === 1,
+  // a form takes ONE face: with several picked (a whole row of a sketch, say) it opens with those faces as the choice, none taken for
+  // the person
+  extrude_sketch: (c) => c.sketches >= 1,
+  extrude_sketch_join: (c) => c.sketches >= 1,
+  extrude_sketch_cut: (c) => c.sketches >= 1,
+  revolve_sketch: (c) => c.sketches >= 1,
+  cut_sketch: (c) => c.sketches >= 1,
+  boss_sketch: (c) => c.sketches >= 1,
+  edit_sketch: (c) => c.sketches >= 1 && c.sketchOwners === 1,
   // a profile swept along a path: the curve, and the sketch as the profile when one is picked with it
-  sweep_along: (c) => c.curves === 1 && c.sketches <= 1 && c.solids + c.components + c.faces + c.edges + c.vertices === 0,
+  sweep_along: (c) => c.curves === 1 && c.solids + c.components + c.faces + c.edges + c.vertices === 0,
   // several curves picked: the wire through them (in any order, as long as they connect)
   join_curves: (c) => c.curves >= 2 && c.sketches + c.solids + c.components + c.faces + c.edges + c.vertices === 0,
   // surfaces from curves only
   ruled_surface: (c) => onlyCurves(c) && c.curves === 2,
   loft_surface: (c) => onlyCurves(c) && c.curves >= 2,
+  loft_solid: (c) => onlyCurves(c) && c.curves >= 2,
   fill_curves: (c) => onlyCurves(c) && c.curveLoop && !c.curveFlat,
   plane_from_curves: (c) => onlyCurves(c) && c.curveLoop && c.curveFlat,
   gordon_surface: (c) => onlyCurves(c) && c.curveNet,
@@ -254,7 +260,7 @@ export function selectionHint(context: SelectionContext, commands: readonly Comm
   const list = labels.length > 1 ? t("{{first}} or {{last}}", { first: labels.slice(0, -1).join(t(", ")), last: labels[labels.length - 1] }) : (labels[0] ?? "");
   const count = (n: number, one: string, many: string) => (n === 1 ? t(one) : t(many, { count: n }));
   const noun = {
-    sketch: count(context.sketches, "1 sketch", "{{count}} sketches"),
+    sketch: count(context.sketches, "1 sketch face", "{{count}} sketch faces"),
     edge: count(context.edges, "1 edge", "{{count}} edges"),
     face: count(context.faces, "1 face", "{{count}} faces"),
     curve: count(context.curves, "1 curve", "{{count}} curves"),

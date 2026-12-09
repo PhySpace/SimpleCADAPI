@@ -1,15 +1,33 @@
 """The sketch document a 2D canvas edits, the cell code it becomes, and the solve a canvas asks for while a point is dragged.
 
 A document is plain data: a plane, points (their coordinates are solver seeds), entities (line, circle, arc) that name
-points, constraints that name entities or points, and which profile of the solved sketch becomes the face (or, with
-``"output": "wire"``, the wire: a closed loop or an open chain, for a sweep path or a loft section)::
+points, constraints that name entities or points, and what the sketch makes of them.  A face sketch (the default output)
+makes one face per REGION, as the SDK defines it (``inspect_sketch_rsketchprofiles()["regions"]``: a closed outer loop minus
+the loops directly inside it; a loop inside a hole is the outer loop of another region; open chains and holes are no face of
+their own).  Nothing is chosen: the document lists the faces, each with a name that is never renumbered or reused (the cell
+binds one variable per face, ``<slug>_<name>``)::
 
     {"plane": "XY",
      "points": [{"id": "a", "x": 0, "y": 0}, ...],
      "entities": [{"id": "l0", "kind": "line", "start": "a", "end": "b", "construction": false}, ...],
      "constraints": [{"id": "c1", "kind": "horizontal", "targets": ["l0"]},
                      {"id": "c2", "kind": "length", "targets": ["l0"], "value": 40.0}, ...],
-     "profile": 0, "inner": [], "fully_constrained": true, "output": "face"}
+     "fully_constrained": true,
+     "faces": [{"id": "k0", "name": "face1", "holes": ["k1", "k2"]}, {"id": "k3", "name": "face2", "holes": []}], "face_next": 3}
+
+The ``id`` of a face is the SDK profile id of its outer loop and ``holes`` are the profile ids of the loops directly inside it; a
+face keeps its name while its outer loop keeps its id, even when its holes change.  :func:`reconcile_faces` keeps the list current
+from a solve.
+
+With ``"output": "wire"`` the sketch makes every one of its closed loops and open chains (each a sweep path or a loft
+section), none chosen: the document has no ``profile`` or ``inner``, and lists the loops it exposes, each with a name that
+is never renumbered or reused (the cell binds one variable per loop, ``<slug>_<name>``)::
+
+    {"plane": "XY", "points": [...], "entities": [...], "constraints": [...], "fully_constrained": false,
+     "output": "wire", "loops": [{"id": "k0", "name": "loop1"}, {"id": "k1", "name": "loop2"}], "loop_next": 3}
+
+A profile id is the SDK's (``inspect_sketch_rsketchprofiles``: a circle's own id, else the id of the first edge of the
+chain), which stays the same when other loops are drawn or deleted; :func:`reconcile_loops` keeps the list current from a solve.
 
 :func:`validate` checks it (every id that reaches code matches a fixed pattern, every number is finite), :func:`render` writes
 the sketch cell (dimensions become ``scad.var`` sliders in the params cell), and :func:`solve` runs the SDK's solver without
@@ -36,7 +54,10 @@ when they are not the uniform clamped ones (a trimmed or extended B-spline), its
 The editor draws B-splines in anchor form (degree 3, inner multiplicities 3: ``[A0, out0, in1, A1, ...]``, anchors on the curve
 with a handle on each side); ``insert_spline_anchor``, ``remove_spline_anchor`` and ``convert_spline_to_anchors`` edit that form."""
 OUTPUTS = ("face", "wire")
-"""What the sketch cell makes of its profile: a face (``make_face_from_sketch_rface``) or a wire (``make_wire_from_sketch_rwire``)."""
+"""What the sketch cell makes: faces (``make_face_from_sketch_rface``, one per region of the sketch) or wires
+(``make_wire_from_sketch_rwire``, one per loop or chain of the sketch)."""
+_LOOP_NAME = re.compile(r"loop([1-9][0-9]{0,5})")
+_FACE_NAME = re.compile(r"face([1-9][0-9]{0,5})")
 _MAX_DEGREE = 5
 
 # kind -> (target parameter names in the SDK function, unit of its value or None, extra keyword parameters)
@@ -229,25 +250,110 @@ def validate(doc: Mapping[str, Any]) -> dict[str, Any]:
                     raise SketchError(f"{kind}: {extra} must be one of {', '.join(_EXTRA_CHOICES[extra])}")
                 item[extra] = raw[extra]
         constraints.append(item)
-    profile = raw_profile = doc.get("profile", 0)
-    if isinstance(raw_profile, bool) or not isinstance(profile, int) or profile < 0:
-        raise SketchError("the profile must be a whole number from zero")
-    inner = [int(i) for i in doc.get("inner") or [] if isinstance(i, int) and not isinstance(i, bool) and i >= 0 and i != profile]
     output = doc.get("output") or "face"
     if output not in OUTPUTS:
         raise SketchError("the output of a sketch is a face or a wire")
-    clean = {
+    clean: dict[str, Any] = {
         "plane": plane,
         "points": points,
         "entities": entities,
         "constraints": constraints,
-        "profile": profile,
-        "inner": inner,
         "fully_constrained": bool(doc.get("fully_constrained", False)),
     }
-    if output == "wire":  # a face sketch keeps the document it always had
+    if output == "wire":  # every loop and chain, none chosen: the document names the loops instead of a profile
         clean["output"] = "wire"
+        clean["loops"], clean["loop_next"] = _loops(doc)
+        return clean
+    clean["faces"], clean["face_next"] = _faces(doc)  # one face per region: the document names the faces, none is chosen
     return clean
+
+
+def _loops(doc: Mapping[str, Any]) -> tuple[list[dict[str, str]], int]:
+    """The validated ``loops`` and ``loop_next`` of a wire document (none yet: an empty list, to be filled from a solve)."""
+    loops: list[dict[str, str]] = []
+    top = 0
+    for raw in doc.get("loops") or []:
+        ident, name = (raw.get("id"), raw.get("name")) if isinstance(raw, Mapping) else (None, None)
+        match = _LOOP_NAME.fullmatch(name) if isinstance(name, str) else None
+        if not isinstance(ident, str) or not _ID.fullmatch(ident) or match is None:
+            raise SketchError("a loop is {id: the profile id, name: loopN}")
+        if any(item["id"] == ident or item["name"] == name for item in loops):
+            raise SketchError(f"the loop {name!r} or its profile {ident!r} is listed twice")
+        loops.append({"id": ident, "name": name})
+        top = max(top, int(match.group(1)))
+    after = doc.get("loop_next", top + 1)
+    if isinstance(after, bool) or not isinstance(after, int) or after <= top:
+        raise SketchError(f"loop_next is the number the next new loop gets: a whole number above {top}")
+    return loops, after
+
+
+def _faces(doc: Mapping[str, Any]) -> tuple[list[dict[str, Any]], int]:
+    """The validated ``faces`` and ``face_next`` of a face document (none yet: an empty list, to be filled from a solve)."""
+    faces: list[dict[str, Any]] = []
+    top = 0
+    for raw in doc.get("faces") or []:
+        ident, name = (raw.get("id"), raw.get("name")) if isinstance(raw, Mapping) else (None, None)
+        match = _FACE_NAME.fullmatch(name) if isinstance(name, str) else None
+        if not isinstance(ident, str) or not _ID.fullmatch(ident) or match is None:
+            raise SketchError("a face is {id: the profile id of its outer loop, name: faceN, holes: [profile ids]}")
+        holes = raw.get("holes") or []
+        if not isinstance(holes, (list, tuple)) or any(not isinstance(h, str) or not _ID.fullmatch(h) or h == ident for h in holes) or len(set(holes)) != len(holes):
+            raise SketchError(f"the holes of {name!r} are the profile ids of the loops inside it (not itself, none twice)")
+        if any(item["id"] == ident or item["name"] == name for item in faces):
+            raise SketchError(f"the face {name!r} or its outer profile {ident!r} is listed twice")
+        faces.append({"id": ident, "name": name, "holes": list(holes)})
+        top = max(top, int(match.group(1)))
+    after = doc.get("face_next", top + 1)
+    if isinstance(after, bool) or not isinstance(after, int) or after <= top:
+        raise SketchError(f"face_next is the number the next new face gets: a whole number above {top}")
+    return faces, after
+
+
+def region_ids(listed: Mapping[str, Any]) -> list[tuple[str, list[str]]]:
+    """The regions of ``inspect_sketch_rsketchprofiles`` as ``(outer profile id, [ids of the loops directly inside it])``, in
+    the SDK's order.  The nesting is the SDK's (``regions``); nothing here looks at geometry."""
+    ids = [str(p["id"]) for p in listed["profiles"]]
+    return [(ids[int(r["outer"])], [ids[int(h)] for h in r["holes"]]) for r in listed.get("regions") or []]
+
+
+def reconcile_faces(faces: list[Mapping[str, Any]], face_next: int, regions: list[tuple[str, list[str]]]) -> tuple[list[dict[str, Any]], int]:
+    """The faces of a face sketch after a solve: a face keeps its name while its outer loop is still the outer loop of a
+    region (its holes follow the SDK), one whose outer loop vanished or became a hole is dropped (its name is never given
+    again), a region that is new gets the next number (new regions in the SDK's region order).  The list is in the order of the
+    numbers."""
+    known = {item["id"]: item["name"] for item in faces}
+    out: list[dict[str, Any]] = []
+    for outer, holes in regions:
+        name = known.get(outer)
+        if name is None:
+            name, face_next = f"face{face_next}", face_next + 1
+        out.append({"id": outer, "name": name, "holes": list(holes)})
+    out.sort(key=lambda face: int(face["name"][len("face"):]))  # by number: the cell, the tree and the first face a form opens on follow it
+    return out, face_next
+
+
+def face_variable(slug: str, face: Mapping[str, Any]) -> str:
+    """The notebook variable the face of the face sketch *slug* is bound to."""
+    return f"{slug}_{face['name']}"
+
+
+def reconcile_loops(loops: list[Mapping[str, Any]], loop_next: int, profile_ids: list[str]) -> tuple[list[dict[str, str]], int]:
+    """The loops of a wire sketch after a solve: a loop keeps its name while the SDK still lists its profile, one that
+    vanished is dropped (its name is never given again), a profile that is new gets the next number.  The order follows the
+    SDK's profile order (circles first, then the chains, each in the order it was drawn)."""
+    known = {item["id"]: item["name"] for item in loops}
+    out: list[dict[str, str]] = []
+    for ident in profile_ids:
+        name = known.get(ident)
+        if name is None:
+            name, loop_next = f"loop{loop_next}", loop_next + 1
+        out.append({"id": ident, "name": name})
+    return out, loop_next
+
+
+def loop_variable(slug: str, loop: Mapping[str, Any]) -> str:
+    """The notebook variable the loop of the wire sketch *slug* is bound to."""
+    return f"{slug}_{loop['name']}"
 
 
 def output_of(doc: Mapping[str, Any]) -> str:
@@ -367,7 +473,7 @@ def dimension_word(doc: Mapping[str, Any], constraint: Mapping[str, Any]) -> str
 
 
 def render(slug: str, doc: Mapping[str, Any]) -> tuple[list[str], list[str]]:
-    """(lines of the params cell body, lines of the feature cell body) for a validated *doc*; the face (or wire) is bound to *slug*."""
+    """(lines of the params cell body, lines of the feature cell body) for a validated *doc*; a face sketch binds one variable per face (:func:`face_variable`), a wire sketch one per loop (:func:`loop_variable`)."""
     params: list[str] = []
     var_for: dict[str, str] = {}
     labels: Counter[str] = Counter()
@@ -394,15 +500,22 @@ def render(slug: str, doc: Mapping[str, Any]) -> tuple[list[str], list[str]]:
             f"  # ui: slider({_num(low)}, {_num(high)}, step={step}, label={json.dumps(label)})"
         )
         var_for[constraint["id"]] = name
-    inner = f"[{', '.join(str(i) for i in doc['inner'])}]"
-    if output_of(doc) == "wire":  # a closed loop or an open chain: a sweep path, a loft section
-        make = f"{slug} = scad.make_wire_from_sketch_rwire(sketch=_sketch, profile={doc['profile']}, require_fully_constrained={bool(doc['fully_constrained'])})"
-    else:
-        make = f"{slug} = scad.make_face_from_sketch_rface(sketch=_sketch, profile={doc['profile']}, inner_profiles={inner}, require_fully_constrained={bool(doc['fully_constrained'])})"
+    if output_of(doc) == "wire":  # every closed loop and open chain is a wire of its own (a sweep path, a loft section)
+        makes = [
+            f"{loop_variable(slug, loop)} = scad.make_wire_from_sketch_rwire(sketch=_sketch, profile={json.dumps(loop['id'])}, "
+            f"require_fully_constrained={bool(doc['fully_constrained'])})"
+            for loop in doc["loops"]
+        ]
+    else:  # every region is a face of its own: its outer loop minus the loops directly inside it
+        makes = [
+            f"{face_variable(slug, face)} = scad.make_face_from_sketch_rface(sketch=_sketch, profile={json.dumps(face['id'])}, "
+            f"inner_profiles={json.dumps(face['holes'])}, require_fully_constrained={bool(doc['fully_constrained'])})"
+            for face in doc["faces"]
+        ]
     lines = [
         f"_sketch = scad.make_sketch_rsketch(name={json.dumps(slug)}, plane={_plane_literal(doc['plane'])})",
         *_calls(doc, var_for=var_for),
-        make,
+        *makes,
     ]
     return params, lines
 
@@ -430,7 +543,15 @@ def solve(doc: Mapping[str, Any]) -> dict[str, Any]:
     listed = scad.inspect_sketch_rsketchprofiles(sketch=sketch, strict=False)
     curves = _bspline_samples(data.get("solved_entities") or {})
     crossings = scad.inspect_sketch_rsketchcrossings(sketch=sketch)
+    named: dict[str, Any]
+    if output_of(clean) == "wire":  # the loops this solve leaves the document with (a canvas keeps its document current)
+        found, after = reconcile_loops(clean["loops"], clean["loop_next"], [p["id"] for p in listed["profiles"]])
+        named = {"loops": found, "loop_next": after}
+    else:  # and the faces: one per region of the solved sketch
+        regions, after = reconcile_faces(clean["faces"], clean["face_next"], region_ids(listed))
+        named = {"faces": regions, "face_next": after}
     return {
+        **named,
         "status": data.get("status"),
         "dof": data.get("dof"),
         "residual": data.get("residual_norm"),
@@ -443,6 +564,26 @@ def solve(doc: Mapping[str, Any]) -> dict[str, Any]:
         "crossings": crossings,
         "curves": curves,
     }
+
+
+def validate_current(doc: Mapping[str, Any]) -> dict[str, Any]:
+    """:func:`validate`, and the loops (wire) or faces (face) brought up to date with the SDK's profiles and regions of the
+    solved sketch (what a feature is written with, however the document came: a canvas, ``sca sketch put``, a trim).  A
+    sketch the SDK cannot read at all keeps its list as it is."""
+    clean = validate(doc)
+    import simplecadapi as scad
+
+    try:
+        listed = scad.inspect_sketch_rsketchprofiles(sketch=to_sketch(clean), strict=False)
+        ids = [str(p["id"]) for p in listed["profiles"]]
+        regions = region_ids(listed)
+    except Exception:  # noqa: BLE001 - a document that does not build has no profiles to follow
+        return clean
+    if output_of(clean) == "wire":
+        loops, loop_next = reconcile_loops(clean["loops"], clean["loop_next"], ids)
+        return {**clean, "loops": loops, "loop_next": loop_next}
+    faces, face_next = reconcile_faces(clean["faces"], clean["face_next"], regions)
+    return {**clean, "faces": faces, "face_next": face_next}
 
 
 def _bspline_samples(solved: Mapping[str, Any], count: int = 64) -> dict[str, Any]:
@@ -547,10 +688,12 @@ def from_sketch(sketch: Any, like: Mapping[str, Any] | None = None) -> dict[str,
             "points": points,
             "entities": entities,
             "constraints": constraints,
-            "profile": 0,
-            "inner": [],
             "fully_constrained": base.get("fully_constrained", False),
             "output": base.get("output", "face"),
+            "loops": base.get("loops"),
+            "loop_next": base.get("loop_next", 1),
+            "faces": base.get("faces"),
+            "face_next": base.get("face_next", 1),
         }
     )
 
@@ -596,4 +739,4 @@ __all__ = [
     "apply_edit",
     "from_sketch",
     "to_sketch",
-"CONSTRAINTS", "ENTITY_KINDS", "OUTPUTS", "PLANES", "PLANE_NORMALS", "SketchError", "plane_frame", "plane_normal", "output_of", "plane_workplane", "render", "solve", "validate", "validate_plane"]
+"CONSTRAINTS", "ENTITY_KINDS", "OUTPUTS", "PLANES", "PLANE_NORMALS", "SketchError", "plane_frame", "plane_normal", "output_of", "plane_workplane", "reconcile_faces", "reconcile_loops", "region_ids", "render", "solve", "validate", "validate_current", "validate_plane", "face_variable", "loop_variable"]

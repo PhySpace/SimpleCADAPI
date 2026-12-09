@@ -2,10 +2,10 @@ import { ChevronsLeft, ChevronsRight, Trash2 } from "lucide-react";
 import { useState } from "react";
 
 import { Switch } from "@/components/ui/switch";
-import { CONSTRAINT_INFO, dimensionValue, formatValue, isDimensional, removeConstraint } from "@/lib/sketch";
+import { CONSTRAINT_INFO, dimensionValue, faceLabel, formatValue, isDimensional, loopLabel, removeConstraint } from "@/lib/sketch";
 import type { SketchEditor } from "@/lib/useSketchEditor";
 import { t } from "@/i18n";
-import { profileSummary } from "@/lib/sketch-scene";
+import { faceSummary, shapeWord, wireSummary } from "@/lib/sketch-scene";
 import { cn } from "@/lib/utils";
 import { CONSTRAINT_SHORT } from "@/components/sketch/sketch-ui";
 
@@ -36,7 +36,7 @@ export function SketchDrawer({ editor, plane, wide }: { editor: SketchEditor; pl
   // Open by default only when the viewport is wide enough to leave room for the sketch; the person's choice wins.
   const [chosen, setOpen] = useState<boolean | null>(null);
   const open = chosen ?? wide;
-  const { doc, result, error, blamed, highlight, loops } = editor;
+  const { doc, result, error, blamed, highlight } = editor;
   if (!open) {
     return (
       <div className="pointer-events-auto absolute right-2 top-2 z-20 flex items-center gap-1">
@@ -117,22 +117,36 @@ export function SketchDrawer({ editor, plane, wide }: { editor: SketchEditor; pl
             </li>
           ))}
         </ul>
-        <div className={HEAD}>{t("profile")}</div>
+        <div className={HEAD}>{doc.output === "wire" ? t("wires") : t("faces")}</div>
         <div className="px-2 py-1.5 text-[11px] text-muted-foreground" data-testid="profile-info">
           {doc.output === "wire" ? (
-            editor.wire ? (
+            editor.wires.length > 0 ? (
               <>
-                {t("wire of profile")} <span className="text-name">{editor.wire.index}</span> ({editor.wire.closed ? t("closed loop") : t("open chain")}: {editor.wire.entities.join(", ")}). {t("Choose another at the top, or click inside a loop.")}
+                <span className="text-foreground" data-testid="wire-summary">{wireSummary(editor.wires)}</span>. {t("Each one is a wire of its own, named by its number: later steps take them one by one.")}
+                <ul className="mt-1" data-testid="wire-list">
+                  {editor.wires.map((w) => (
+                    <li key={w.ref.name} data-wire={w.ref.name}>
+                      <span className="text-name">{loopLabel(w.ref)}</span> {w.closed && w.shape ? shapeWord(w.shape) : w.closed ? t("closed loop") : t("open chain of {{n}} pieces", { n: w.entities.length })}
+                    </li>
+                  ))}
+                </ul>
               </>
             ) : (
-              t("Draw a chain of lines, arcs or splines, or a closed loop: the wire is made of one.")
+              t("Draw a chain of lines, arcs or splines, or a closed loop: each one becomes a wire.")
             )
-          ) : loops.length === 0 ? (
-            t("Close a loop of lines, or draw a circle.")
+          ) : editor.faces.length === 0 ? (
+            t("Close a loop of lines, or draw a circle: each closed shape becomes a face.")
           ) : (
             <>
-              <span className="text-foreground">{profileSummary(doc, loops)}</span>
-              {loops.length > 1 && <> {t("Click inside a shape to make it the outline; Shift+click makes it a hole or not.")}</>}
+              <span className="text-foreground" data-testid="face-summary">{faceSummary(editor.faces)}</span>. {t("Each one is a face of its own, named by its number: later steps take them one by one. A shape inside another is its hole.")}
+              <ul className="mt-1" data-testid="face-list">
+                {editor.faces.map((face) => (
+                  <li key={face.ref.name} data-face={face.ref.name}>
+                    <span className="text-name">{faceLabel(face.ref)}</span> {shapeWord(face.outer.shape)}
+                    {face.holes.length > 0 && <>, {face.holes.length === 1 ? t("1 hole") : t("{{count}} holes", { count: face.holes.length })}</>}
+                  </li>
+                ))}
+              </ul>
             </>
           )}
         </div>

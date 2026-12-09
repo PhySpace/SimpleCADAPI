@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { emptyDoc, normalizeDoc, wireProfiles, type SketchDoc, type SolveResult } from "@/lib/sketch";
+import { emptyDoc, normalizeDoc, wireLoops, type SketchDoc, type SolveResult } from "@/lib/sketch";
 import { addPenSpline, anchorAction, anchorRoles, bezierPath, curveAt, handlePoints, isAnchorSpline, isSmooth, mirrorHandle, penPoles, shownHandles, smoothAnchors } from "@/lib/sketch-anchors";
 import { convertSplineRequest, insertAnchorRequest, removeAnchorRequest } from "@/lib/sketch-edit";
 
@@ -102,11 +102,22 @@ describe("anchor edits are SDK requests; a wire sketch chooses any profile", () 
     expect(convertSplineRequest(doc, "s1").op).toBe("convert_spline_to_anchors");
   });
 
-  it("the output is kept only when it is a wire; open chains are wire profiles", () => {
+  it("the output is kept only when it is a wire; an open chain is a loop of the wire sketch like a closed one", () => {
     expect(normalizeDoc({ output: "wire" }).output).toBe("wire");
     expect("output" in normalizeDoc({ output: "face" })).toBe(false);
-    const solve = { profiles: [{ index: 0, id: "l0", kind: "edge_chain", closed: false, entity_ids: ["l1", "l0"], reversed: [false, false] }] } as unknown as SolveResult;
-    expect(wireProfiles(solve)).toEqual([{ index: 0, key: "l0+l1", closed: false, entities: ["l1", "l0"] }]);
+    const doc = normalizeDoc({
+      output: "wire",
+      points: [{ id: "a", x: 0, y: 0 }, { id: "b", x: 10, y: 0 }, { id: "c", x: 10, y: 10 }],
+      entities: [{ id: "l0", kind: "line", start: "a", end: "b" }, { id: "l1", kind: "line", start: "b", end: "c" }],
+      loops: [{ id: "l0", name: "loop1" }],
+    });
+    const solve = {
+      points: { a: [0, 0], b: [10, 0], c: [10, 10] },
+      profiles: [{ index: 0, id: "l0", kind: "edge_chain", closed: false, entity_ids: ["l0", "l1"], reversed: [false, false] }],
+    } as unknown as SolveResult;
+    const [chain] = wireLoops(doc, solve);
+    expect(chain).toMatchObject({ ref: { id: "l0", name: "loop1" }, closed: false, entities: ["l0", "l1"] });
+    expect(chain.outline).toEqual([[0, 0], [10, 0], [10, 10]]); // the whole polyline, its last point too
   });
 });
 

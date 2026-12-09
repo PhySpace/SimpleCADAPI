@@ -692,8 +692,8 @@ SPECS: tuple[Spec, ...] = (
     Spec("cone", "Cone / frustum", "Primitives", "build", "solid", "A cone, or a frustum when the top radius is above zero.",
          (_length("bottom_radius", "Bottom radius", 15.0), Slot("top_radius", "Top radius", "length", default=0.0, unit="mm", min=0.0),
           _length("height", "Height", 25.0), _point("origin", "Bottom face centre"), _AXIS("axis", "Axis")), _cone),
-    Spec("sketch", "Sketch", "Sketch", "build, profile=sketch", "face", "A constrained 2D sketch on a plane, made into a face (a closed profile) or a wire (a profile or an open path).",
-         (Slot("sketch", "Sketch", "sketch", default={"plane": "XY", "points": [], "entities": [], "constraints": [], "profile": 0}),), _sketch),
+    Spec("sketch", "Sketch", "Sketch", "build, profile=sketch", "face", "A constrained 2D sketch on a plane, made into faces (one per region) or wires (one per loop or open path).",
+         (Slot("sketch", "Sketch", "sketch", default={"plane": "XY", "points": [], "entities": [], "constraints": []}),), _sketch),
     Spec("extrude_sketch", "Extrude sketch", "Sketch", "build", "solid", "Push a sketch face along a direction.",
          (_PROFILE(), _enum("direction", "Direction", _DIR_OPTIONS, "normal"), _signed("distance", "Distance", 10.0, min=0.001)), _extrude_sketch),
     Spec("revolve_sketch", "Revolve sketch", "Sketch", "build", "solid", "Turn a sketch face about an axis.",
@@ -973,7 +973,7 @@ def check_values(spec: Spec, values: Mapping[str, Any], bodies: Mapping[str, str
             clean[slot.name] = raw
         elif slot.kind == "sketch":
             try:
-                clean[slot.name] = sketch_doc.validate(raw)
+                clean[slot.name] = sketch_doc.validate_current(raw)
             except sketch_doc.SketchError as exc:
                 raise FeatureError(f"{slot.label}: {exc}") from exc
         elif slot.kind == "curve":

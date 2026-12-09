@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import type { SketchSolved } from "@/lib/useSketchShapes";
-import type { SketchInfo } from "@/lib/sketch-scene";
+import { layerParts, type SketchInfo } from "@/lib/sketch-scene";
 import type { Vec3 } from "@/lib/sketch-plane";
 import { SketchLayer, type LayerSketch } from "@/scene/sketch-layer";
 import type { SceneView } from "@/scene/scene-view";
@@ -74,13 +74,15 @@ export function SketchScene({
     () =>
       infos.flatMap((info) => {
         const solved = shapes.get(info.name);
-        return solved ? [{ name: info.name, plane: info.doc.plane, shape: solved.shape, used: info.usedBy.length > 0 }] : [];
+        // a face sketch is one part per face (each picked on its own, by its face variable); a wire sketch is drawn whole
+        return solved ? layerParts(info, solved.shape).map((part) => ({ name: part.name, owner: part.owner, plane: info.doc.plane, shape: part.shape, used: part.used, pickable: part.pickable })) : [];
       }),
     [infos, shapes],
   );
   useEffect(() => layerRef.current?.setSketches(layerSketches), [layerSketches]);
 
   const editingName = useMemo(() => infos.find((info) => info.slug === editing || info.name === editing)?.name ?? null, [infos, editing]);
+  // (the layer hides and edits a sketch by its owner: the slug, the same for every face of it)
   const selectedKey = selected.join("\u0000");
   useEffect(() => {
     layerRef.current?.setState({ hidden, editing: editingName, selected: new Set(selected), hover, arrow });

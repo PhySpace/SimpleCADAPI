@@ -51,7 +51,7 @@ function modelEdges(view: SceneView): [[number, number, number], [number, number
 export type SketchSession = { id: number; mode: "new" | "edit"; cell?: string; name: string; plane: PlaneSpec | null; doc: SketchDoc };
 
 /** What the sketch asks the app to do once its feature is added (the "Finish and extrude" button). */
-export type SketchAfter = { extrude: { distance: number } };
+export type SketchAfter = { extrude: { distance: number; /** The names of the sketch's faces (``face1`` ...): the variable of one is ``<sketch>_face1``. */ faces: string[] } };
 
 /** What is known of a face under the pointer: whether a sketch can lie on it, and the kind of surface it is. */
 export type FaceCheck = { planar: boolean; type: string | null };
@@ -436,13 +436,13 @@ function SketchEditorView({
     if (editor.error) return editor.error;
     if (!editor.fresh) return t("solving the sketch…");
     if (editor.doc.output === "wire") {
-      if (!editor.wire) {
+      if (editor.wires.length === 0) {
         const why = editor.result?.unusable?.[0];
-        return why ? t("no profile for the wire: {{why}}", { why }) : t("draw a chain of lines, arcs or splines (or a closed loop): the wire needs a profile");
+        return why ? t("no loop or chain for the wire: {{why}}", { why }) : t("draw a chain of lines, arcs or splines (or a closed loop): a wire sketch needs at least one");
       }
-    } else if (editor.loops.length === 0) {
+    } else if (editor.faces.length === 0) {
       const why = editor.result?.unusable?.[0];
-      return why ? t("no closed profile: {{why}}", { why }) : t("close a loop of lines or draw a circle: the face needs a profile");
+      return why ? t("no closed profile: {{why}}", { why }) : t("close a loop of lines or draw a circle: a face sketch needs a closed shape");
     }
     const status = editor.result?.status;
     if (status === "conflicting" || status === "failed") return t("the sketch has a conflict: fix the constraints marked in red");
@@ -458,7 +458,7 @@ function SketchEditorView({
     const target = editing && session.cell ? session.cell : created;
     const command: FeatureCommand = target ? { op: "edit", cell: target, values } : { op: "add", spec: "sketch", ...(name.trim() ? { name: name.trim() } : {}), values };
     try {
-      await onSubmit(command, thenExtrude ? { extrude: { distance: defaultExtrudeDistance(sketchShape(editor.doc, editor.result)) } } : undefined);
+      await onSubmit(command, thenExtrude ? { extrude: { distance: defaultExtrudeDistance(sketchShape(editor.doc, editor.result)), faces: (editor.doc.faces ?? []).map((face) => face.name) } } : undefined);
     } catch (error) {
       if (error instanceof CellFailure && !editing) setCreated(error.cell);
       setServerError(error instanceof Error ? error.message : String(error));
@@ -546,37 +546,21 @@ function SketchEditorView({
   );
 }
 
-/** Face or wire: what the sketch becomes, and for a wire which profile (a closed loop or an open chain, as the SDK lists them;
- * a click inside a loop picks it too). */
+/** Face or wire: what the sketch becomes.  A face sketch makes a face of every region it has, a wire sketch a wire of every loop
+ * and chain (nothing to choose). */
 function OutputChoice({ editor }: { editor: ReturnType<typeof useSketchEditor> }) {
   const wire = editor.doc.output === "wire";
   const tab = "h-7 px-2 text-[10px] font-bold uppercase tracking-[0.08em] aria-pressed:bg-primary aria-pressed:text-primary-foreground hover:bg-accent aria-pressed:hover:bg-primary";
   return (
     <span className="flex items-center gap-1" data-testid="sketch-output">
       <span className="flex border-2 border-input" role="group" aria-label={t("What the sketch makes")}>
-        <button type="button" className={tab} aria-pressed={!wire} data-output="face" title={t("Face (closed profile): what extrude, revolve and cut take")} onClick={() => editor.setOutput("face")}>
+        <button type="button" className={tab} aria-pressed={!wire} data-output="face" title={t("Faces (closed shapes): every region of the sketch is a face of its own, what extrude, revolve and cut take one by one")} onClick={() => editor.setOutput("face")}>
           {t("face")}
         </button>
-        <button type="button" className={tab} aria-pressed={wire} data-output="wire" title={t("Wire (path / profile curve): an open chain or a closed loop, for a sweep path or a loft section")} onClick={() => editor.setOutput("wire")}>
+        <button type="button" className={tab} aria-pressed={wire} data-output="wire" title={t("Wires (paths / profile curves): every closed loop and open chain of the sketch is a wire of its own, for a sweep path or a loft section")} onClick={() => editor.setOutput("wire")}>
           {t("wire")}
         </button>
       </span>
-      {wire && editor.wires.length > 0 && (
-        <select
-          aria-label={t("Profile of the wire")}
-          data-testid="sketch-wire-profile"
-          className="h-7 max-w-44 border-2 border-input bg-background px-1 text-[11px]"
-          value={editor.wire?.key ?? ""}
-          onChange={(event) => editor.setWireKey(event.target.value)}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          {editor.wires.map((w) => (
-            <option key={w.key} value={w.key}>
-              {w.index}: {w.closed ? t("loop") : t("chain")} {w.entities.join(", ")}
-            </option>
-          ))}
-        </select>
-      )}
     </span>
   );
 }

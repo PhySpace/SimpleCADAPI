@@ -7,9 +7,12 @@ import { splinePath,
   circleRadius,
   constraintAnchor,
   dimensionValue,
+  faceLabel,
+  faceLabelSpot,
   formatValue,
   gridStep,
   isDimensional,
+  loopLabel,
   sampleArc,
   type SketchDoc,
 } from "@/lib/sketch";
@@ -20,7 +23,6 @@ import { bezierPath, isAnchorSpline, penPoles } from "@/lib/sketch-anchors";
 import type { PointerInfo, SketchEditor } from "@/lib/useSketchEditor";
 import type { SceneView } from "@/scene/scene-view";
 import { t } from "@/i18n";
-import { shapeWord } from "@/lib/sketch-scene";
 
 const INK = "var(--foreground)";
 const MUTED = "var(--muted-foreground)";
@@ -81,7 +83,7 @@ export function SketchOverlay({
   const { viewer, size } = useViewer(view, wrap);
   const camera = useRef<{ mode: "orbit" | "pan"; x: number; y: number } | null>(null);
   const [moving, setMoving] = useState(false);
-  const { doc, result, pts, loops, choice, selection, hover, draft, cursor, tool, highlight, box, setBox } = editor;
+  const { doc, result, pts, loops, selection, hover, draft, cursor, tool, highlight, box, setBox } = editor;
 
   const project = (u: number, v: number): P | null => planeToScreen(viewer, plane, u, v);
   const polyline = (list: readonly P[], close = false): string => {
@@ -221,8 +223,8 @@ export function SketchOverlay({
   // Fillet and chamfer: the corner under the cursor (or the one being valued) shows its point and both lines.
   const corner = editor.cornerBox?.corner ?? editor.cornerHover;
   const cornerLines = new Set<string>(corner ? [corner.a, corner.b] : editor.pendingLine ? [editor.pendingLine] : []);
-  // A wire sketch: the entities of the chosen profile are drawn as the wire.
-  const wireIds = new Set(editor.wire?.entities ?? []);
+  // A wire sketch: the entities of every loop and chain are drawn as the wire set (each is a wire of its own).
+  const wireIds = new Set(editor.wires.flatMap((w) => w.entities));
   const strokeOf = (id: string, construct?: boolean) => {
     if (editor.flash.has(id)) return NAME;
     if (cutting && hover?.id === id) return FAIL;
@@ -608,52 +610,35 @@ export function SketchOverlay({
           // the face the sketch is on (and every model edge in its plane): what drawing snaps to
           <path d={editor.faceEdges.map((seg) => polyline(seg)).join(" ")} stroke={NAME} strokeWidth={1.6} opacity={0.55} fill="none" pointerEvents="none" data-face-edges={editor.faceEdges.length} />
         )}
-        {loops.map((loop) => {
-          const wireMode = doc.output === "wire"; // a wire sketch fills the loop it makes the wire of, and has no holes
-          const isOuter = wireMode ? loop.key === editor.wire?.key : loop.key === choice.outer;
-          const isInner = !wireMode && choice.inner.includes(loop.key);
-          // with several loops, the outline and the holes say so on the canvas: which shape is which, not a number
-          // placed off the middle (where a hole or a centre point usually is): the outline's under its top edge, a hole's just
-          // under the hole
-          let label: { x: number; y: number } | null = null;
-          if (loops.length > 1 && !wireMode && (isOuter || isInner)) {
-            const screen = loop.polygon.map(([u, v]) => project(u, v)).filter((p): p is NonNullable<typeof p> => p !== null);
-            if (screen.length) {
-              const xs = screen.map((p) => p[0]);
-              const ys = screen.map((p) => p[1]);
-              const middle = (Math.min(...xs) + Math.max(...xs)) / 2;
-              label = isOuter ? { x: middle, y: Math.min(...ys) + 15 } : { x: middle, y: Math.max(...ys) + 14 };
-            }
-          }
+        {editor.faces.map((face) => {
+          // every region of the sketch is a face, filled and numbered (the number in the name of its variable, so it never shifts
+          // when another face is drawn or deleted); its holes are holes (even-odd fill), not faces of their own
+          const outline = face.outer.polygon.map(([u, v]) => project(u, v)).filter((p): p is NonNullable<typeof p> => p !== null);
+          const holes = face.holes.map((hole) => hole.polygon.map(([u, v]) => project(u, v)).filter((p): p is NonNullable<typeof p> => p !== null));
+          const spot = outline.length ? faceLabelSpot(outline, holes) : null;
           return (
-            <g key={loop.key} pointerEvents="none">
+            <g key={face.ref.name} pointerEvents="none">
               <path
-                d={polyline(loop.polygon, true)}
-                fill={isOuter ? FOCUS : isInner ? NAME : MUTED}
-                fillOpacity={isOuter ? 0.28 : isInner ? 0.36 : 0.1}
+                d={[face.outer.polygon, ...face.holes.map((hole) => hole.polygon)].map((poly) => polyline(poly, true)).join(" ")}
+                fill={FOCUS}
+                fillOpacity={0.24}
+                fillRule="evenodd"
                 stroke="none"
-                data-loop={loop.key}
-                data-role={isOuter ? "outer" : isInner ? "hole" : "loop"}
+                data-face={face.ref.name}
+                data-holes={face.holes.length}
               />
-              {label && (
-                <text
-                  x={label.x}
-                  y={label.y}
-                  fill={isOuter ? FOCUS : NAME}
-                  fontSize={11}
-                  fontWeight={700}
-                  textAnchor="middle"
-                  stroke={HALO}
-                  strokeWidth={3}
-                  paintOrder="stroke"
-                  data-loop-label={isOuter ? "outer" : "hole"}
-                >
-                  {isOuter ? t("outline: {{shape}}", { shape: shapeWord(loop.shape) }) : t("hole: {{shape}}", { shape: shapeWord(loop.shape) })}
+              {spot && (
+                <text x={spot.x} y={spot.y} fill={FOCUS} fontSize={12} fontWeight={700} textAnchor="middle" stroke={HALO} strokeWidth={3} paintOrder="stroke" data-face-label={face.ref.name}>
+                  {faceLabel(face.ref)}
                 </text>
               )}
             </g>
           );
         })}
+        {doc.output === "wire" &&
+          loops.map((loop) => (
+            <path key={loop.key} d={polyline(loop.polygon, true)} fill={NAME} fillOpacity={0.12} stroke="none" pointerEvents="none" data-loop={loop.key} />
+          ))}
         {doc.entities.map((e) => {
           if (e.kind !== "bspline") return null;
           const anchored = isAnchorSpline(e);
@@ -691,6 +676,33 @@ export function SketchOverlay({
               <path d={d} stroke={HALO} strokeWidth={picked ? 6.5 : 5} opacity={0.85} strokeDasharray={dash} />
               <path d={d} stroke={strokeOf(e.id, e.construction)} strokeWidth={picked ? 3 : projected ? 2.6 : 2.2} strokeDasharray={dash} />
             </g>
+          );
+        })}
+        {editor.wires.map((w) => {
+          // every loop and chain carries its number (the one in the name of its variable): a closed loop's under its top edge, a
+          // chain's beside its middle
+          const screen = w.outline.map(([u, v]) => project(u, v)).filter((p): p is NonNullable<typeof p> => p !== null);
+          if (!screen.length) return null;
+          const at = w.closed
+            ? { x: (Math.min(...screen.map((p) => p[0])) + Math.max(...screen.map((p) => p[0]))) / 2, y: Math.min(...screen.map((p) => p[1])) + 15 }
+            : { x: screen[Math.floor(screen.length / 2)][0], y: screen[Math.floor(screen.length / 2)][1] - 9 };
+          return (
+            <text
+              key={`wire-${w.ref.name}`}
+              x={at.x}
+              y={at.y}
+              fill={NAME}
+              fontSize={12}
+              fontWeight={700}
+              textAnchor="middle"
+              stroke={HALO}
+              strokeWidth={3}
+              paintOrder="stroke"
+              pointerEvents="none"
+              data-wire-label={w.ref.name}
+            >
+              {loopLabel(w.ref)}
+            </text>
           );
         })}
         {doc.points.map((p) => {

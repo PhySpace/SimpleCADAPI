@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { emptyDoc, entityHit, type Loop, type SketchDoc } from "@/lib/sketch";
+import { emptyDoc, entityHit, type SketchDoc } from "@/lib/sketch";
 import {
   applyEdit,
   cornerAt,
@@ -16,7 +16,6 @@ import {
   projectSources,
   projectedCount,
   pushHistory,
-  remapChoice,
   trimRequest,
 } from "@/lib/sketch-edit";
 
@@ -205,21 +204,5 @@ describe("the answer of a corner or a projection", () => {
   it("recognises projected ids", () => {
     expect(isProjected("proj_s_3")).toBe(true);
     expect(isProjected("p3")).toBe(false);
-  });
-});
-
-describe("the chosen profile across an edit", () => {
-  const loop = (key: string, entities: string[]): Loop => ({ key, entities, polygon: [], area: 1, centroid: [0, 0], index: null });
-  const before = [loop("r1+r2+r3+r4", ["r1", "r2", "r3", "r4"]), loop("c9", ["c9"])];
-  const choice = { outer: "r1+r2+r3+r4", inner: ["c9"], chosen: true };
-  it("keeps a loop whose key survives", () => {
-    expect(remapChoice(before, choice, before)).toEqual(choice);
-  });
-  it("moves to the loop that replaces the old one (a fillet adds an arc and shortens two lines)", () => {
-    const after = [loop("arc1+r1+r2+r3+r4", ["arc1", "r1", "r2", "r3", "r4"]), loop("c9", ["c9"])];
-    expect(remapChoice(before, choice, after)).toEqual({ outer: "arc1+r1+r2+r3+r4", inner: ["c9"], chosen: true });
-  });
-  it("drops a loop with nothing left of it", () => {
-    expect(remapChoice(before, choice, [loop("x+y", ["x", "y"])])).toEqual({ outer: null, inner: [], chosen: true });
   });
 });

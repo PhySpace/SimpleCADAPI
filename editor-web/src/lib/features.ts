@@ -79,8 +79,9 @@ export type FeatureState = {
    * A Part holds exactly one solid: with several open solids and no product cell this is null and the author chooses. */
   product: { cell: string | null; body: string; implicit?: boolean } | null;
   defaults: Record<string, Record<string, string>>;
-  /** The face-making sketches of the notebook (what a `profile` slot chooses from). */
-  profiles?: { name: string; plane: string | { origin: number[]; x_axis: number[]; y_axis: number[] }; normal: string; normal_vec?: [number, number, number] }[];
+  /** The faces the sketches of the notebook make, one entry per region (what a `profile` slot chooses from): `name` is the face
+   * variable (`<sketch>_face2`), `sketch` the sketch's slug, `holes` how many holes the face has. */
+  profiles?: { name: string; sketch?: string; holes?: number; plane: string | { origin: number[]; x_axis: number[]; y_axis: number[] }; normal: string; normal_vec?: [number, number, number] }[];
   /** The assembly feature of the notebook (its document is the whole layout), or null. */
   assembly?: { cell: string; slug: string; doc: unknown } | null;
   /** The connectors the part notebook's product declares ([] without a product). */

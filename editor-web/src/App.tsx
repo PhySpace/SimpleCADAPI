@@ -54,7 +54,7 @@ import { EnvelopeSocket, type Envelope } from "@/lib/envelope";
 import { emptyDoc, normalizeDoc } from "@/lib/sketch";
 import { frameFromEntity, frameSpec, type Frame, type PlaneSpec } from "@/lib/sketch-plane";
 import { useFeatures } from "@/lib/useFeatures";
-import { describeSketch, nextSketchSelection, readHidden, sketchCentre, sketchInfos, toggleHidden, withParamValues, writeHidden } from "@/lib/sketch-scene";
+import { describeSketch, faceNames, nextSketchSelection, readHidden, sketchCentre, sketchInfos, sketchOfPick, toggleHidden, withParamValues, writeHidden } from "@/lib/sketch-scene";
 import { useSketchShapes } from "@/lib/useSketchShapes";
 import type { Vec3 } from "@/lib/sketch-plane";
 import { PALETTES } from "@/scene/theme";
@@ -262,6 +262,11 @@ export function App() {
   /** The 3D curves picked (with the sketches: the sketch selection mode picks both). */
   const [pickedCurves, setPickedCurves] = useState<string[]>([]);
   const [hoverCurve, setHoverCurve] = useState<string | null>(null);
+  // the loops of a wire sketch being edited are drawn by the sketch canvas: their lines and labels in the scene would double them
+  const shownCurves = useMemo(() => {
+    const editing = sketchSession?.mode === "edit" ? sketchList.find((info) => info.slug === sketchSession.name) : undefined;
+    return editing && editing.loops.length ? curves.filter((curve) => !editing.loops.some((loop) => loop.name === curve.name)) : curves;
+  }, [curves, sketchSession, sketchList]);
   /** The notebook's surfaces the preview shows (face and shell values no later cell builds on), and those picked. */
   const [surfaces, setSurfaces] = useState<string[]>([]);
   const surfacesRef = useRef(surfaces);
@@ -281,9 +286,18 @@ export function App() {
   // what an agent's commands just changed (agent.changed): its steps light up, a line says it for a while
   const [agentChange, setAgentChange] = useState<(AgentChange & { at: number }) | null>(null);
   const agentCells = useMemo(() => new Set(agentChange?.cells ?? []), [agentChange]);
-  // A sketch that is gone (deleted, undone) is no longer selected.
+  // The faces of the sketches are drawn by the sketch layer: when the features arrive after the preview that holds their surface
+  // nodes, those are hidden then and are not offered as surfaces to pick (a click on a face picks the face of the sketch).
   useEffect(() => {
-    setPickedSketches((previous) => (previous.every((name) => sketchList.some((info) => info.name === name)) ? previous : previous.filter((name) => sketchList.some((info) => info.name === name))));
+    const faces = new Set(faceNames(sketchList));
+    setSurfaces((previous) => (previous.some((name) => faces.has(name)) ? previous.filter((name) => !faces.has(name)) : previous));
+    const view = viewRef.current;
+    if (view) for (const node of previewNodes.current) if (isSurfaceNode(node.nodeId) && faces.has(node.definitionId)) view.engine.setNodeVisible(node.nodeId, false);
+  }, [sketchList]);
+  // A face that is gone (its sketch deleted, undone, or edited so that the region is no more) is no longer selected.
+  useEffect(() => {
+    const alive = new Set(faceNames(sketchList));
+    setPickedSketches((previous) => (previous.every((name) => alive.has(name)) ? previous : previous.filter((name) => alive.has(name))));
   }, [sketchList]);
 
   const kind = notebooks.find((row) => row.path === currentPath)?.kind ?? null;
@@ -308,6 +322,7 @@ export function App() {
   const framedNotebook = useRef<string | null>(null);
   // The parts of the preview on screen, by key: a frame leaves out the ones a page has (see lib/preview.ts).
   const partCache = useRef<Map<string, PreviewPart>>(new Map());
+  const previewNodes = useRef<readonly { nodeId: string; definitionId: string }[]>([]);
 
   const loadPreviewBytes = useCallback(async (buffer: ArrayBuffer, name: string | null) => {
     const view = viewRef.current;
@@ -321,8 +336,9 @@ export function App() {
       }
       partCache.current = preview.parts; // the parts on screen: the next frame may leave them out
       view.loadPreview(preview);
+      previewNodes.current = preview.nodes;
       // a sketch made into a face is drawn by the sketch layer: its surface node stays hidden
-      const sketchNames = new Set(sketchListRef.current.map((info) => info.name));
+      const sketchNames = new Set(faceNames(sketchListRef.current));
       const surfaceNodes = preview.nodes.filter((node) => isSurfaceNode(node.nodeId) && !sketchNames.has(node.definitionId));
       for (const node of preview.nodes) if (isSurfaceNode(node.nodeId) && sketchNames.has(node.definitionId)) view.engine.setNodeVisible(node.nodeId, false);
       setSurfaces(surfaceNodes.map((node) => node.definitionId));
@@ -722,6 +738,38 @@ export function App() {
     setPickedSurfaces(kind === "surface" ? pick : keep(false));
   }, []);
 
+  /** Several faces at once, from the row of a face sketch (its faces): they replace what was picked, or with Ctrl/Cmd join it, or
+   * leave it when all of them were already picked. */
+  const pickFaces = useCallback((names: string[], additive: boolean) => {
+    if (sketchingRef.current) return;
+    setBarNote(null);
+    setPicked((previous) => (previous.length ? [] : previous));
+    if (!additive) {
+      setPickedCurves((previous) => (previous.length ? [] : previous));
+      setPickedSurfaces((previous) => (previous.length ? [] : previous));
+    }
+    setPickedSketches((previous) => {
+      if (!additive) return names;
+      return names.every((name) => previous.includes(name)) ? previous.filter((name) => !names.includes(name)) : [...previous, ...names.filter((name) => !previous.includes(name))];
+    });
+  }, []);
+
+  /** Several curves at once, from the row of a wire sketch (its loops): they replace what was picked, or with Ctrl/Cmd join it, or
+   * leave it when all of them were already picked. */
+  const pickCurves = useCallback((names: string[], additive: boolean) => {
+    if (sketchingRef.current) return;
+    setBarNote(null);
+    setPicked((previous) => (previous.length ? [] : previous));
+    if (!additive) {
+      setPickedSketches((previous) => (previous.length ? [] : previous));
+      setPickedSurfaces((previous) => (previous.length ? [] : previous));
+    }
+    setPickedCurves((previous) => {
+      if (!additive) return names;
+      return names.every((name) => previous.includes(name)) ? previous.filter((name) => !names.includes(name)) : [...previous, ...names.filter((name) => !previous.includes(name))];
+    });
+  }, []);
+
   // The notebook follows the selection: the server writes it as ql code into
   // the selection cell, and the viewport image is saved for coding agents.
   const firstSelection = useRef(true);
@@ -1032,10 +1080,13 @@ export function App() {
       endSketch();
       const extrude = after?.extrude ? gui.catalog?.specs.find((spec) => spec.id === "extrude_sketch") : undefined;
       if (extrude && after?.extrude) {
+        // every region of the sketch is a face of its own (<sketch>_face1 ...): all of them are shown picked and the form offers
+        // them, opening on the first (one face is what an extrude takes; the others are one step each)
+        const faces = after.extrude.faces.map((face) => `${result.name}_${face}`);
         setPicked([]);
-        setPickedSketches([result.name]);
+        setPickedSketches(faces);
         modeBeforeDialog.current = restore ?? modeBeforeDialog.current;
-        setDialog({ spec: extrude, prefill: { profile: result.name, distance: after.extrude.distance } });
+        setDialog({ spec: extrude, prefill: { ...(faces.length ? { profile: faces[0] } : {}), distance: after.extrude.distance } });
       }
     },
     [gui.run, gui.catalog, log.push, endSketch],
@@ -1076,13 +1127,14 @@ export function App() {
   const context = useMemo(
     () =>
       selectionContext(selection, pickedSketches, livePickedCurves, {
+        sketchOwners: new Set(pickedSketches.map((name) => sketchOfPick(sketchList, name)?.slug)).size,
         surfaces: livePickedSurfaces.length,
         shells: livePickedSurfaces.filter((name) => gui.state.bodies.some((body) => body.name === name && body.produces === "shell")).length,
         curveLoop: curveShape.loop !== null,
         curveFlat: curveShape.normal !== null,
         curveNet: curveShape.families !== null,
       }),
-    [selection, pickedSketches, livePickedCurves, livePickedSurfaces, curveShape, gui.state.bodies],
+    [selection, pickedSketches, sketchList, livePickedCurves, livePickedSurfaces, curveShape, gui.state.bodies],
   );
 
   /** "Sketch on this face": the plane chooser's own path, started from the selected face (a clear refusal for a curved one). */
@@ -1434,7 +1486,7 @@ export function App() {
 
   const handleEditFeatureRef = useRef<(feature: FeatureRow, spec: Spec) => void>(() => undefined);
   const editSelectedSketch = useCallback(() => {
-    const info = sketchListRef.current.find((item) => item.name === pickedSketchesRef.current[0]);
+    const info = sketchOfPick(sketchListRef.current, pickedSketchesRef.current[0]);
     const feature = info ? gui.state.features.find((row) => row.cell === info.cell) : undefined;
     const spec = feature?.gui ? gui.catalog?.specs.find((item) => item.id === feature.gui?.spec) : undefined;
     if (feature && spec) handleEditFeatureRef.current(feature, spec);
@@ -1464,6 +1516,8 @@ export function App() {
         start("op.make_ruled_surface_rface", () => ({ edge_a: curvesPicked()[0], edge_b: curvesPicked()[1] }))),
       command("loft_surface", "Loft a surface through curves", "A smooth surface through the picked curves, in the order picked.", ["loft", "surface", "skin", "through"],
         start("op.loft_rshell", () => ({ sections: curvesPicked() }))),
+      command("loft_solid", "Loft a solid through curves", "A solid through the picked curves (wires: a closed loop each), in the order picked.", ["loft", "solid", "skin", "through", "sections"],
+        start("op.loft_rsolid", () => ({ profiles: curvesPicked() }))),
       command("fill_curves", "Fill a loop of curves", "A surface filling the closed loop the picked curves make.", ["fill", "patch", "surface", "boundary"],
         start("fill", () => ({ curves: loopOrder() }))),
       command("plane_from_curves", "Flat face from curves", "The flat face the picked curves bound (they make a closed loop in one plane).", ["face", "plane", "flat", "fill"],
@@ -1553,7 +1607,8 @@ export function App() {
           const spec = gui.catalog?.specs.find((item) => item.id === "op.sweep_rsolid");
           const path = pickedCurvesRef.current[0];
           if (!spec || !path) return;
-          const profile = pickedSketchesRef.current[0];
+          // one face picked with the curve is the profile; several are not guessed between: the form lists them
+          const profile = pickedSketchesRef.current.length === 1 ? pickedSketchesRef.current[0] : undefined;
           openDialog({ spec, prefill: { path, ...(profile ? { profile } : {}) } });
         },
       },
@@ -1603,7 +1658,7 @@ export function App() {
   const anchorMm: Vec3 | null = useMemo(() => {
     const view = viewRef.current;
     if (!view) return null;
-    const first = sketchList.find((info) => info.name === pickedSketches[0]);
+    const first = sketchOfPick(sketchList, pickedSketches[0]);
     // a picked curve: the middle of its drawn line
     const curve = curves.find((item) => item.name === livePickedCurves[0]);
     const middle = curve ? curve.edges[Math.floor(curve.edges.length / 2)] : null;
@@ -1756,26 +1811,32 @@ export function App() {
       infos: sketchList,
       hidden: hiddenSketches,
       selected: pickedSketches,
+      curves: pickedCurves,
       hover: hoverSketch,
       onToggleHidden: toggleSketchHidden,
       onSelect: pickSketch,
+      onSelectCurves: pickCurves,
+      onSelectFaces: pickFaces,
       onHover: setHoverSketch,
     }),
-    [sketchList, hiddenSketches, pickedSketches, hoverSketch, toggleSketchHidden, pickSketch],
+    [sketchList, hiddenSketches, pickedSketches, pickedCurves, hoverSketch, toggleSketchHidden, pickSketch, pickCurves, pickFaces],
   );
+  // the faces picked (a click on one, a button of the tree, or a whole row): a form that takes one face offers these
   const dialogSketches = useMemo(
-    () => ({ infos: sketchList, shapes: sketchShapes, picked: pickedSketches.length === 1 ? pickedSketches[0] : null, onPreview: setPushArrow }),
+    () => ({ infos: sketchList, shapes: sketchShapes, picked: pickedSketches.length === 1 ? pickedSketches[0] : null, pickedMany: pickedSketches.length > 1 ? pickedSketches : [], onPreview: setPushArrow }),
     [sketchList, sketchShapes, pickedSketches],
   );
-  const inspectedSketches = useMemo(
-    () =>
-      pickedSketches.flatMap((name) => {
-        const info = sketchList.find((item) => item.name === name);
-        const solved = sketchShapes.get(name);
-        return info ? [{ name, rows: describeSketch(info, solved?.shape ?? null, solved?.solve ?? null) }] : [];
-      }),
-    [pickedSketches, sketchList, sketchShapes],
-  );
+  const inspectedSketches = useMemo(() => {
+    // one entry per sketch with a picked face: named by the face when only that one is picked, by the sketch when several are
+    const out: { name: string; rows: { label: string; value: string }[] }[] = [];
+    for (const info of sketchList) {
+      const mine = pickedSketches.filter((name) => info.faces.some((face) => face.name === name));
+      if (!mine.length) continue;
+      const solved = sketchShapes.get(info.name);
+      out.push({ name: mine.length === 1 ? mine[0] : info.slug, rows: describeSketch(info, solved?.shape ?? null, solved?.solve ?? null) });
+    }
+    return out;
+  }, [pickedSketches, sketchList, sketchShapes]);
 
   // -- actions -----------------------------------------------------------------------
 
@@ -2085,8 +2146,8 @@ export function App() {
                 />
                 {viewRef.current && workplanes.length > 0 && <WorkplanePatches view={viewRef.current} workplanes={workplanes} active={activeWorkplane} />}
                 {needNotebook && <NewNotebookPrompt onCreate={(name) => handleCreate(name, "part")} onClose={() => setNeedNotebook(false)} />}
-                {viewRef.current && curves.length > 0 && (
-                  <CurveLines view={viewRef.current} curves={curves} selected={livePickedCurves} hover={hoverCurve} hoverEnabled={selectionMode === "sketch"} onHover={setHoverCurve} />
+                {viewRef.current && shownCurves.length > 0 && (
+                  <CurveLines view={viewRef.current} curves={shownCurves} selected={livePickedCurves} hover={hoverCurve} hoverEnabled={selectionMode === "sketch"} onHover={setHoverCurve} />
                 )}
                 {drawing && viewRef.current && (
                   <CurveDrawer
