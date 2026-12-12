@@ -48,6 +48,14 @@ tied to one agent.
   sentence unless the agent ended it itself. `--cmd` runs any other command instead, with the prompt on stdin.
   `SCA_AGENT_CMD` and `SCA_AGENT_MODEL` still choose the command and Claude's model.
 
+- **One-click connect** (2026-12-10): the panel lists the agents installed on this computer (Claude Code, opencode, agy;
+  `src/simplecadapi/editor/local_agents.py`) and starts `sca request serve` for the one picked, as a child of the editor,
+  so a person never opens a terminal. The page names an agent by id, never a command; `POST /api/agents/local` answers
+  only a local caller with a local Origin. The choice is kept in `.sca-editor/agent.json` and connected again at start.
+  Agents other than Claude Code run with their own auto-approve flag (the page says "acts on its own"); a command may
+  take the prompt as an argument with `{prompt}` (agy) instead of stdin.
+- **The list** shows the requests still open and the newest finished one; older ones fold under "更早的留言".
+
 ## Open
 
 - **Cost:** a request is a full agent run. The user raised this. There is no budget or per-request limit yet.
