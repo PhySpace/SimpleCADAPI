@@ -163,6 +163,9 @@ class WorkspaceState:
 
         self.features = FeatureService(self)  # GUI-made features: commands and undo (see gui_features.py)
         self.requests = AgentRequests(self)  # requests left on picked geometry, for any agent that subscribes (agent_requests.py)
+        from .local_agents import LocalAgents
+
+        self.local_agents = LocalAgents(self.workspace, self.hub.broadcast)  # an agent of this computer, connected from the page
         self.specs: dict[str, ParamSpec] = {}
         self._pending_params: dict[str, float | int | bool] = {}
         self._rebuild_inflight = False
@@ -1138,6 +1141,7 @@ class WorkspaceState:
             "kernel": self.kernel is not None and self.kernel.alive,
             "marimo_url": self.kernel.marimo_url if self.kernel else None,
             "agents": self.requests.agents,  # how many agents listen for requests (the Ask AI panel says when none does)
+            "local_agent": self.local_agents.status(),  # the agents of this computer the panel can connect with one click
         }
 
     def settled_error(self) -> dict | None:
@@ -2362,6 +2366,29 @@ def create_app(state: WorkspaceState) -> Starlette:
             return JSONResponse({"ok": False, "error": str(error)}, status_code=400)
         return JSONResponse({"ok": True, "request": made})
 
+    async def local_agent_status(request: Request) -> JSONResponse:
+        """The agents installed on this computer that the page can connect, and the one connected (local_agents.py)."""
+        return JSONResponse(state.local_agents.status())
+
+    async def local_agent_command(request: Request) -> JSONResponse:
+        """``{action: connect, id}`` or ``{action: disconnect}``: start or stop an agent of this computer.  Only a page of
+        this computer may: the request and its Origin are local, and the agent is one of a fixed list, never a command."""
+        from .local_agents import is_local
+
+        if not is_local(request.client.host if request.client else None, request.headers):
+            return JSONResponse({"ok": False, "error": "only a page on this computer can start an agent"}, status_code=403)
+        body = await _request_body(request)
+        try:
+            if body.get("action") == "connect":
+                status = await asyncio.to_thread(state.local_agents.connect, str(body.get("id") or ""))
+            elif body.get("action") == "disconnect":
+                status = await asyncio.to_thread(state.local_agents.disconnect)
+            else:
+                return JSONResponse({"ok": False, "error": "action: connect or disconnect"}, status_code=400)
+        except (ValueError, OSError) as error:
+            return JSONResponse({"ok": False, "error": str(error)}, status_code=400)
+        return JSONResponse({"ok": True, **status})
+
     async def feature_faces(request: Request) -> JSONResponse:
         """``?cell=``: the faces of the model on screen that this step made (by the recorded history), for the feature tree
         to light up: ``{"faces": [{node_id, entity_id}], "nodes": [...]}``, no faces when it made none of the finished part
@@ -2669,6 +2696,8 @@ def create_app(state: WorkspaceState) -> Starlette:
         Route("/api/requests/events", requests_events, methods=["GET"]),
         Route("/api/requests/claim", requests_claim, methods=["POST"]),
         Route("/api/requests/{id}/{action}", requests_act, methods=["POST"]),
+        Route("/api/agents/local", local_agent_status, methods=["GET"]),
+        Route("/api/agents/local", local_agent_command, methods=["POST"]),
         Route("/api/features/faces", feature_faces, methods=["GET"]),
         Route("/api/features", features_state, methods=["GET"]),
         Route("/api/features", features_command, methods=["POST"]),
@@ -2764,6 +2793,8 @@ def serve_workspace(
             flush=True,
         )
         threading.Thread(target=state._watch_workspace, name="workspace-watch", daemon=True).start()
+        # the agent the person connected last time, once the editor can be found (its endpoint is written)
+        threading.Thread(target=state.local_agents.connect_remembered, name="local-agent-start", daemon=True).start()
 
         if state.notebook is None:
             print("[sca edit] no SimpleCAD notebook found in the workspace", file=sys.stderr)
@@ -2797,6 +2828,7 @@ def serve_workspace(
     async def shutdown(sockets=None):
         state._shutdown.set()
         state.remove_endpoint()
+        state.local_agents.close()
         if state.kernel is not None:
             state.kernel.stop()
         await original_shutdown(sockets=sockets)

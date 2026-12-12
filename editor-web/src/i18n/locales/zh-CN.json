@@ -1584,5 +1584,15 @@
   "The part this request was about is no longer open": "这条留言针对的零件已经关掉了",
   "The AI said nothing for {{minutes}} minutes and the request was stopped": "AI 已经 {{minutes}} 分钟没有动静，这条留言被停下了",
   "Telling you how it goes": "向你汇报进度",
-  "An AI is already on it: it can no longer be taken back": "AI 已经在处理了，不能再撤回"
+  "An AI is already on it: it can no longer be taken back": "AI 已经在处理了，不能再撤回",
+  "{{agent}} is connected and ready": "已连上 {{agent}}，随时可以接手",
+  "Connecting {{agent}}…": "正在连接 {{agent}}……",
+  "Stop this AI taking requests": "让这个 AI 不再接手留言",
+  "Disconnect": "断开",
+  "Connect": "连接",
+  "Pick an AI on this computer to connect:": "这台电脑上找到了这些 AI，点一下就能连上：",
+  "acts on its own, without asking you first": "它会自己动手操作，不会先问你",
+  "No AI assistant was found on this computer. Install one (Claude Code, opencode or agy), then open this panel again.": "这台电脑上没找到 AI 助手。装一个（Claude Code、opencode 或 agy）后，再打开这个面板。",
+  "Could not connect: {{reason}}": "没能连上：{{reason}}",
+  "You can write now: the request waits until an AI connects.": "现在就可以留言，留言会排队，等 AI 连上后再处理。"
 }

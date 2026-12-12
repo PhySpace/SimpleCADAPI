@@ -1,9 +1,9 @@
-import { Check, Clock, Loader2, MessageSquare, Minus, Plug, Undo2, X, XCircle } from "lucide-react";
+import { Check, Clock, Loader2, MessageSquare, Minus, Plug, Undo2, Unplug, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { useI18n } from "@/i18n";
-import { clock, describeCounts, isOpen, isSendKey, say, type AgentRequest } from "@/lib/agent-requests";
+import { clock, describeCounts, isOpen, isSendKey, say, type AgentRequest, type LocalAgentStatus } from "@/lib/agent-requests";
 import { useFloatingDrag } from "@/lib/useFloatingDrag";
 import { cn } from "@/lib/utils";
 
@@ -16,6 +16,8 @@ export function AskAiPanel({
   requests,
   loaded,
   agents,
+  localAgent,
+  onLocalAgent,
   onSubmit,
   onCancel,
   onClose,
@@ -29,6 +31,10 @@ export function AskAiPanel({
   loaded: boolean;
   /** How many AIs listen for requests (null: not known yet). */
   agents: number | null;
+  /** The agents installed on this computer and the one the editor runs (null: not known yet). */
+  localAgent: LocalAgentStatus | null;
+  /** Connect an agent of this computer (its id) or disconnect the one connected. */
+  onLocalAgent: (action: "connect" | "disconnect", id?: string) => Promise<void>;
   /** Send the note; resolves when the server has taken it (the agent then runs on its own). */
   onSubmit: (note: string) => Promise<void>;
   /** Take back a request no AI has taken yet. */
@@ -145,7 +151,7 @@ export function AskAiPanel({
           <X className="size-4" />
         </button>
       </div>
-      <Connection agents={agents} />
+      <Connection agents={agents} local={localAgent} onLocalAgent={onLocalAgent} />
       {open && (
         <>
           <div className="text-muted-foreground">
@@ -228,10 +234,40 @@ export function AskAiPanel({
   );
 }
 
-/** Whether any AI is connected to the editor to take requests, and how to connect one when none is. */
-function Connection({ agents }: { agents: number | null }) {
+/** Whether any AI is connected to the editor to take requests; when none is, the agents found on this computer, each
+ * connected with one click (the editor starts it for the person: no terminal). */
+function Connection({ agents, local, onLocalAgent }: { agents: number | null; local: LocalAgentStatus | null; onLocalAgent: (action: "connect" | "disconnect", id?: string) => Promise<void> }) {
   const { t } = useI18n();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
   if (agents === null) return null;
+  const run = (action: "connect" | "disconnect", id?: string) => {
+    setBusy(id ?? action);
+    setError(null);
+    onLocalAgent(action, id)
+      .catch((failure) => setError(failure instanceof Error ? failure.message : String(failure)))
+      .finally(() => setBusy(null));
+  };
+  const running = local?.available.find((option) => option.id === local.running) ?? null;
+  if (running)
+    return (
+      <div className="flex items-center gap-1 text-[11px]" data-testid="ask-ai-agents">
+        {agents > 0 ? <Plug className="size-3 text-pass" /> : <Loader2 className="size-3 animate-spin text-focus" />}
+        <span className={cn("flex-1", agents > 0 ? "text-pass" : "text-muted-foreground")}>
+          {agents > 0 ? t("{{agent}} is connected and ready", { agent: running.label }) : t("Connecting {{agent}}…", { agent: running.label })}
+        </span>
+        <button
+          type="button"
+          className="flex items-center gap-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+          disabled={busy !== null}
+          title={t("Stop this AI taking requests")}
+          onClick={() => run("disconnect")}
+        >
+          <Unplug className="size-3" />
+          {t("Disconnect")}
+        </button>
+      </div>
+    );
   if (agents > 0)
     return (
       <div className="flex items-center gap-1 text-[11px] text-pass" data-testid="ask-ai-agents">
@@ -239,15 +275,34 @@ function Connection({ agents }: { agents: number | null }) {
         {t("{{count}} AI connected and ready", { count: agents })}
       </div>
     );
+  const options = local?.available ?? [];
   return (
-    <div className="flex flex-col gap-0.5 border border-border bg-muted/40 p-1.5 text-[11px]" data-testid="ask-ai-agents">
+    <div className="flex flex-col gap-1 border border-border bg-muted/40 p-1.5 text-[11px]" data-testid="ask-ai-agents">
       <span className="flex items-center gap-1 font-bold">
         <Plug className="size-3" />
         {t("No AI is connected to the editor yet")}
       </span>
-      <span className="text-muted-foreground">{t("You can still write: the request waits until an AI connects. To connect one, run this in a terminal in the part's folder:")}</span>
-      <code className="select-all bg-background px-1">sca request serve</code>
-      <span className="text-muted-foreground">{t("(it uses Claude Code; any other AI can take requests with: sca request next)")}</span>
+      {options.length > 0 ? (
+        <>
+          <span className="text-muted-foreground">{t("Pick an AI on this computer to connect:")}</span>
+          {options.map((option) => (
+            <div key={option.id} className="flex items-center gap-2">
+              <span className="min-w-0 flex-1">
+                {option.label}
+                {option.auto_approve && <span className="block text-[10px] text-muted-foreground">{t("acts on its own, without asking you first")}</span>}
+              </span>
+              <Button size="sm" variant="outline" className="h-6 px-2 text-[11px]" disabled={busy !== null} onClick={() => run("connect", option.id)}>
+                {busy === option.id ? <Loader2 className="animate-spin" /> : <Plug />}
+                {t("Connect")}
+              </Button>
+            </div>
+          ))}
+        </>
+      ) : (
+        <span className="text-muted-foreground">{t("No AI assistant was found on this computer. Install one (Claude Code, opencode or agy), then open this panel again.")}</span>
+      )}
+      {(error || local?.error) && <span className="text-fail">{t("Could not connect: {{reason}}", { reason: error || local?.error })}</span>}
+      <span className="text-muted-foreground">{t("You can write now: the request waits until an AI connects.")}</span>
     </div>
   );
 }

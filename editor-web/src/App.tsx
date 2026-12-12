@@ -70,7 +70,7 @@ import { useBackendDown } from "@/lib/backend-link";
 import { historyWords } from "@/lib/history-words";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
-import { cancelRequest, describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
+import { cancelRequest, commandLocalAgent, describeTargets, fetchRequests, isAgentRequest, isLocalAgentStatus, mergeRequest, submitRequest, type AgentRequest, type LocalAgentStatus } from "@/lib/agent-requests";
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
 import type { SceneView } from "@/scene/scene-view";
 import { t, useI18n } from "@/i18n";
@@ -160,6 +160,8 @@ export function App() {
   const [agentRequestsLoaded, setAgentRequestsLoaded] = useState(false);
   // How many agents listen for requests (null: not known yet): the panel says when none does, so a request is not left waiting unseen.
   const [agentsListening, setAgentsListening] = useState<number | null>(null);
+  // The agents installed on this computer that the panel connects with one click, and the one the editor runs for the person.
+  const [localAgent, setLocalAgent] = useState<LocalAgentStatus | null>(null);
   useEffect(() => {
     void fetchRequests()
       .then(({ requests, agents }) => {
@@ -370,6 +372,7 @@ export function App() {
       if (!envelope["notebook"]) setLeftTab("workspace");
       setKernelAlive(Boolean(envelope["kernel"]));
       if (typeof envelope["agents"] === "number") setAgentsListening(envelope["agents"]);
+      if (isLocalAgentStatus(envelope["local_agent"])) setLocalAgent(envelope["local_agent"]);
       refreshFeatures();
       // No notebook: nothing to wait for. Else the model is on its way.
       if (hasModel.current) return;
@@ -527,6 +530,9 @@ export function App() {
     });
     socket.on("agents", (envelope) => {
       if (typeof envelope["count"] === "number") setAgentsListening(envelope["count"]);
+    });
+    socket.on("local_agent", (envelope) => {
+      if (isLocalAgentStatus(envelope)) setLocalAgent({ available: envelope.available, running: envelope.running, error: envelope.error ?? null });
     });
 
     // Messages of the server.  Errors go to the log (the dock opens on one), not the header.
@@ -2209,6 +2215,8 @@ export function App() {
                     requests={agentRequests}
                     loaded={agentRequestsLoaded}
                     agents={agentsListening}
+                    localAgent={localAgent}
+                    onLocalAgent={async (action, id) => setLocalAgent(await commandLocalAgent(action, id))}
                     onCancel={async (id) => {
                       const gone = await cancelRequest(id);
                       setAgentRequests((previous) => mergeRequest(previous, gone));

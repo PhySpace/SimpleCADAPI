@@ -113,3 +113,21 @@ export async function submitRequest(note: string, items: Record<string, unknown>
   return body.request;
 }
 
+/** An agent installed on this computer that the page can connect with one click (server: editor/local_agents.py). */
+export type LocalAgentOption = { id: string; label: string; auto_approve: boolean };
+/** The agents found on this computer, the one the editor runs (null: none), and why the last one stopped by itself. */
+export type LocalAgentStatus = { available: LocalAgentOption[]; running: string | null; error: string | null };
+
+export function isLocalAgentStatus(value: unknown): value is LocalAgentStatus {
+  if (!value || typeof value !== "object") return false;
+  const status = value as Record<string, unknown>;
+  return Array.isArray(status.available) && (status.running === null || typeof status.running === "string");
+}
+
+/** Start (`connect`, with the agent's id) or stop (`disconnect`) the agent of this computer that answers requests. */
+export async function commandLocalAgent(action: "connect" | "disconnect", id?: string): Promise<LocalAgentStatus> {
+  const response = await fetch("/api/agents/local", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action, id }) });
+  const body = (await response.json()) as { ok?: boolean; error?: string } & Partial<LocalAgentStatus>;
+  if (!response.ok || !body.ok || !isLocalAgentStatus(body)) throw new Error(body.error || `HTTP ${response.status}`);
+  return { available: body.available, running: body.running, error: body.error ?? null };
+}
