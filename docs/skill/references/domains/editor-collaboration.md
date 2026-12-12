@@ -175,6 +175,29 @@ selected_item = [selected_edge_1, selected_edge_2]
    until run). Ask the person to run it, or run `sca run <notebook>` yourself
    to check the model builds, and read the errors. (Unattended: always `sca run`.)
 
+## Requests the person leaves for an AI: `sca request`
+
+In manual mode the person can pick geometry and write one sentence for an AI ("给 AI 留言"). The editor does not run an AI
+itself: it queues the request and publishes it to whatever agent subscribes, so any harness can answer it.
+
+```bash
+sca request next --agent <your name>     # wait for a request and take it; prints the task (JSON) with a ready "prompt"
+sca request next --prompt                # the same, printing only the prompt
+sca request step <id> "正在看零件"          # optional: what you do now, in a few Chinese words (the page shows it)
+sca request done <id> "<one Chinese sentence: what changed, which sliders to tune>"
+sca request fail <id> "<why it could not be done>"
+sca request ls | watch                   # the requests and how many agents listen | every event as a JSON line
+sca request serve [--cmd "<command reading the prompt on stdin>"]   # answer them one after another (default: Claude Code)
+```
+
+- A request is `waiting` until an agent takes it, then `working`, then `done` or `failed`. One is worked on at a time.
+- Do the request only through `sca cell`; your cell commands while it works are its own and undo as one step. The task's
+  `selection` is the picks as `ql` selectors; never change the selection cell.
+- End every request you take with `done` or `fail`: one that hears nothing from its agent for 10 minutes fails.
+- Over HTTP, without `sca`: `GET /api/requests/events` (server-sent events: `hello`, then `request`), `POST
+  /api/requests/claim {id?, agent?}`, `POST /api/requests/<id>/step {step, phase?}`, `POST /api/requests/<id>/done|fail
+  {summary}`; send the header `X-Sca-Agent-Request: <id>` on `/api/cells/<op>`.
+
 ## Cell references
 
 The copy button on a cell's header puts a reference on the person's clipboard,
