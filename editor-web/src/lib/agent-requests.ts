@@ -1,11 +1,13 @@
-/** Requests left for the coding agent on picked geometry (server: editor/agent_requests.py). */
+/** Requests left on picked geometry for whatever agent is connected to the editor (server: editor/agent_requests.py).
+ * The editor only queues them; an agent subscribes (`sca request serve`, or `sca request next` from any harness) and takes
+ * one: `waiting` → `working` → `done` / `failed`. */
 
 import { t } from "@/i18n";
 import type { Words } from "@/lib/words";
 
 export { say, type Words } from "@/lib/words";
 
-export type AgentRequestState = "working" | "done" | "failed";
+export type AgentRequestState = "waiting" | "working" | "done" | "failed";
 export type AgentRequest = {
   id: number;
   note: string;
@@ -17,7 +19,11 @@ export type AgentRequest = {
   summary: string | null;
   reason?: Words;
   created: number;
+  /** When an agent took it (seconds since the epoch). */
+  claimed?: number;
   notebook: string;
+  /** The name the agent that took it gave (e.g. "claude-code"), once one did. */
+  agent?: string | null;
   /** How far it has come: an index of `phases` (the stages the server names), and what the agent did so far. */
   phase?: number;
   phases?: string[];
@@ -76,14 +82,28 @@ export function mergeRequest(list: readonly AgentRequest[], next: AgentRequest):
 /** Whether a value the server pushed is a request (the socket carries data from another process: check it). */
 export function isAgentRequest(value: unknown): value is AgentRequest {
   const item = value as Partial<AgentRequest> | null;
-  return !!item && typeof item.id === "number" && typeof item.note === "string" && (item.state === "working" || item.state === "done" || item.state === "failed");
+  return !!item && typeof item.id === "number" && typeof item.note === "string" && (item.state === "waiting" || item.state === "working" || item.state === "done" || item.state === "failed");
 }
 
-export async function fetchRequests(): Promise<AgentRequest[]> {
+/** Whether a request is not finished yet: waiting for an agent, or being worked on. */
+export function isOpen(item: Pick<AgentRequest, "state">): boolean {
+  return item.state === "waiting" || item.state === "working";
+}
+
+/** The requests so far, and how many agents listen for new ones (null: the server did not say). */
+export async function fetchRequests(): Promise<{ requests: AgentRequest[]; agents: number | null }> {
   const response = await fetch("/api/requests");
-  if (!response.ok) return [];
-  const body = (await response.json()) as { requests?: unknown[] };
-  return (body.requests ?? []).filter(isAgentRequest);
+  if (!response.ok) return { requests: [], agents: null };
+  const body = (await response.json()) as { requests?: unknown[]; agents?: unknown };
+  return { requests: (body.requests ?? []).filter(isAgentRequest), agents: typeof body.agents === "number" ? body.agents : null };
+}
+
+/** Take back a request no agent has taken yet. */
+export async function cancelRequest(id: number): Promise<AgentRequest> {
+  const response = await fetch(`/api/requests/${id}/cancel`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+  const body = (await response.json()) as { ok?: boolean; error?: string; said?: Words; request?: unknown };
+  if (!response.ok || !body.ok || !isAgentRequest(body.request)) throw new Error(body.said ? body.said.text : body.error || `HTTP ${response.status}`);
+  return body.request;
 }
 
 export async function submitRequest(note: string, items: Record<string, unknown>[]): Promise<AgentRequest> {
@@ -92,3 +112,4 @@ export async function submitRequest(note: string, items: Record<string, unknown>
   if (!response.ok || !body.ok || !isAgentRequest(body.request)) throw new Error(body.error || `HTTP ${response.status}`);
   return body.request;
 }
+

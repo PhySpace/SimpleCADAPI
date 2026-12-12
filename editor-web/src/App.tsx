@@ -70,7 +70,7 @@ import { useBackendDown } from "@/lib/backend-link";
 import { historyWords } from "@/lib/history-words";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
-import { describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
+import { cancelRequest, describeTargets, fetchRequests, isAgentRequest, mergeRequest, submitRequest, type AgentRequest } from "@/lib/agent-requests";
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
 import type { SceneView } from "@/scene/scene-view";
 import { t, useI18n } from "@/i18n";
@@ -158,9 +158,14 @@ export function App() {
   const [askOpen, setAskOpen] = useState(false);
   const [agentRequests, setAgentRequests] = useState<AgentRequest[]>([]);
   const [agentRequestsLoaded, setAgentRequestsLoaded] = useState(false);
+  // How many agents listen for requests (null: not known yet): the panel says when none does, so a request is not left waiting unseen.
+  const [agentsListening, setAgentsListening] = useState<number | null>(null);
   useEffect(() => {
     void fetchRequests()
-      .then(setAgentRequests)
+      .then(({ requests, agents }) => {
+        setAgentRequests(requests);
+        setAgentsListening(agents);
+      })
       .catch(() => undefined)
       .finally(() => setAgentRequestsLoaded(true));
   }, []);
@@ -364,6 +369,7 @@ export function App() {
       // an empty workspace: the way forward is the workspace tab's "new"
       if (!envelope["notebook"]) setLeftTab("workspace");
       setKernelAlive(Boolean(envelope["kernel"]));
+      if (typeof envelope["agents"] === "number") setAgentsListening(envelope["agents"]);
       refreshFeatures();
       // No notebook: nothing to wait for. Else the model is on its way.
       if (hasModel.current) return;
@@ -518,6 +524,9 @@ export function App() {
     socket.on("request", (envelope) => {
       const request = envelope["request"];
       if (isAgentRequest(request)) setAgentRequests((previous) => mergeRequest(previous, request));
+    });
+    socket.on("agents", (envelope) => {
+      if (typeof envelope["count"] === "number") setAgentsListening(envelope["count"]);
     });
 
     // Messages of the server.  Errors go to the log (the dock opens on one), not the header.
@@ -2199,6 +2208,11 @@ export function App() {
                     targets={describeTargets(selection)}
                     requests={agentRequests}
                     loaded={agentRequestsLoaded}
+                    agents={agentsListening}
+                    onCancel={async (id) => {
+                      const gone = await cancelRequest(id);
+                      setAgentRequests((previous) => mergeRequest(previous, gone));
+                    }}
                     onClose={() => setAskOpen(false)}
                     onOpen={() => setAskOpen(true)}
                     onSubmit={async (note) => {

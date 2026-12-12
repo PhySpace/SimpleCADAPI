@@ -33,7 +33,7 @@ from typing import Any, NamedTuple
 import uvicorn
 from starlette.applications import Starlette
 from starlette.requests import Request
-from starlette.responses import FileResponse, JSONResponse, Response
+from starlette.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from starlette.routing import Route, WebSocketRoute
 from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocketDisconnect
@@ -52,7 +52,7 @@ from ..runtime.params import (
 )
 from ..runtime.deps import file_digest, input_files
 from ..runtime.workspace import features_in_cell, notebook_modules, scan_modules, scan_workspace
-from .agent_requests import AgentRequests
+from .agent_requests import AgentRequests, RequestRefused
 from .kernel import MarimoKernel
 from .selection import MARKER, selection_cell_code, variable_names
 from .templates import create_notebook
@@ -162,7 +162,7 @@ class WorkspaceState:
         from .gui_features import FeatureService
 
         self.features = FeatureService(self)  # GUI-made features: commands and undo (see gui_features.py)
-        self.requests = AgentRequests(self)  # requests left on picked geometry, done by a coding agent (agent_requests.py)
+        self.requests = AgentRequests(self)  # requests left on picked geometry, for any agent that subscribes (agent_requests.py)
         self.specs: dict[str, ParamSpec] = {}
         self._pending_params: dict[str, float | int | bool] = {}
         self._rebuild_inflight = False
@@ -1137,6 +1137,7 @@ class WorkspaceState:
             "path": self.notebook.relative_to(self.workspace).as_posix() if self.notebook else None,
             "kernel": self.kernel is not None and self.kernel.alive,
             "marimo_url": self.kernel.marimo_url if self.kernel else None,
+            "agents": self.requests.agents,  # how many agents listen for requests (the Ask AI panel says when none does)
         }
 
     def settled_error(self) -> dict | None:
@@ -2029,6 +2030,7 @@ def _static_cells(notebook: Path) -> list[dict]:
 
 
 PENDING_SELECTION_ID = "selection-pending"
+KEEPALIVE_S = 15.0  # a comment line this often on an agent's event stream (GET /api/requests/events)
 """Id of the selection cell the webuis see before the kernel has created it."""
 
 
@@ -2247,14 +2249,15 @@ def create_app(state: WorkspaceState) -> Starlette:
         body = body if isinstance(body, dict) else {}
         agent = request.headers.get("x-sca-agent-request")
         doomed: str | None = None
-        if agent and op == "delete":  # a deleted cell's number no longer names it afterwards: resolve it first
+        if op == "delete":  # a deleted cell's number no longer names it afterwards: resolve it first
             try:
                 doomed = state._find_cell(body.get("cell"))["id"]
             except KeyError:
                 doomed = None
         report = await asyncio.to_thread(lambda: state.cell_command(op, body, outside=True))
-        if agent and "error" not in report:
-            # the cells this agent's command changed: only these go into the request's undo step, never the person's edits
+        if "error" not in report:
+            # the cells this outside command changed go to the request it names (else the one being worked on, if any):
+            # only these go into the request's undo step, never the person's edits
             shown = set(report.get("touched") or [])
             touched = {c["id"] for c in report.get("cells", []) if c.get("index") in shown}
             if doomed:
@@ -2270,8 +2273,80 @@ def create_app(state: WorkspaceState) -> Starlette:
         return _revalidated(request, catalog())
 
     async def requests_list(request: Request) -> JSONResponse:
-        """The requests left for the agent in this editor, oldest first, with their state."""
-        return JSONResponse({"requests": state.requests.list()})
+        """The requests left for an agent in this editor, oldest first, with their state, and how many agents listen."""
+        return JSONResponse({"requests": [AgentRequests._public(r) for r in state.requests.list()], "agents": state.requests.agents})
+
+    async def requests_events(request: Request) -> StreamingResponse:
+        """Server-sent events for agents: ``hello`` (the requests not finished yet), then every ``request`` change.
+
+        Any agent on any harness subscribes (``curl -N``, ``sca request watch``, an EventSource) and claims what waits
+        (``POST /api/requests/claim``).  A comment line every 15 s keeps the connection and tells a dead one."""
+        loop = asyncio.get_running_loop()
+        queue: asyncio.Queue[dict] = asyncio.Queue()
+
+        def listener(event: dict) -> None:
+            loop.call_soon_threadsafe(queue.put_nowait, event)
+
+        def frame(event: dict) -> str:
+            return f"event: {event.get('type', 'message')}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+
+        async def stream():
+            state.requests.subscribe(listener)
+            try:
+                open_ = [AgentRequests._public(r) for r in state.requests.list() if r["state"] in ("waiting", "working")]
+                yield frame({"type": "hello", "requests": open_, "notebook": state.notebook.name if state.notebook else None})
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=KEEPALIVE_S)
+                    except asyncio.TimeoutError:
+                        if await request.is_disconnected():
+                            return
+                        yield ": keep-alive\n\n"
+                        continue
+                    yield frame(event)
+            finally:
+                state.requests.unsubscribe(listener)
+
+        return StreamingResponse(
+            stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+        )
+
+    async def _request_body(request: Request) -> dict:
+        try:
+            body = json.loads(await request.body() or b"{}")
+        except json.JSONDecodeError:
+            return {}
+        return body if isinstance(body, dict) else {}
+
+    def _refused(error: RequestRefused) -> JSONResponse:
+        return JSONResponse({"ok": False, "error": str(error), "said": error.said}, status_code=error.status)
+
+    async def requests_claim(request: Request) -> JSONResponse:
+        """``{id?, agent?}``: take a waiting request (that one, or the oldest); the answer is the task (agent_requests.py)."""
+        body = await _request_body(request)
+        try:
+            task = await asyncio.to_thread(state.requests.claim, body.get("id"), str(body.get("agent") or ""))
+        except RequestRefused as error:
+            return _refused(error)
+        return JSONResponse({"ok": True, "task": task})
+
+    async def requests_act(request: Request) -> JSONResponse:
+        """``/api/requests/{id}/step|done|fail|cancel``: the agent says what it does or is done; the person takes one back."""
+        request_id, action = request.path_params["id"], request.path_params["action"]
+        body = await _request_body(request)
+        try:
+            if action == "step":
+                phase = body.get("phase")
+                made = state.requests.step(request_id, body.get("step"), int(phase) if isinstance(phase, (int, float)) else None)
+            elif action in ("done", "fail"):
+                made = await asyncio.to_thread(state.requests.finish, request_id, action == "done", str(body.get("summary") or ""))
+            elif action == "cancel":
+                made = await asyncio.to_thread(state.requests.cancel, request_id)
+            else:
+                return JSONResponse({"ok": False, "error": f"no such action: {action}"}, status_code=404)
+        except RequestRefused as error:
+            return _refused(error)
+        return JSONResponse({"ok": True, "request": made})
 
     async def requests_submit(request: Request) -> JSONResponse:
         """``{note, items}``: a request on the picked items (as the selection sends them); the agent starts at once."""
@@ -2591,6 +2666,9 @@ def create_app(state: WorkspaceState) -> Starlette:
         Route("/api/assembly/parts", assembly_parts, methods=["GET"]),
         Route("/api/requests", requests_list, methods=["GET"]),
         Route("/api/requests", requests_submit, methods=["POST"]),
+        Route("/api/requests/events", requests_events, methods=["GET"]),
+        Route("/api/requests/claim", requests_claim, methods=["POST"]),
+        Route("/api/requests/{id}/{action}", requests_act, methods=["POST"]),
         Route("/api/features/faces", feature_faces, methods=["GET"]),
         Route("/api/features", features_state, methods=["GET"]),
         Route("/api/features", features_command, methods=["POST"]),
