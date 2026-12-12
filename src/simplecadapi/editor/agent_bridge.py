@@ -6,7 +6,8 @@ one way among many to answer them, not part of the editor:
 * :func:`events` reads the server-sent event stream ``GET /api/requests/events``;
 * :func:`next_task` waits for a waiting request and claims it (``sca request next``);
 * :func:`serve` (``sca request serve``) runs an agent for each request: Claude Code by default (``claude -p``, its stream
-  turned into steps the page shows), or any command that reads the prompt on stdin (``--cmd "codex exec -"``, ...).  The
+  turned into steps the page shows), or any command that reads the prompt on stdin (``--cmd "codex exec -"``, ...) or
+  takes it where its command line says ``{prompt}`` (``--cmd "agy -p {prompt}"``).  The
   agent edits through ``sca cell`` with ``SCA_AGENT_REQUEST`` set, and may finish the request itself
   (``sca request done``); when it exits without doing so, its last words finish it.
 """
@@ -210,25 +211,28 @@ def run_task(
     prompt = str(task["prompt"])
     workspace = Path(str(task.get("workspace") or "."))
     limit = RUN_TIMEOUT_S if timeout is None else timeout
+    on_stdin = False
     if claude:
         argv = [*command, "-p", prompt, "--output-format", "stream-json", "--verbose",
                 "--allowedTools", *ALLOWED_TOOLS, "--disallowedTools", *DENIED_TOOLS]
         if model:
             argv += ["--model", model]
     else:
-        argv = list(command)
+        # "{prompt}" in the command takes the prompt as an argument (agy -p {prompt}); otherwise it goes on stdin
+        on_stdin = not any("{prompt}" in part for part in command)
+        argv = list(command) if on_stdin else [part.replace("{prompt}", prompt) for part in command]
     # stderr goes to a file, not a pipe: a pipe nobody reads while stdout streams fills up (~64 KB) and stalls the agent
     with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as errors:
         try:
             # the stream is UTF-8 whatever the system's code page (Windows: GBK/CP936 would fail on Chinese)
             process = subprocess.Popen(
                 argv, cwd=workspace if workspace.is_dir() else None, env=dict(env) if env is not None else None,
-                stdin=subprocess.DEVNULL if claude else subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors,
+                stdin=subprocess.PIPE if not claude and on_stdin else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors,
                 text=True, encoding="utf-8", errors="replace",
             )
         except OSError as error:
             return False, words("The AI assistant could not start: {{error}}", error=error)
-        if not claude:
+        if not claude and on_stdin:
             threading.Thread(target=_feed, args=(process, prompt), daemon=True).start()
         # the timer says it stopped the agent: a killed process's return code is negative on POSIX, 1 on Windows
         timed_out = threading.Event()
