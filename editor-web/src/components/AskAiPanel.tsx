@@ -1,4 +1,4 @@
-import { Check, Clock, Loader2, MessageSquare, Minus, Plug, Undo2, Unplug, X, XCircle } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, Clock, Loader2, MessageSquare, Minus, Plug, Undo2, Unplug, X, XCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,7 @@ export function AskAiPanel({
     if (loaded && seenUntil === null) setSeenUntil(requests.reduce((top, item) => (!isOpen(item) ? Math.max(top, item.id) : top), 0));
   }, [loaded, seenUntil, requests]);
   const [expanded, setExpanded] = useState<Record<number, boolean>>({});
+  const [showOlder, setShowOlder] = useState(false);
   const [now, setNow] = useState(() => Date.now() / 1000);
   useEffect(() => {
     if (!working) return;
@@ -190,7 +191,7 @@ export function AskAiPanel({
       )}
       {recent.length > 0 && (
         <ul className="-mr-1 flex min-h-0 flex-col gap-1.5 overflow-y-auto border-t border-border pr-1 pt-2" data-testid="ask-ai-list">
-          {recent.map((item) => (
+          {shownRequests(recent, showOlder).map((item) => (
             <li key={item.id} className="flex flex-col gap-0.5">
               <div className="flex items-start gap-1.5">
                 {item.state === "waiting" ? (
@@ -228,10 +229,35 @@ export function AskAiPanel({
               )}
             </li>
           ))}
+          {olderCount(recent) > 0 && (
+            <li>
+              <button
+                type="button"
+                className="flex items-center gap-0.5 text-[11px] text-muted-foreground hover:text-foreground"
+                data-testid="ask-ai-older"
+                onClick={() => setShowOlder((shown) => !shown)}
+              >
+                {showOlder ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+                {showOlder ? t("Hide earlier requests") : t("Earlier requests ({{count}})", { count: olderCount(recent) })}
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </div>
   );
+}
+
+/** The requests the list shows (newest first): those still waiting or worked on and the newest finished one; the older
+ * finished ones only when the person unfolds them. */
+function shownRequests(recent: readonly AgentRequest[], showOlder: boolean): readonly AgentRequest[] {
+  if (showOlder) return recent;
+  const newest = recent.find((item) => !isOpen(item));
+  return recent.filter((item) => isOpen(item) || item === newest);
+}
+
+function olderCount(recent: readonly AgentRequest[]): number {
+  return recent.length - shownRequests(recent, false).length;
 }
 
 /** Whether any AI is connected to the editor to take requests; when none is, the agents found on this computer, each

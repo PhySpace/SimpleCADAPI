@@ -1594,5 +1594,7 @@
   "acts on its own, without asking you first": "它会自己动手操作，不会先问你",
   "No AI assistant was found on this computer. Install one (Claude Code, opencode or agy), then open this panel again.": "这台电脑上没找到 AI 助手。装一个（Claude Code、opencode 或 agy）后，再打开这个面板。",
   "Could not connect: {{reason}}": "没能连上：{{reason}}",
-  "You can write now: the request waits until an AI connects.": "现在就可以留言，留言会排队，等 AI 连上后再处理。"
+  "You can write now: the request waits until an AI connects.": "现在就可以留言，留言会排队，等 AI 连上后再处理。",
+  "Earlier requests ({{count}})": "更早的留言（{{count}} 条）",
+  "Hide earlier requests": "收起更早的留言"
 }
