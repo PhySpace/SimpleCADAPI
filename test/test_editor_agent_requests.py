@@ -130,6 +130,9 @@ def test_the_prompt_carries_the_request_the_picks_as_ql_and_how_to_end_it(tmp_pa
     assert "scad.ql.faces()" in prompt and "selected_face" in prompt
     assert "sca cell insert" in prompt and "selection" in prompt
     assert 'sca request done 7 "' in prompt and 'sca request fail 7 "' in prompt and "sca request step 7" in prompt
+    # every agent is told to report each stage (only Claude Code's stream is read by the bridge; others say it themselves)
+    assert all(f"sca request step 7 " in line and f"--phase {n}" in line for n, line in zip((1, 2, 3), [
+        next(line for line in prompt.splitlines() if f"--phase {n}" in line) for n in (1, 2, 3)]))
 
 
 def test_a_request_waits_for_an_agent_and_no_agent_is_started(tmp_path):
@@ -312,6 +315,16 @@ def test_claude_codes_tool_calls_become_steps_in_a_persons_words_with_their_stag
     assert describe_step("Bash", {"command": "sca cell ls"}, False) == (words("Looking at the part's steps"), 1)
     assert describe_step("Bash", {"command": "sca cell ls"}, True) == (words("Checking for errors"), 3)
     assert spoken(words("Reading the code of step {{n}}", n=15)) == "Reading the code of step 15"
+
+
+def test_an_agents_own_progress_report_is_not_said_twice():
+    from simplecadapi.editor.agent_bridge import _claude_steps
+
+    line = json.dumps({"type": "assistant", "message": {"content": [
+        {"type": "tool_use", "name": "Bash", "input": {"command": 'sca request step 3 "正在看零件" --phase 1'}},
+        {"type": "tool_use", "name": "Bash", "input": {"command": "sca cell ls"}},
+    ]}})
+    assert _claude_steps(line, False) == [(words("Looking at the part's steps"), 1)]
 
 
 def test_the_bridge_runs_claude_code_with_only_the_editors_commands_and_finishes_the_request(tmp_path):
