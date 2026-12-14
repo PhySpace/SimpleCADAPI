@@ -1596,5 +1596,10 @@
   "Could not connect: {{reason}}": "没能连上：{{reason}}",
   "You can write now: the request waits until an AI connects.": "现在就可以留言，留言会排队，等 AI 连上后再处理。",
   "Earlier requests ({{count}})": "更早的留言（{{count}} 条）",
-  "Hide earlier requests": "收起更早的留言"
+  "Hide earlier requests": "收起更早的留言",
+  "Base shape": "基础形状",
+  "Added material": "加料",
+  "Change": "修改",
+  "Reference": "基准",
+  "Code step": "代码步骤"
 }

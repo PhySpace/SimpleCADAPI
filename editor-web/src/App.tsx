@@ -71,6 +71,7 @@ import { historyWords } from "@/lib/history-words";
 import { Boxes, Cable, MessageSquare, Play, Square } from "lucide-react";
 import { AskAiPanel } from "@/components/AskAiPanel";
 import { cancelRequest, commandLocalAgent, describeTargets, fetchRequests, isAgentRequest, isLocalAgentStatus, mergeRequest, submitRequest, type AgentRequest, type LocalAgentStatus } from "@/lib/agent-requests";
+import { stepName } from "@/lib/step-names";
 import { Viewport, type PickResult, type SelectionMode } from "@/scene/Viewport";
 import type { SceneView } from "@/scene/scene-view";
 import { t, useI18n } from "@/i18n";
@@ -1967,11 +1968,7 @@ export function App() {
   // the names the feature tree shows (# 名称：…, or the operation in the person's language), for notices about a step
   const stepNames = useMemo(() => {
     const names = new Map(cellTitles);
-    for (const feature of gui.state.features) {
-      const spec = feature.gui ? gui.catalog?.specs.find((item) => item.id === feature.gui?.spec) : undefined;
-      const name = feature.title || (spec ? t(plainLabel(spec.id, spec.label)) : "");
-      if (name) names.set(feature.cell, name);
-    }
+    for (const feature of gui.state.features) names.set(feature.cell, stepName(feature, gui.state.features, gui.catalog)); // as the tree says it
     return names;
     // the names are translated: a change of language makes them again
     // eslint-disable-next-line react-hooks/exhaustive-deps
