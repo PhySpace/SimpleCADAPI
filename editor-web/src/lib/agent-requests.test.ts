@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import i18n from "@/i18n";
-import { clock, describeCounts, describeTargets, isSendKey, isAgentRequest, mergeRequest, say, type AgentRequest } from "@/lib/agent-requests";
+import { clock, describeCounts, describeTargets, isOpen, isSendKey, isAgentRequest, mergeRequest, say, type AgentRequest } from "@/lib/agent-requests";
 
 const request = (id: number, state: AgentRequest["state"] = "working"): AgentRequest => ({
   id, note: "加一个凸台", targets: "1 个面", state, summary: null, created: 0, notebook: "plate.py",
@@ -23,6 +23,7 @@ describe("mergeRequest", () => {
 describe("isAgentRequest", () => {
   it("accepts what the server sends and refuses anything else", () => {
     expect(isAgentRequest(request(1))).toBe(true);
+    expect(isAgentRequest(request(1, "waiting"))).toBe(true); // queued until an agent takes it
     expect(isAgentRequest({ id: 1, note: "x", state: "odd" })).toBe(false);
     expect(isAgentRequest(null)).toBe(false);
   });
@@ -77,5 +78,11 @@ describe("what the server says", () => {
   it("counts per kind read like a picked list", () => {
     expect(describeCounts({ face: 1, edge: 2 })).toBe("1 face, 2 edges");
     expect(describeCounts({})).toBe("");
+  });
+});
+
+describe("isOpen", () => {
+  it("is true while a request waits for an agent or is worked on", () => {
+    expect(["waiting", "working", "done", "failed"].map((state) => isOpen(request(1, state as AgentRequest["state"])))).toEqual([true, true, false, false]);
   });
 });
