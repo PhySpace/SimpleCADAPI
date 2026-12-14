@@ -77,8 +77,10 @@ what this step does>`. When you change an existing feature cell, \
 keep those two lines true (add them if it has none). Keep design intent: derive positions and sizes \
 from the existing parameters instead of hard-coding coordinates wherever you can.
 
-The person watches your progress. You may tell them what you are doing, in a few Chinese words, with
-  sca request step {id} "<what you do now>"
+The person watches your progress and sees nothing of it unless you say it. Before each stage, tell them in a few Chinese words (the number moves the progress bar: 1 looking, 2 changing the model, 3 checking):
+  sca request step {id} "正在看零件" --phase 1              before you read the cells
+  sca request step {id} "<the step you write or change>" --phase 2   before each cell you write
+  sca request step {id} "正在检查结果" --phase 3            before the final check
 When done, run `sca cell ls` and make sure no cell has an error; fix it if one does. Then finish with ONE short sentence in \
 Chinese for the person: what you changed, and which new sliders they can tune:
   sca request done {id} "<the sentence>"

@@ -297,10 +297,17 @@ def _claude_steps(line: str, wrote: bool) -> list[tuple[Words, int]]:
     steps = []
     for block in content if isinstance(content, list) else []:
         if isinstance(block, dict) and block.get("type") == "tool_use":
+            if _reports_itself(block):
+                continue  # `sca request step`: the agent's own words reach the page through the editor, once
             said, at = describe_step(str(block.get("name", "")), block.get("input") or {}, wrote)
             wrote = wrote or at == 2
             steps.append((said, at))
     return steps
+
+
+def _reports_itself(block: Mapping[str, Any]) -> bool:
+    command = str((block.get("input") or {}).get("command", "")) if block.get("name") == "Bash" else ""
+    return command.strip().startswith("sca request")
 
 
 def finish_unless_done(reporter: Any, ok: bool, message: str | Words) -> None:
