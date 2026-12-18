@@ -9,6 +9,41 @@ EDIT_CURVES = {"convert_to_bspline_redge","set_curve_poles_redge","move_curve_po
                "rebuild_curve_redge"}
 
 
+def periodic_data(controls, degree, knots, weights):
+    """Expand one OCCT period to the full knot sequence used by Fusion."""
+    if len(knots) == len(controls) + degree + 1:
+        return controls, knots, weights
+    if not knots:
+        knots = list(range(len(controls) + 1))
+    start, end = knots[0], knots[-1]
+    seam = knots.count(start)
+    if seam != knots.count(end) or len(knots) - seam != len(controls):
+        raise ValueError("Periodic spline knots and poles describe different periods")
+    # Only the initial poles contributing across the join repeat. A knot
+    # with higher multiplicity requires fewer repeated poles.
+    count = degree + 1 - seam
+    period = end - start
+    before = [u - period for u in knots[-seam-count:-seam]]
+    after = [u + period for u in knots[seam:seam+count]]
+    return controls + controls[:count], before + knots + after, weights + weights[:count]
+
+
+def closed_period(controls, degree, knots, weights):
+    """Clamp one exact period. Fusion fixed sketch splines need clamped ends."""
+    controls, knots, weights = periodic_data(controls, degree, knots, weights)
+    poles = [[v * w for v in pt.asArray()] + [w]
+             for pt, w in zip(controls, weights or [1.] * len(controls))]
+    for _ in range(2):
+        start = knots[degree]
+        for _ in range(degree + 1 - knots.count(start)):
+            poles, knots = insert(poles, knots, degree, start)
+        trim = knots.index(start)
+        poles = poles[trim:][::-1]
+        knots = [-u for u in reversed(knots[trim:])]
+    points = [adsk.core.Point3D.create(x/w, y/w, z/w) for x, y, z, w in poles]
+    return points, knots, [p[3] for p in poles] if weights else []
+
+
 def mix(a,b,s):
     return [(1-s)*x+s*y for x,y in zip(a,b)]
 

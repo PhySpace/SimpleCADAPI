@@ -10,10 +10,25 @@ from types import ModuleType
 from simplecadapi_translators.fusion_translator.source_frames import bind_rotations
 
 with patch.dict(sys.modules,{key:ModuleType(key) for key in ("adsk","adsk.core","adsk.fusion")}):
+    from simplecadapi_translators.fusion_translator import curves
     from simplecadapi_translators.fusion_translator.curves import end_spans, bezier_spans
 
 
 class SplineTests(unittest.TestCase):
+    def test_clamp_period(self):
+        from types import SimpleNamespace as NS
+        def point(*xyz):
+            return NS(asArray=lambda: xyz)
+        with patch.object(curves.adsk, "core", NS(Point3D=NS(create=point)), create=True):
+            controls = [point(i, i*i, 0.) for i in range(5)]
+            result, knots, weights = curves.closed_period(controls, 3, list(range(6)), [])
+            self.assertEqual(weights, [])
+            self.assertEqual(knots, [0]*4 + [1, 2, 3, 4] + [5]*4)
+            for a,b in zip(result[0].asArray(), result[-1].asArray()):
+                self.assertAlmostEqual(a, b)
+            self.assertAlmostEqual(result[0].asArray()[1], 8/6)
+            self.assertEqual(len(result) + 4, len(knots))
+
     def test_split_clamped_spline(self):
         for degree in (3,5):
             for interior in ([], [.5], [.3,.5,.5,.9]):

@@ -13,6 +13,7 @@ import math
 import os
 import re
 import tempfile
+import time
 import shutil
 import traceback
 from pathlib import Path
@@ -54,6 +55,25 @@ def _cross(a, b):
 
 def _dot(a, b):
     return sum(float(x) * float(y) for x, y in zip(a, b))
+
+
+def _circular_strokes(points, tolerance):
+    """Recognize a planar arc on a trimmed NURBS intersection, in cm."""
+    if len(points) < 9:
+        return False
+    origin = points[0]
+    def relative(p):
+        return [x - y for x, y in zip(p, origin)]
+    a, b = (relative(points[i * (len(points)-1) // 3]) for i in (1, 2))
+    cross = _cross(a,b)
+    if math.hypot(*cross) <= tolerance * max(math.hypot(*a),math.hypot(*b)):
+        return False
+    normal = _norm(cross)
+    center = [(x*_dot(a,a) + y*_dot(b,b))/(2*_dot(cross,cross))
+              for x,y in zip(_cross(b,cross), _cross(cross,a))]
+    radius = math.hypot(*center)
+    return all(abs(_dot(normal, v)) <= tolerance and abs(math.dist(center,v)-radius) <= tolerance
+               for v in map(relative,points))
 
 
 def _point_mm(values):
@@ -111,9 +131,13 @@ class FusionGraphRebuilder:
         self.node_reports = []
         self.user_parameters = {}
         self.axis_planes = {}
+        self.fixed_planes = {}
         self.signature_cache = {}
+        self.selection_errors = []
         self.construction_points = {}
         self.constraint_fallbacks = []
+        self.pending_dimensions = {}
+        self.bulk_bindings = 0
         self.progress_path = None
 
     def rebuild(self, graph, expression_graph=None, final_ids=()):
@@ -158,6 +182,12 @@ class FusionGraphRebuilder:
         self.plane_refs = {}
         self.located = set()
         self.finished_sketches = set()
+        self.new_profiles = {n["params"]["sketch"]["sketch_id"] for n in nodes
+                             if n["op"] in ("make_face_from_sketch_rface", "make_wire_from_sketch_rwire")
+                             and n["params"].get("sketch")}
+        driven = Counter(n["params"]["sketch_id"] for n in nodes
+                         if n["op"].startswith("make_constrain_") and n.get("param_exprs",{}).get("value"))
+        self.batch_sketches = {sid for sid in self.new_profiles if driven[sid] >= 16}
         self.guides = {}
         self.rotations = {}
         self.remaining = Counter(dep for n in nodes for dep in n.get("inputs",[]))
@@ -204,7 +234,8 @@ class FusionGraphRebuilder:
                 if geometry:
                     row["geometry"] = geometry
                 self.node_reports.append(row)
-                if self.progress_path is not None and (len(self.node_reports) % 20 == 1 or "body" in result):
+                if self.progress_path is not None and (
+                        getattr(self,"trace_geometry",False) or len(self.node_reports) % 20 == 1 or "body" in result):
                     _write_json(self.progress_path, {
                         "status": "running", "completed_nodes": len(self.node_reports),
                         "total_nodes": len(nodes), "last_node_id": node.get("node_id"),
@@ -245,6 +276,7 @@ class FusionGraphRebuilder:
             "errors": self.node_errors,
             "node_reports": self.node_reports,
             "constraint_fallbacks": self.constraint_fallbacks,
+            "bulk_bindings": self.bulk_bindings,
         }
 
     def _apply_placement(self, placement):
@@ -309,7 +341,16 @@ class FusionGraphRebuilder:
         unit = "deg" if node["params"].get("kind") == "angle" else "mm"
         formula = self.expr.render(node.get("param_exprs", {}).get(field), node["params"][field], unit, magnitude=True)
         if formula:
-            dimension.parameter.expression = formula
+            sid = node["params"].get("sketch_id")
+            parameter = dimension.parameter
+            if (sid in self.batch_sketches and sid not in self.finished_sketches
+                    and node.get("op","").startswith("make_constrain_") and unit=="mm"
+                    and math.isclose(parameter.value*10,abs(node["params"][field]),abs_tol=1e-8)):
+                # The solved dimension already has the right size. Link its
+                # formula together with the others before consuming the profile.
+                self.pending_dimensions.setdefault(sid,[]).append((parameter,formula))
+            else:
+                parameter.expression = formula
         return dimension
 
     def _create_dimension(self, node, field, create):
@@ -459,6 +500,15 @@ class FusionGraphRebuilder:
     def _finish_sketch(self, params):
         sketch = self._sketch_for(params)
         sid = params.get("sketch_id") or params["sketch"]["sketch_id"]
+        bindings = self.pending_dimensions.pop(sid, [])
+        if bindings:
+            parameters, expressions = zip(*bindings)
+            values = [adsk.core.ValueInput.createByString(expr) for expr in expressions]
+            if not self.design.modifyParameters(list(parameters), values):
+                raise RuntimeError("Fusion rejected dimension expressions for " + sid)
+            self.bulk_bindings += len(bindings)
+        if sketch.isComputeDeferred:
+            sketch.isComputeDeferred = False
         if sid not in self.finished_sketches and not sketch.isFullyConstrained:
             for (name, cid), circle_node in self.circle_nodes.items():
                 if name != sid:
@@ -567,6 +617,9 @@ class FusionGraphRebuilder:
                 return {"entity":spans[0],"sketch":sketch,"curves":spans,"spline_data":p,"driven_section":True}
             sketch = self._curve_sketch(node, controls_mm)
             controls = [sketch.modelToSketchSpace(_point_mm(point)) for point in controls_mm]
+            if periodic:
+                controls, knots, weights = nurbs.closed_period(controls, degree, knots, weights)
+                periodic = False
             curve_geometry = (adsk.core.NurbsCurve3D.createRational(controls, degree, knots, weights, periodic)
                               if weights else adsk.core.NurbsCurve3D.createNonRational(controls, degree, knots, periodic))
             curve = sketch.sketchCurves.sketchFixedSplines.addByNurbsCurve(curve_geometry)
@@ -746,12 +799,16 @@ class FusionGraphRebuilder:
         p0 = origin
         p1 = [origin[i] + x_axis[i] for i in range(3)]
         p2 = [origin[i] + y_axis[i] for i in range(3)]
+        key = tuple(origin + x_axis + y_axis)
+        if key in self.fixed_planes:
+            return self.fixed_planes[key]
         cp0, cp1, cp2 = (self._add_construction_point(point) for point in (p0, p1, p2))
         plane_input = self.component.constructionPlanes.createInput()
         if not plane_input.setByThreePoints(cp0, cp1, cp2):
             raise RuntimeError("Fusion rejected the three-point construction plane")
         plane = self.component.constructionPlanes.add(plane_input)
         plane.isLightBulbOn = False
+        self.fixed_planes[key] = plane
         return plane
 
     def _profile(self, sketch, params):
@@ -829,6 +886,13 @@ class FusionGraphRebuilder:
             return {"cylinder":p,"source":node}
         if op=="sew_faces_rshell" and any("cylinder" in v for v in inputs):
             return {"capped":inputs}
+        if op == "sew_faces_rshell":
+            return surfaces.stitch_profiles(self, node, inputs)
+        if op == "make_solid_from_shell_rsolid" and "shell" in inputs[0]:
+            shell = inputs[0]["shell"]
+            if not shell.isSolid or shell.lumps.count != 1:
+                raise ValueError("Stitched shell does not enclose one solid")
+            return {"body": shell, "feature": inputs[0]["feature"]}
         if op=="make_solid_from_shell_rsolid" and inputs[0].get("capped"):
             return surfaces.capped_cylinder(self,node,inputs[0]["capped"])
         if op=="make_sweep_multisection_rsolid":
@@ -887,6 +951,8 @@ class FusionGraphRebuilder:
             self.sketches[p["sketch_id"]] = sketch
             self.planes[p["sketch_id"]] = plane
             self._set_sketch_frame(sketch, p["sketch_id"], self._plane_frame(plane_spec))
+            if p["sketch_id"] in self.new_profiles:
+                sketch.isComputeDeferred = True
             return {"sketch": sketch, "plane": plane}
         if op in {"add_point_rsketch", "add_line_rsketch", "add_circle_rsketch", "add_arc_rsketch", "add_ellipse_rsketch", "add_bspline_rsketch"}:
             return self._emit_sketch_geometry(node)
@@ -926,6 +992,11 @@ class FusionGraphRebuilder:
             if path is None:
                 raise RuntimeError("Fusion could not create a connected path from {} curve(s)".format(len(curves)))
             result = {"path": path, "curves": curves}
+            profile = inputs[0].get("source_profile")
+            if profile and all(v.get("source_profile") == profile for v in inputs):
+                boundary = [c.sketchEntity for loop in profile.profileLoops for c in loop.profileCurves]
+                if len(curves) == len(boundary) and all(c in curves for c in boundary):
+                    result.update(profile=profile, sketch=profile.parentSketch)
             if inputs[0].get("driven_section"):
                 result.update(driven_section=inputs[0],closing_lines=curves[len(inputs[0]["curves"]):])
             if len(inputs)==1 and inputs[0].get("helix_guide"):
@@ -938,6 +1009,30 @@ class FusionGraphRebuilder:
             return result
         if op.startswith("make_select_r"):
             return self._emit_selection(node, inputs)
+        if op == "make_translate_rshape" and len(inputs)==1 and inputs[0].get("profile"):
+            return {"translated_profile":inputs[0]["profile"], "translation":node}
+        if op == "make_loft_rsolid" and any("translated_profile" in v for v in inputs):
+            if (len(inputs)!=2 or not inputs[0].get("profile")
+                    or inputs[0]["profile"] != inputs[1].get("translated_profile")):
+                raise NotImplementedError("A translated section must match the loft's starting profile")
+            move = inputs[1]["translation"]
+            vector = move["params"]["vector"]
+            axes = [i for i,value in enumerate(vector) if value]
+            if len(axes) != 1:
+                raise NotImplementedError("Translated loft requires a single-axis displacement")
+            axis = axes[0]
+            profile = inputs[0]["profile"]
+            normal = profile.parentSketch.transform
+            start, end = _point_mm([0,0,0]), _point_mm(vector)
+            start.transformBy(normal)
+            end.transformBy(normal)
+            if math.hypot(end.x-start.x, end.y-start.y) > 1e-7:
+                raise NotImplementedError("Loft translation must be normal to the profile")
+            ref = move.get("param_exprs",{}).get("vector",[None]*3)[axis]
+            formula = self.expr.render(ref,vector[axis],magnitude=True)
+            prism = dict(node,op="make_extrude_rsolid",params=dict(direction=vector,distance=abs(vector[axis])),
+                         distance_formula=formula)
+            return self._emit_extrude(prism,[inputs[0]])
         if op in {"make_extrude_rsolid","make_extrude_taper_rsolid","make_extrude_until_rsolid"}:
             if inputs and inputs[0].get("planar_boolean"):
                 planar = inputs[0]
@@ -1131,7 +1226,10 @@ class FusionGraphRebuilder:
             # generates its own knots. Keep explicit source NURBS data exact in
             # a native fixed spline, which remains replaceable through the API.
             if weights or knots or degree not in (3, 5) or periodic:
-                if not knots and not periodic:
+                if periodic:
+                    controls, knots, weights = nurbs.closed_period(controls, degree, knots, weights)
+                    periodic = False
+                elif not knots:
                     end = len(controls) - degree
                     knots = [0.] * degree + list(range(end + 1)) + [float(end)] * degree
                 curve = (adsk.core.NurbsCurve3D.createRational(controls, degree, knots, weights, periodic)
@@ -1558,7 +1656,9 @@ class FusionGraphRebuilder:
                 raise NotImplementedError("Extrude to object needs a single NEXT target")
             extent = adsk.fusion.ToEntityExtentDefinition.create(targets[0],False)
         else:
-            extent = adsk.fusion.DistanceExtentDefinition.create(self._parameter_input(node, "distance", p["distance"]))
+            size = (adsk.core.ValueInput.createByString(node["distance_formula"]) if node.get("distance_formula")
+                    else self._parameter_input(node, "distance", p["distance"]))
+            extent = adsk.fusion.DistanceExtentDefinition.create(size)
         extent_direction = (adsk.fusion.ExtentDirections.PositiveExtentDirection
                             if _dot(direction, normal) >= 0
                             else adsk.fusion.ExtentDirections.NegativeExtentDirection)
@@ -1867,6 +1967,16 @@ class FusionGraphRebuilder:
     def _emit_combine(self, node, inputs):
         p = node.get("params") or {}
         bodies = self._resolve_bodies(node, inputs)
+        refs = p.get("input_refs", [])
+        if (len(bodies)==1 and len(refs)>1 and node["op"] in ("make_union_rsolid","make_intersect_rsolid")
+                and all(ref == refs[0] for ref in refs)):
+            # A union or intersection of the same solid with itself is the
+            # original solid. Preserve it if another branch still uses it.
+            result = bodies[0]
+            if self.remaining[refs[0]["node_id"]]:
+                result = self.component.features.copyPasteBodies.add(_object_collection([result])).bodies.item(0)
+            self.bodies[node["node_id"]] = [result]
+            return {"body": result, "mapping_note": "Repeated solid reference"}
         if len(bodies) < 2:
             raise RuntimeError("combine requires at least two valid bodies, found {}".format(len(bodies)))
         target, tools = bodies[0], bodies[1:]
@@ -1881,7 +1991,19 @@ class FusionGraphRebuilder:
             "make_intersect_rsolid": adsk.fusion.FeatureOperations.IntersectFeatureOperation,
         }[node["op"]]
         feature_input.isKeepToolBodies = any(self.remaining[source]>0 for source in sources[1:])
-        feature = self.component.features.combineFeatures.add(feature_input)
+        combines = self.component.features.combineFeatures
+        try:
+            feature = combines.add(feature_input)
+        except RuntimeError as error:
+            if (node["op"] != "make_union_rsolid" or len(tools)!=1 or self.remaining[sources[1]]
+                    or not any(code in str(error) for code in ("ASM_INCONS_COIN","ASM_INCONS_REL"))):
+                raise
+            # The union is commutative. ASM can handle coincident boundaries
+            # differently depending on which body owns the resulting faces.
+            reverse = combines.createInput(tools[0], _object_collection([target]))
+            reverse.operation = adsk.fusion.FeatureOperations.JoinFeatureOperation
+            reverse.isKeepToolBodies = False
+            feature = combines.add(reverse)
         result_bodies = [feature.bodies.item(index) for index in range(feature.bodies.count)]
         if not result_bodies:
             raise RuntimeError("combine feature did not return a result body")
@@ -2103,10 +2225,32 @@ class FusionGraphRebuilder:
         if not bodies:
             raise RuntimeError("edge feature body input is missing")
         body = bodies[0]
+        solid_refs = [ref for ref in p.get("input_refs", [])
+                      if str(ref.get("kind", "")).lower() == "solid"]
+        source_id = (solid_refs[0].get("node_id") if solid_refs
+                     else next(iter(node.get("inputs", [])), None))
+        preserve_source = source_id is not None and self.remaining[source_id] > 0
+        if preserve_source:
+            # Fusion updates a body in place when a feature is added. Keep a
+            # separate copy when the source node has later consumers, so a
+            # branch can still use the pre-fillet/chamfer geometry.
+            body = self.component.features.copyPasteBodies.add(
+                _object_collection([body])
+            ).bodies.item(0)
         selected = [entity for value in inputs if isinstance(value, dict)
                     for entity in value.get("entities", [])
                     if str(getattr(entity, "objectType", "")).endswith("BRepEdge")]
-        if any(value.get("deferred_edge") for value in inputs):
+        if preserve_source:
+            selectors = p.get("selected_edges", [])
+            if not selectors:
+                selectors = [self.values[key].get("selector")
+                             for key in p.get("selected_edge_node_ids", [])
+                             if isinstance(self.values.get(key), dict)
+                             and self.values[key].get("selector")]
+            if not selectors:
+                selectors = p.get("edges", [])
+            edges = self._resolve_edges(body, selectors, p)
+        elif any(value.get("deferred_edge") for value in inputs):
             selectors = [self.values[k]["selector"] for k in p["selected_edge_node_ids"]]
             edges = self._resolve_edges(body,selectors,p)
         else:
@@ -2121,11 +2265,26 @@ class FusionGraphRebuilder:
             try:
                 feature = features.add(feature_input)
             except RuntimeError as exc:
-                if len(edges)<2 or "ASM_BL_" not in str(exc):
+                if len(edges)<2 or not any(msg in str(exc) for msg in ("ASM_BL_", "ASM_ABL_CAP_COMPLEX")):
                     raise
-                chain=features.createInput()
-                chain.addConstantRadiusEdgeSet(edge_set,self._parameter_input(node,"radius",p["radius"]),True)
-                feature = features.add(chain)
+                if "ASM_ABL_CAP_COMPLEX" in str(exc):
+                    groups = self._edge_components(edges)
+                    if len(groups)==1:
+                        raise
+                    # Fusion changes topology after each group. Rebind the
+                    # remaining disjoint edges by their original geometry.
+                    signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
+                    for selectors in signatures:
+                        group = self._resolve_edges(body,selectors,p)
+                        chain = features.createInput()
+                        chain.addConstantRadiusEdgeSet(_object_collection(group),
+                            self._parameter_input(node,"radius",p["radius"]),False)
+                        feature = features.add(chain)
+                        body = feature.bodies.item(0)
+                else:
+                    chain=features.createInput()
+                    chain.addConstantRadiusEdgeSet(edge_set,self._parameter_input(node,"radius",p["radius"]),True)
+                    feature = features.add(chain)
         else:
             features = self.component.features.chamferFeatures
             distance = self._parameter_input(node,"distance",p["distance"])
@@ -2154,6 +2313,20 @@ class FusionGraphRebuilder:
         self.bodies[node["node_id"]] = result
         result.name = str(node.get("node_id", node["op"]))[-80:]
         return {"feature": feature, "body": result}
+
+    @staticmethod
+    def _edge_components(edges):
+        groups = []
+        for edge in edges:
+            vertices = {edge.startVertex.tempId, edge.endVertex.tempId}
+            component = [edge]
+            for ids, members in list(groups):
+                if ids & vertices:
+                    groups.remove((ids,members))
+                    vertices.update(ids)
+                    component.extend(members)
+            groups.append((vertices,component))
+        return [members for ids,members in groups]
 
     def _directed_chamfer(self,node,edges,distance):
         p=node["params"]
@@ -2249,10 +2422,39 @@ class FusionGraphRebuilder:
         return flip,point,tangent,normals[0 if flip else 1],circle
 
 
+    def _profile_edges(self, profile, selector, context):
+        """Match native sketch curves in model coordinates before a solid exists."""
+        signatures = []
+        for loop in profile.profileLoops:
+            for segment in loop.profileCurves:
+                curve = segment.sketchEntity
+                geom = curve.worldGeometry
+                ev = geom.evaluator
+                _, a, b = ev.getParameterExtents()
+                _, length = ev.getLengthAtParameter(a, b)
+                ok, pts = ev.getStrokes(a, b, max(1e-6, length*1e-6))
+                if not ok or len(pts) < 2 or length <= 0:
+                    continue
+                points = [[v * 10 for v in pt.asArray()] for pt in pts]
+                pairs = [(p, q, math.dist(p, q)) for p, q in zip(points, points[1:])]
+                arc = sum(d for _, _, d in pairs)
+                center = [sum((p[i]+q[i])*d for p, q, d in pairs)/(2*arc) for i in range(3)]
+                types = {"Line3D":"LINE", "Arc3D":"CIRCLE", "Circle3D":"CIRCLE",
+                         "Ellipse3D":"ELLIPSE", "EllipticalArc3D":"ELLIPSE", "NurbsCurve3D":"BSPLINE"}
+                signature = dict(kind="edge", geom_type=types[geom.objectType.split("::")[-1]],
+                                 length=length*10, center=center, start=points[0], end=points[-1],
+                                 bbox={"min":list(map(min,zip(*points))),"max":list(map(max,zip(*points)))})
+                signatures.append((curve, signature))
+        selected = self._resolve_signature_matches(signatures, selector, "edge", context)
+        return dict(kind="edge", entity=selected[0], entities=selected, curves=selected,
+                    selector=selector, source_profile=profile)
+
     def _emit_selection(self, node, inputs):
         p = node.get("params") or {}
-        selector = p.get("geo_selector") or {}
+        selector = self._native_selector(p.get("geo_selector") or {})
         kind = str(p.get("target_kind") or selector.get("kind") or "").lower()
+        if kind == "edge" and len(inputs) == 1 and inputs[0].get("profile"):
+            return self._profile_edges(inputs[0]["profile"], selector, node["node_id"])
         bodies = self._resolve_bodies(node, inputs)
         if not bodies:
             source_id = selector.get("source_node_id") or p.get("source_node_id")
@@ -2437,6 +2639,11 @@ class FusionGraphRebuilder:
                     pairs = [(a,b,math.dist(a,b)) for a,b in zip(coords,coords[1:])]
                     length = sum(d for _,_,d in pairs)
                     if length > 0:
+                        # BRepEdge.length can underestimate tightly curved trims.
+                        signature["length"] = length * 10
+                        if (signature["geom_type"] == "BSPLINE" and
+                                _circular_strokes(coords, max(1e-7, length * 1e-7))):
+                            signature["arc"] = True
                         signature["center"] = [5*sum((a[i]+b[i])*d for a,b,d in pairs)/length for i in range(3)]
         elif kind == "face":
             try:
@@ -2462,11 +2669,30 @@ class FusionGraphRebuilder:
                 pass
         return signature
 
+    @staticmethod
+    def _native_selector(selector):
+        # Fusion exposes hyperbolic/parabolic intersections as NurbsCurve3D.
+        # Normalize before both single-edge matching and split/merge checks.
+        if (selector.get("kind") == "edge"
+                and selector.get("geom_type") in {"HYPERBOLA", "PARABOLA"}):
+            return dict(selector, geom_type="BSPLINE")
+        return selector
+
     def _select_geometry(self, candidates, selector, kind, context):
         signatures = [(entity, self._fusion_signature(entity, kind)) for entity in candidates]
-        return self._resolve_signature_matches(signatures, selector, kind, context)
+        return self._resolve_signature_matches(signatures, self._native_selector(selector), kind, context)
 
     def _resolve_signature_matches(self, signatures, selector, kind, context):
+        if kind == "edge" and selector.get("geom_type") == "CIRCLE":
+            signatures = [(edge, dict(sig,geom_type="CIRCLE") if sig.get("arc") else sig)
+                          for edge, sig in signatures]
+            if (selector.get("start") and selector.get("end") and
+                    math.dist(selector["start"], selector["end"]) < 1e-7):
+                # Full circles have no distinguished start vertex across kernels.
+                signatures = [(edge, {k:v for k,v in sig.items() if k not in ("start","end")})
+                              if sig.get("geom_type")=="CIRCLE" and "start" in sig and
+                              math.dist(sig["start"],sig["end"]) < 1e-7 else (edge,sig)
+                              for edge, sig in signatures]
         try:
             selected = _gsm_select(signatures, selector, context, GSM_DEFAULTS)
             return [selected]
@@ -2517,7 +2743,7 @@ class FusionGraphRebuilder:
                 continue
             hint = dict(selector.get("selector_hint") or selector.get("geometry") or selector)
             hint["kind"] = "edge"
-            normalized.append(hint)
+            normalized.append(self._native_selector(hint))
         resolved, failed = {}, {}
         for index, selector in enumerate(normalized):
             try:
@@ -2542,6 +2768,11 @@ class FusionGraphRebuilder:
                     resolved[selector_index] = [all_edges[candidate_index]]
         unresolved = set(failed) - resolved.keys()
         if unresolved:
+            self.selection_errors.append({
+                "unresolved": sorted(unresolved),
+                "sources": normalized,
+                "candidates": [signature for _, signature in signatures],
+            })
             raise failed[min(unresolved)]
         result = []
         for index in range(len(normalized)):
@@ -2575,7 +2806,8 @@ class FusionGraphRebuilder:
                 body.name = str(node.get("node_id", "Mirror"))[-70:] + " #{}".format(index + 1)
             self.bodies[node["node_id"]] = result_bodies
             return {"feature": feature, "body": result_bodies[0], "bodies": result_bodies}
-        bodies = self._resolve_bodies(node, inputs)
+        rail = inputs[0] if len(inputs)==1 and inputs[0].get("helix_guide") else None
+        bodies = [rail["helix_guide"][0].body] if rail else self._resolve_bodies(node, inputs)
         if not bodies:
             raise RuntimeError("transform has no body input")
         entities = _object_collection(bodies)
@@ -2583,6 +2815,8 @@ class FusionGraphRebuilder:
         if node["op"] == "make_translate_rshape":
             vector = p.get("vector", p.get("translation", [0, 0, 0]))
             if math.sqrt(sum(float(value) ** 2 for value in vector)) <= 1e-12:
+                if rail:
+                    return dict(rail)
                 self.bodies[node["node_id"]] = bodies
                 return {"body": bodies[0], "bodies": bodies, "identity_transform": True}
             transform.translation = adsk.core.Vector3D.create(*(float(value) / 10.0 for value in vector))
@@ -2622,6 +2856,15 @@ class FusionGraphRebuilder:
         result_bodies = [feature.bodies.item(index) for index in range(feature.bodies.count)]
         if not result_bodies:
             raise RuntimeError("transform feature did not return a result body")
+        if rail:
+            ribbon = result_bodies[0]
+            edge = max(ribbon.edges, key=lambda e: e.length)
+            start = rail["helix_start"].copy()
+            start.transformBy(transform)
+            if min(v.geometry.distanceTo(start) for v in (edge.startVertex, edge.endVertex)) > 1e-4:
+                raise ValueError("Transformed helix lost the expected start point")
+            path = adsk.fusion.Path.create(edge, adsk.fusion.ChainedCurveOptions.noChainedCurves)
+            return dict(path=path, curves=[edge], helix_guide=list(ribbon.faces), helix_start=start)
         for index, body in enumerate(result_bodies):
             body.name = str(node.get("node_id", "Transform"))[-70:] + " #{}".format(index + 1)
         self.bodies[node["node_id"]] = result_bodies
@@ -2782,7 +3025,16 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
     document = None
     reopened = None
     staging = tempfile.TemporaryDirectory(prefix="scaf_")
-    report = {"model": case_name, "ok": False, "fallback": False}
+    report = {"model": case_name, "ok": False, "fallback": False,
+              "documents_before": app.documents.count, "timings_s": {}}
+    last = time.perf_counter()
+
+    def elapsed(stage):
+        nonlocal last
+        now = time.perf_counter()
+        report["timings_s"][stage] = round(now - last, 4)
+        last = now
+
     try:
         manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
         bind_rotations(manifest)
@@ -2796,7 +3048,8 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
         if len(units) != 1:
             raise ValueError("single-part Fusion runner expects exactly one definition, got {}".format(len(units)))
         document = app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
-        design = adsk.fusion.Design.cast(app.activeProduct)
+        design = adsk.fusion.Design.cast(document.products.itemByProductType("DesignProductType"))
+        elapsed("new_document")
         design.designType = adsk.fusion.DesignTypes.ParametricDesignType
         builder = FusionGraphRebuilder(design)
         builder.trace_geometry = trace_geometry
@@ -2805,6 +3058,7 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
         if isinstance(final_ids, str):
             final_ids = [final_ids]
         rebuild = builder.rebuild(units[0]["graph"], units[0].get("expression_graph"), final_ids)
+        elapsed("build")
         expected_names = set()
         for node_id in final_ids:
             value = builder.values.get(str(node_id))
@@ -2818,20 +3072,25 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
                       manifest_sha256=hashlib.sha256(Path(manifest_path).read_bytes()).hexdigest(),
                       baseline_f3d_sha256=hashlib.sha256(Path(f3d_path).read_bytes()).hexdigest(),
                       baseline_bodies=_bodies_valid(design), feature_tree_saved=True)
+        elapsed("save_f3d")
         document.close(False)
         document = None
+        elapsed("close_original")
         reopen_options = app.importManager.createFusionArchiveImportOptions(local_archive)
         reopened = app.importManager.importToNewDocument(reopen_options)
-        reopened_design = adsk.fusion.Design.cast(app.activeProduct)
+        reopened_design = adsk.fusion.Design.cast(reopened.products.itemByProductType("DesignProductType"))
+        elapsed("reopen")
         if reopened_design is None:
             raise RuntimeError("F3D reopened without a Fusion design")
         _recompute(reopened_design)
         body_evidence = _bodies_valid(reopened_design)
+        elapsed("recompute")
         reopened_step = str(case_dir / "reopened.step")
         local_step = str(Path(staging.name) / "model.step")
         if not reopened_design.exportManager.execute(reopened_design.exportManager.createSTEPExportOptions(local_step)):
             raise RuntimeError("reopened STEP export returned false")
         shutil.copyfile(local_step, reopened_step)
+        elapsed("export_step")
         rr_bodies = [row for row in body_evidence if row.get("name") in expected_names]
         report.update(ok=True, reopened_bodies=body_evidence,
                       reopened_timeline_count=int(reopened_design.timeline.count),
@@ -2847,6 +3106,7 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
             report["error"] = "Target must be one valid solid before and after reopening"
         reopened.close(False)
         reopened = None
+        elapsed("close_reopened")
         if builder.progress_path is not None:
             _write_json(builder.progress_path, {
                 "status": "complete", "completed_nodes": rebuild["nodes"],
@@ -2856,6 +3116,7 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
         report.update(error=str(error), traceback=traceback.format_exc())
         if "builder" in locals() and builder.progress_path is not None:
             report["diagnostics"] = builder.node_errors
+            report["selection_errors"] = builder.selection_errors
             if trace_geometry:
                 report["node_reports"] = builder.node_reports
             report["constraint_fallbacks"] = builder.constraint_fallbacks
@@ -2872,6 +3133,7 @@ def run_manifest_case(manifest_path, case_dir, case_name, *, trace_geometry=Fals
                 except Exception:
                     pass
         staging.cleanup()
+        report["documents_after"] = app.documents.count
     _write_json(case_dir / "fusion-rebuild.json", report)
     return report
 

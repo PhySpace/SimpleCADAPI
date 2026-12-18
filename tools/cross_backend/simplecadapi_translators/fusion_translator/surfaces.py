@@ -2,6 +2,7 @@
 from copy import deepcopy
 import math
 import adsk.core
+import adsk.fusion
 
 
 NET_OPS = {"make_bezier_surface_rface","fit_point_grid_rface","move_surface_poles_rface",
@@ -11,6 +12,24 @@ NET_OPS = {"make_bezier_surface_rface","fit_point_grid_rface","move_surface_pole
 
 def _boundaries(grid):
     return [grid[0],[row[-1] for row in grid],grid[-1][::-1],[row[0] for row in grid[::-1]]]
+
+
+def stitch_profiles(builder, node, inputs):
+    """Keep each planar face linked to its source sketch through a Patch."""
+    features = builder.component.features
+    operation = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
+    sheets = adsk.core.ObjectCollection.create()
+    for face in inputs:
+        profile = face.get("profile")
+        if not profile or profile.profileLoops.count != 1:
+            raise NotImplementedError("Stitching requires single-loop planar patches")
+        patch = features.patchFeatures.add(features.patchFeatures.createInput(profile, operation))
+        sheets.add(patch.bodies.item(0))
+    tolerance = builder._parameter_input(node, "tolerance", node["params"]["tolerance"])
+    stitch = features.stitchFeatures.add(features.stitchFeatures.createInput(sheets, tolerance, operation))
+    if stitch.bodies.count != 1:
+        raise ValueError("Sewn profiles produced disjoint Fusion shells")
+    return {"shell": stitch.bodies.item(0), "feature": stitch}
 
 
 def capped_cylinder(builder, node, inputs):

@@ -1,5 +1,6 @@
 """Exercise Fusion's unit conversion and dispatch without a running Fusion process."""
 import itertools
+import math
 import sys
 import unittest
 from types import SimpleNamespace as NS
@@ -32,10 +33,53 @@ def body(*edges):
 class FusionSelectionTests(unittest.TestCase):
     def setUp(self):
         self.runtime = runtime.FusionGraphRebuilder.__new__(runtime.FusionGraphRebuilder)
+        self.runtime.selection_errors = []
+
+    def test_merged_conic_segments(self):
+        whole = NS(entityToken="one")
+        parts = [dict(edge(i, i+1), geom_type="HYPERBOLA", length=1.1) for i in (0, 1)]
+        target = dict(edge(0, 2), geom_type="BSPLINE", length=2.2)
+        self.runtime._fusion_signature = lambda entity, kind: target
+        self.assertEqual(self.runtime._resolve_edges(body(whole), parts, {}), [whole])
+        self.assertEqual(parts[0]["geom_type"], "HYPERBOLA")
+        target["length"] = 2.4
+        with self.assertRaises(gsm.GSMMatchError):
+            self.runtime._resolve_edges(body(whole), parts, {})
 
     def test_shared_settings_and_methods(self):
         for name in ("GSM_DEFAULTS","_gsm_select","_gsm_score","_gsm_split","_gsm_merge"):
             self.assertIs(getattr(runtime,name),getattr(gsm,name))
+
+    def test_arc_recognition(self):
+        points = [[math.cos(i/10), 5., math.sin(i/10)] for i in range(20)]
+        self.assertTrue(runtime._circular_strokes(points, 1e-7))
+        self.assertFalse(runtime._circular_strokes([[2*x,y,z] for x,y,z in points], 1e-7))
+        self.assertFalse(runtime._circular_strokes([[x,y+i*.01,z] for i,(x,y,z) in enumerate(points)], 1e-7))
+        self.assertFalse(runtime._circular_strokes([[i,0.,0.] for i in range(20)], 1e-7))
+
+    def test_repeated_boolean_operand(self):
+        part = NS(isValid=True)
+        self.runtime.values = {"part":{"body":part}}
+        self.runtime.bodies = {}
+        self.runtime.remaining = {"part":0}
+        ref = dict(kind="SOLID", node_id="part", output_slot=0)
+        node = dict(node_id="output",inputs=["part"],params={"input_refs":[ref,dict(ref)]})
+        for op in ("make_union_rsolid","make_intersect_rsolid"):
+            self.assertIs(self.runtime._emit_combine(dict(node,op=op),[])["body"],part)
+        with self.assertRaises(RuntimeError):
+            self.runtime._emit_combine(dict(node,op="make_cut_rsolid"),[])
+
+    def test_full_circle_start_is_arbitrary(self):
+        source = dict(kind="edge",geom_type="CIRCLE",length=2*math.pi,
+                      center=[0.,0.,0.],start=[1.,0.,0.],end=[1.,0.,0.])
+        other = dict(source, start=[-1.,0.,0.], end=[-1.,0.,0.])
+        select = self.runtime._resolve_signature_matches
+        self.assertEqual(select([("full",other)], source, "edge", "test"), ["full"])
+        arc = dict(other,end=[0.,1.,0.],length=math.pi/2)
+        with self.assertRaises(gsm.GSMMatchError):
+            select([("arc",arc)], source, "edge", "test")
+        with self.assertRaises(gsm.GSMMatchError):
+            select([("a",other),("b",source)], source, "edge", "test")
 
     def test_centimetres_and_reversed_edges(self):
         match, other = line(10,0,"right"), line(11,0,"other")
