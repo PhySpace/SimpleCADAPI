@@ -238,6 +238,7 @@ class FusionGraphRebuilder:
         self.rotations = {}
         self.remaining = Counter(dep for n in nodes for dep in n.get("inputs",[]))
         self.wire_sketches = {}
+        self.sketch_segments = {}
         rails = {n["inputs"][-1] for n in nodes if n["op"] == "make_sweep_rsolid" and n.get("inputs")}
         self.sweep_paths = {n["inputs"][0] for n in nodes if n["op"] == "make_wire_from_edges_rwire"
                             and n["node_id"] in rails and len(n["inputs"]) == 1}
@@ -260,6 +261,8 @@ class FusionGraphRebuilder:
             started = time.perf_counter()
             try:
                 result = self._emit(node)
+                if op == "add_bspline_rsketch" and result.get("curves"):
+                    self.sketch_segments[params["sketch_id"], params["entity_id"]] = result["curves"]
                 self.values[node["node_id"]] = result
                 row = {"id": node["node_id"], "op": op, "status": "mapped",
                        "seconds": round(time.perf_counter() - started, 6)}
@@ -1098,7 +1101,8 @@ class FusionGraphRebuilder:
             sketch = self._finish_sketch(p)
             edges = (p.get("promotion_map") or {}).get("edges",[])
             sid = p.get("sketch_id") or p["sketch"]["sketch_id"]
-            curves = ([self.entities[sid,e["entity_id"]] for e in edges] if edges else
+            curves = ([c for e in edges for c in self.sketch_segments.get(
+                          (sid, e["entity_id"]), [self.entities[sid,e["entity_id"]]])] if edges else
                       [c for c in sketch.sketchCurves if not c.isConstruction])
             path = adsk.fusion.Path.create(_object_collection(curves), adsk.fusion.ChainedCurveOptions.noChainedCurves) if curves else None
             if path is not None and path.count != len(curves):
@@ -1746,7 +1750,14 @@ class FusionGraphRebuilder:
 
     def _emit_extrude(self, node, inputs):
         p = node.get("params") or {}
-        if not inputs and node["node_id"] in self.press_tools:
+        source_face = next((v for v in inputs if v.get("kind") == "face"), None)
+        face = None
+        if source_face and node["op"] == "make_extrude_rsolid":
+            face, = source_face["entities"]
+            direction, distance = _norm(_vec(p["direction"])), p["distance"]
+            if not face.geometry.objectType.endswith("Plane") or abs(_dot(face.geometry.normal.asArray(),direction)) < 1-1e-9:
+                raise NotImplementedError("Selected-face extrusion needs a planar face normal to its direction")
+        elif not inputs and node["node_id"] in self.press_tools:
             parent, tool = self.press_tools[node["node_id"]]
             body = self._body_from(self.values[parent])
             direction = _norm(_vec(p["direction"]))
@@ -1758,6 +1769,7 @@ class FusionGraphRebuilder:
             selector = dict(kind="face",geom_type="PLANE",mode="geo_exact",area=tool["volume"]/abs(distance),
                             bbox=dict(min=minimum,max=maximum))
             face, = self._select_geometry(body.faces,selector,"face",node["node_id"])
+        if face is not None:
             features = self.component.features.extrudeFeatures
             extent = features.createInput(face,adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
             side = (adsk.fusion.ExtentDirections.PositiveExtentDirection

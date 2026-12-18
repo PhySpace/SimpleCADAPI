@@ -20,7 +20,21 @@ def stitch_profiles(builder, node, inputs):
     operation = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
     sheets = adsk.core.ObjectCollection.create()
     for face in inputs:
+        if face.get("kind") == "face":
+            selected, = face["entities"]
+            source = adsk.core.ObjectCollection.create()
+            source.add(selected)
+            offsets = features.offsetFeatures
+            spec = offsets.createInput(source, adsk.core.ValueInput.createByReal(0), operation, False)
+            copy = offsets.add(spec)
+            surfaces = [body for body in copy.bodies if not body.isSolid]
+            if len(surfaces) != 1:
+                raise ValueError(f"Offset returned {len(surfaces)} sheets for one selected face")
+            sheets.add(surfaces[0])
+            continue
         if "sheet" in face:
+            if face["sheet"].isSolid:
+                raise ValueError("Surface loft unexpectedly created a solid")
             sheets.add(face["sheet"])
             continue
         profile = face.get("profile")
@@ -116,8 +130,14 @@ def planar_net(builder,node,inputs):
 
 
 def section_patch(builder, node, inputs):
-    curves=[v["entity"] for v in inputs]
-    if not all(c.objectType.endswith("SketchLine") for c in curves):
+    curves = []
+    for value in inputs:
+        if value.get("kind") == "edge":
+            edge, = value["entities"]
+            curves.append(edge)
+        else:
+            curves.append(value["entity"])
+    if node["op"] == "make_ruled_surface_rface" or not all(c.objectType.endswith("SketchLine") for c in curves):
         count = node["params"].get("profile_count", 2)
         if count == 2 and len(curves) == 4:
             # Tangent side rails are invalid for a Fusion loft. A four-sided
