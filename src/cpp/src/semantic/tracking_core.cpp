@@ -139,7 +139,10 @@ void query_history(HistorySource& history, const TopTools_IndexedMapOfShape& inp
     const TopoDS_Shape& sub = inputs.FindKey(index);
     const std::string input_id = kernel_topo_id(sub);
 
-    const bool deleted = history.is_deleted(sub);
+    // Some local builders report IsDeleted for edges they did not directly
+    // modify. A native subshape that is still present cannot have been deleted.
+    const bool present_in_result = spec.result != nullptr && spec.result->contains(sub);
+    const bool deleted = history.is_deleted(sub) && !present_in_result;
     copy_into(modified, history.modified(sub));
     copy_into(generated, history.generated(sub));
 

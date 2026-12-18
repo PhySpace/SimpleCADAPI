@@ -1,0 +1,94 @@
+"""Regression tests for the two public inputs, without loading the Fusion SDK."""
+import base64
+from contextlib import redirect_stderr, redirect_stdout
+import io
+import json
+from pathlib import Path
+import runpy
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import patch
+import zlib
+
+import simplecadapi as scad
+from simplecadapi.runtime import run_notebook
+from simplecadapi_translators.fusion_translator.__main__ import main
+from simplecadapi_translators.fusion_translator.source_frames import bind_rotations
+from simplecadapi_translators.fusion_translator.translator import fusion_script
+
+
+BOX = '''# /// script
+# dependencies = ["simplecadapi==2.3.0.post1"]
+# [tool.simplecadapi]
+# id = "box"
+# ///
+import marimo
+app = marimo.App()
+
+with app.setup:
+    import simplecadapi as scad
+
+@app.cell
+def _():
+    # ---- feature: base (build) ----
+    base = scad.make_box_rsolid(width=48, height=32, depth=12)
+    return (base,)
+
+@app.cell
+def _(base):
+    # ---- feature: product (build) ----
+    product = scad.make_part_rpart(part_id="box", body=base)
+    return (product,)
+
+if __name__ == '__main__':
+    app.run()
+'''
+
+
+class FusionInputTests(unittest.TestCase):
+    def setUp(self):
+        temp = TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name)
+        self.source = self.folder / "box.py"
+        self.source.write_text(BOX, encoding="utf-8")
+
+    def generate(self, source, name):
+        target = self.folder / name
+        with patch.object(sys, "argv", ["fusion", str(source), str(target)]), redirect_stdout(io.StringIO()):
+            main()
+        header = json.loads((target / f"{name}.manifest").read_bytes())
+        self.assertEqual(header["type"], "script")
+        script = runpy.run_path(str(target / f"{name}.py"))
+        self.assertTrue(callable(script["run"]))
+        data = json.loads(zlib.decompress(base64.b64decode(script["PAYLOAD"])))
+        self.assertEqual(data, json.loads((target / "fusion-manifest.json").read_bytes()))
+        bind_rotations(data)
+        return data.get("definitions", [data])[0]
+
+    def test_program_and_package_keep_dimensions(self):
+        program = self.generate(self.source, "FromNotebook")
+        package = self.folder / "part.scadpkg"
+        scad.capture(run_notebook(self.source).definition, package)
+        part = self.generate(package, "FromPackage")
+        for item in (program, part):
+            self.assertTrue(item["result_node_ids"])
+            box, = [n["params"] for n in item["graph"]["nodes"] if n["op"] == "make_box_rsolid"]
+            self.assertEqual((box["width"], box["height"], box["depth"]), (48, 32, 12))
+
+    def test_multi_part_package_cannot_silently_drop_definitions(self):
+        with self.assertRaisesRegex(ValueError, "exactly one"):
+            fusion_script(json.dumps({"definitions": [{}, {}]}))
+
+    def test_keep_source_intact(self):
+        source = self.folder / f"{self.folder.name}.py"
+        source.write_text(BOX, encoding="utf-8")
+        with patch.object(sys, "argv", ["fusion", str(source), str(self.folder)]), redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                main()
+        self.assertEqual(source.read_text(encoding="utf-8"), BOX)
+
+
+if __name__ == "__main__":
+    unittest.main()

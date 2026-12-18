@@ -13,8 +13,8 @@ namespace scad {
 
 namespace {
 
-// Transform a copy of `shape` and ask the transform which face became which.
-// A rigid motion maps every face to exactly one face: each is "modified" by
+// Transform a copy of `shape` and ask which face or edge became which.
+// A rigid motion maps each face or edge to exactly one of the same kind: each is "modified" by
 // continuation (the same entity, moved), none generated or deleted.
 TrackedResult track_transform(const Solid& shape, const gp_Trsf& trsf, const char* failure) {
   return occt_guard([&] {
@@ -34,6 +34,8 @@ TrackedResult track_transform(const Solid& shape, const gp_Trsf& trsf, const cha
       spec.result = &in_result;
       spec.modified_derivation = "continuation";
       tracking::query_sub_shape_history(history, shape.wrapped(), TopAbs_FACE, spec, delta.witnesses);
+      spec.kind = Kind::Edge;
+      tracking::query_sub_shape_history(history, shape.wrapped(), TopAbs_EDGE, spec, delta.witnesses);
     }
     return tracking::to_result(result, std::move(delta));
   });

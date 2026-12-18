@@ -1,0 +1,105 @@
+"""Map planar surface boundaries to Fusion profiles. Do not flatten nonplanar nets."""
+from copy import deepcopy
+import math
+import adsk.core
+
+
+NET_OPS = {"make_bezier_surface_rface","fit_point_grid_rface","move_surface_poles_rface",
+           "set_surface_poles_rface","set_surface_weights_rface","insert_surface_knot_rface",
+           "elevate_surface_degree_rface","rebuild_surface_rface"}
+
+
+def _boundaries(grid):
+    return [grid[0],[row[-1] for row in grid],grid[-1][::-1],[row[0] for row in grid[::-1]]]
+
+
+def capped_cylinder(builder, node, inputs):
+    """A full cylindrical surface plus two matching planar disks is a circular extrusion."""
+    side, = [v["cylinder"] for v in inputs if "cylinder" in v]
+    disks = [v["profile"] for v in inputs if "profile" in v]
+    start, end = side["v_range"]
+    u0, u1 = side["u_range"]
+    if len(disks) != 2 or not math.isclose(abs(u1 - u0), math.tau) or start >= end:
+        raise NotImplementedError("Only complete cylinders with two planar end caps can be extruded")
+    axis = side["axis"]
+    axis = [v / math.hypot(*axis) for v in axis]
+    def center(t):
+        return [x + t*d for x,d in zip(side["origin"],axis)]
+    def matches(profile,t):
+        loop = profile.profileLoops.item(0)
+        if profile.profileLoops.count != 1 or loop.profileCurves.count != 1:
+            return False
+        circle = loop.profileCurves.item(0).sketchEntity.worldGeometry
+        return (circle.objectType.endswith("Circle3D")
+                and abs(circle.radius*10-side["radius"]) < 1e-6
+                and math.dist([10*x for x in circle.center.asArray()],center(t)) < 1e-6
+                and abs(sum(x*y for x,y in zip(axis,circle.normal.asArray()))) > 1-1e-8)
+    if not matches(disks[0],start):
+        disks.reverse()
+    if not matches(disks[0],start) or not matches(disks[1],end):
+        raise ValueError("End caps do not match the cylinder")
+    cylinder=next(v["source"] for v in inputs if "cylinder" in v)
+    if cylinder.get("param_exprs",{}).get("radius"):
+        sketches=[disk.parentSketch for disk in disks]
+        for disk in disks:
+            circle=disk.profileLoops.item(0).profileCurves.item(0).sketchEntity
+            dims=disk.parentSketch.sketchDimensions
+            dim=next((d for d in dims if d.objectType.endswith("SketchRadialDimension") and d.isDriving),None)
+            if dim is None:
+                dim=dims.addRadialDimension(circle,adsk.core.Point3D.create(circle.radius,.2,0))
+            builder._link_dimension_parameter(cylinder,"radius",dim)
+        disks=[sketch.profiles.item(0) for sketch in sketches]
+    params = dict(direction=axis,distance=end-start)
+    result = builder._emit_extrude(dict(node,op="make_extrude_rsolid",params=params),[dict(profile=disks[0],sketch=disks[0].parentSketch)])
+    return dict(result, mapping_note="Circular extrusion of verified cylindrical shell and end caps")
+
+
+def _linear(pts):
+    a,b = pts[0],pts[-1]
+    return all(abs(math.dist(a,p)+math.dist(p,b)-math.dist(a,b))<1e-7 for p in pts)
+
+
+def planar_net(builder,node,inputs):
+    p,op=node["params"],node["op"]
+    data=inputs[0] if inputs else {}
+    net=deepcopy(p.get("control_points") or p.get("points") or p.get("poles") or data.get("net"))
+    if not net:
+        raise ValueError("A tensor product grid is required")
+    for i,j,point in p.get("moves",[]):
+        net[i][j]=point
+    weights=p.get("weights") or data.get("net_weights") or [[1.]*len(row) for row in net]
+    if op in {"rebuild_surface_rface","fit_point_grid_rface"} and not all(_linear(boundary) for boundary in _boundaries(net)):
+        raise NotImplementedError("Curved interpolation boundaries require a native spline fit")
+    sketch = builder._curve_sketch(node,[p for row in net for p in row])
+    def local(pt):
+        return sketch.modelToSketchSpace(adsk.core.Point3D.create(*(v/10 for v in pt)))
+    if any(abs(local(pt).z)>1e-8 for row in net for pt in row):
+        raise NotImplementedError("Only planar control nets map to an editable sketch boundary")
+    for pts,w in zip(_boundaries(net),_boundaries(weights)):
+        if _linear(pts):
+            sketch.sketchCurves.sketchLines.addByTwoPoints(local(pts[0]),local(pts[-1]))
+        else:
+            degree=len(pts)-1
+            knots=[0.]*(degree+1)+[1.]*(degree+1)
+            geom=adsk.core.NurbsCurve3D.createRational([local(pt) for pt in pts],degree,knots,w,False)
+            sketch.sketchCurves.sketchFixedSplines.addByNurbsCurve(geom)
+    if sketch.profiles.count!=1:
+        raise ValueError("Planar boundary did not form a single closed loop")
+    return dict(profile=sketch.profiles.item(0),sketch=sketch,net=net,net_weights=weights,
+                mapping_note="Planar boundary only; no independently editable interior control net")
+
+
+def linear_patch(builder,node,inputs):
+    curves=[v["entity"] for v in inputs]
+    if not all(c.objectType.endswith("SketchLine") for c in curves):
+        raise NotImplementedError("Curved ruled sections are not planar line patches")
+    def ends(line):
+        return [[v*10 for v in pt.worldGeometry.asArray()] for pt in (line.startSketchPoint,line.endSketchPoint)]
+    a,b=ends(curves[0]),ends(curves[1])
+    if math.dist(a[0],b[0])+math.dist(a[1],b[1]) > math.dist(a[0],b[1])+math.dist(a[1],b[0]):
+        b.reverse()
+    if len(curves)>2:
+        corners=[*a,*b]
+        if any(min(math.dist(pt,c) for c in corners)>1e-6 for curve in curves[2:] for pt in ends(curve)):
+            raise NotImplementedError("Guide curves do not terminate at patch corners")
+    return planar_net(builder,dict(node,params={"control_points":[a,b]}),[])

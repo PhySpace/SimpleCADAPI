@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <set>
 
 #include "internal.hpp"
 #include "scad/ops/geometry/diagnostics.hpp"
@@ -28,6 +29,32 @@ Wire require_wire(const Shape& shape, const char* message) {
   return as_wire(shape, message);
 }
 
+OpRecord record_wire_refs(OpRecord record) {
+  Recorder* recorder = current_recorder();
+  if (recorder == nullptr)
+    return record;
+  std::vector<Shape> wires;
+  wires.reserve(record.inputs.size());
+  for (const OpInput& input : record.inputs)
+    wires.push_back(input.shape);
+  auto refs = recorder->input_refs(wires);
+  if (!refs || !refs->is_array() || refs->as_array().size() != wires.size())
+    return record;
+
+  // Distinct single-output parents already identify every wire in order.
+  const auto* session = dynamic_cast<const reactive::Session*>(recorder);
+  std::set<std::string> parents;
+  for (const Value& ref : refs->as_array()) {
+    const Value* id = ref.find("node_id");
+    const auto parent = session && id && id->is_string() ? session->graph().get_node(id->as_string()) : nullptr;
+    if (!parent || parent->output_count != 1 || !parents.insert(parent->node_id).second) {
+      record.params.set("input_refs", std::move(*refs));
+      break;
+    }
+  }
+  return record;
+}
+
 }  // namespace
 
 Face make_face_from_wire_rface(const Shape& wire, const Scalar3& normal, const OptionalString& tag_prefix) {
@@ -51,7 +78,7 @@ Face make_face_from_wire_rface(const Shape& wire, const Scalar3& normal, const O
     copy_metadata(profile, face);
 
     FinalizeSpec spec = derived_spec(record_for(kOp, [&] {
-      return OpParams(kOp, derived_labels("face")).point("normal", normal).input(profile, "wire").take();
+      return record_wire_refs(OpParams(kOp, derived_labels("face")).point("normal", normal).input(profile, "wire").take());
     }));
     Face result = finalize_derived(std::move(face), std::move(spec));
     result = Face(copy_exact_topology_identity_tags(std::move(result), {profile}, kOp));
@@ -102,7 +129,7 @@ Face make_face_from_wires_rface(const Shape& outer_wire, const std::vector<Shape
       params.input(outer, "outer_wire");
       for (const Wire& wire : inner)
         params.input(wire, "inner_wire");
-      return params.take();
+      return record_wire_refs(params.take());
     }));
     return finalize_derived(std::move(face), std::move(spec));
   });

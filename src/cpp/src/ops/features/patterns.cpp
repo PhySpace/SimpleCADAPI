@@ -4,6 +4,7 @@
 #include "internal.hpp"
 #include "scad/core/tolerance.hpp"
 #include "scad/ops/features/transforms.hpp"
+#include "scad/reactive/expr.hpp"
 
 namespace scad {
 
@@ -40,7 +41,16 @@ std::vector<Shape> linear_pattern_rsolidlist(const Shape& shape, const Scalar3& 
     const double norm = direction_value.norm();
     if (norm <= tol::kZeroDirectionNorm || !std::isfinite(norm))
       throw ValueError("The pattern direction cannot be a zero vector");
-    const Vec3 unit = direction_value / norm;
+    const reactive::Sym dx(direction[0]);
+    const reactive::Sym dy(direction[1]);
+    const reactive::Sym dz(direction[2]);
+    const reactive::Sym symbolic_norm = reactive::sqrt(dx * dx + dy * dy + dz * dz);
+    const reactive::Sym symbolic_spacing(spacing);
+    const Scalar3 symbolic_unit{
+        (dx / symbolic_norm).scalar(),
+        (dy / symbolic_norm).scalar(),
+        (dz / symbolic_norm).scalar(),
+    };
 
     const bool in_session = recording_session_active();
     std::vector<Shape> copies;
@@ -50,8 +60,14 @@ std::vector<Shape> linear_pattern_rsolidlist(const Shape& shape, const Scalar3& 
       std::optional<RecorderSuspend> quiet;
       if (!in_session)
         quiet.emplace();
-      for (int i = 0; i < count; ++i)
-        copies.push_back(translate_shape(shape, scalar3(unit * (spacing_value * i))));
+      for (int i = 0; i < count; ++i) {
+        const Scalar3 translation{
+            (reactive::Sym(symbolic_unit[0]) * symbolic_spacing * i).scalar(),
+            (reactive::Sym(symbolic_unit[1]) * symbolic_spacing * i).scalar(),
+            (reactive::Sym(symbolic_unit[2]) * symbolic_spacing * i).scalar(),
+        };
+        copies.push_back(translate_shape(shape, translation));
+      }
     }
     for (int i = 0; i < count; ++i)
       mark_pattern_member(copies[static_cast<std::size_t>(i)], "linear", i, "linear_pattern");

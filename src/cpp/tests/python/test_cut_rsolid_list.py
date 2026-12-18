@@ -6,6 +6,7 @@ to compare with: the expected volumes are worked out here.
 
 from __future__ import annotations
 
+import json
 import math
 
 import pytest
@@ -99,3 +100,37 @@ def test_the_pieces_carry_the_cut_tags_and_one_graph_node():
     assert len(nodes) == 1
     replayed = [x for r in replay_graph(session.graph) for x in (r if isinstance(r, (list, tuple)) else [r])]
     assert volumes(replayed) == volumes(pieces)
+
+
+@pytest.mark.parametrize("operation", ["union_all", "union_one", "cut", "intersect"])
+def test_solid_booleans_replay_ordered_split_operands(operation):
+    with scad.GraphSession() as session:
+        left, right = scad.cut_rsolid(bar(), slot(0))
+        if operation in {"union_all", "union_one"}:
+            bridge = scad.make_box_rsolid(width=16., height=8., depth=8., bottom_face_center=(0., 0., 1.))
+            operands = (right, bridge, left) if operation == "union_all" else (right, bridge)
+            result = scad.union_rsolid(*operands)
+        else:
+            tool = scad.make_box_rsolid(width=6., height=8., depth=8., bottom_face_center=(25., 0., 1.))
+            boolean = scad.cut_rsolid if operation == "cut" else scad.intersect_rsolid
+            result = boolean(right, tool)
+        session.capture_result(value=result)
+        encoded = scad.export_model_json(session=session)
+
+    payload = json.loads(encoded)
+    recorded = payload["graph"]["nodes"][-1]["params"]
+    refs = recorded["input_refs"]
+    assert [ref["output_slot"] for ref in refs] == ([1, 0, 0] if operation == "union_all" else [1, 0])
+    if operation == "union_all":
+        assert refs[0]["node_id"] == refs[2]["node_id"]
+    replayed, = scad.replay_model_json(json_str=encoded)
+    assert replayed.get_volume() == pytest.approx(result.get_volume())
+    assert replayed.get_center().x == pytest.approx(result.get_center().x)
+
+    del recorded["input_refs"]
+    if operation == "union_all":
+        replayed, = scad.replay_model_json(json_str=json.dumps(payload))
+        assert replayed.get_volume() == pytest.approx(result.get_volume())
+    else:
+        with pytest.raises(scad.SimpleCADError, match="without ordered input_refs"):
+            scad.replay_model_json(json_str=json.dumps(payload))

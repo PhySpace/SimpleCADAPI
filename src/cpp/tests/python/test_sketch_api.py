@@ -35,6 +35,33 @@ def test_updates_are_functional():
     assert original is not with_point
 
 
+def test_sketch_plane_records_symbolic_coordinates():
+    from simplecadapi import GraphSession
+
+    with GraphSession(graph_id="symbolic-sketch-plane") as session:
+        pitch = scad.var(name="pitch", default=12.0, unit="mm")
+        coordinate = pitch / 2 + 1.0
+        angle = scad.var(name="sketch_angle", default=25.0, unit="deg")
+        sine, cosine = scad.sin(angle), scad.cos(angle)
+        sketch = scad.make_sketch_rsketch(plane={
+            "origin": (coordinate, 2.0, 3.0),
+            "x_axis": (cosine, sine, 0.0),
+            "y_axis": (-sine, cosine, 0.0),
+        })
+        sketch = scad.add_point_rsketch(sketch=sketch, point_id="center", x=0.0, y=0.0)
+        sketch = scad.add_circle_rsketch(sketch=sketch, entity_id="ring", center="center", radius=1.0)
+        face = scad.make_face_from_sketch_rface(sketch=sketch, profile="ring")
+        session.capture_result(value=face)
+
+    constructor, *_, promotion = session.graph.topological_order()
+    refs = constructor.param_exprs["plane"]
+    assert refs["origin"] == [{"expr_id": coordinate.expr_id}, None, None]
+    assert refs["x_axis"] == [{"expr_id": cosine.expr_id}, {"expr_id": sine.expr_id}, None]
+    assert refs["y_axis"][1] == {"expr_id": cosine.expr_id}
+    assert tuple(constructor.params["plane"]["origin"]) == (7.0, 2.0, 3.0)
+    assert tuple(promotion.params["sketch"]["plane"]["origin"]) == (7.0, 2.0, 3.0)
+
+
 def test_rectangle_solves_and_promotes_with_identity_tags():
     sketch = _rectangle()
     result = scad.inspect_sketch_rsketchresult(sketch, require_fully_constrained=True)

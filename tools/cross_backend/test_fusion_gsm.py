@@ -1,0 +1,74 @@
+"""Exercise Fusion's unit conversion and dispatch without a running Fusion process."""
+import itertools
+import sys
+import unittest
+from types import SimpleNamespace as NS
+from unittest.mock import patch
+
+from simplecadapi_translators import geometry_signature as gsm
+from test_gsm import edge
+
+sdk = NS(core=NS(), fusion=NS())
+with patch.dict(sys.modules, {"adsk":sdk, "adsk.core":sdk.core, "adsk.fusion":sdk.fusion}):
+    from simplecadapi_translators.fusion_translator import runtime
+
+
+def point(x, y=0, z=0):
+    return NS(x=x, y=y, z=z, asArray=lambda: [x, y, z])
+
+
+def line(start, end, token):
+    p, q = point(start/10), point(end/10)
+    return NS(geometry=NS(objectType="adsk::core::Line3D"), length=abs(end-start)/10,
+              entityToken=token, boundingBox=NS(minPoint=point(min(start,end)/10),
+                                              maxPoint=point(max(start,end)/10)),
+              startVertex=NS(geometry=p), endVertex=NS(geometry=q))
+
+
+def body(*edges):
+    return NS(edges=NS(count=len(edges),item=edges.__getitem__))
+
+
+class FusionSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self.runtime = runtime.FusionGraphRebuilder.__new__(runtime.FusionGraphRebuilder)
+
+    def test_shared_settings_and_methods(self):
+        for name in ("GSM_DEFAULTS","_gsm_select","_gsm_score","_gsm_split","_gsm_merge"):
+            self.assertIs(getattr(runtime,name),getattr(gsm,name))
+
+    def test_centimetres_and_reversed_edges(self):
+        match, other = line(10,0,"right"), line(11,0,"other")
+        for edges in ((match,other),(other,match)):
+            result=self.runtime._resolve_edges(body(*edges),[edge(0,10)],{})
+            self.assertEqual(result,[match])
+        self.assertEqual(gsm._gsm_score(self.runtime._fusion_signature(match,"edge"),edge(0,10)),0)
+
+    def test_planar_faces(self):
+        f=NS(centroid=point(1,.5), pointOnFace=point(1,.5),area=2,
+             evaluator=NS(getNormalAtPoint=lambda pt: (True,point(0,0,-1))),
+             boundingBox=NS(minPoint=point(0),maxPoint=point(2,1)), geometry=NS(objectType="adsk::core::Plane"))
+        expected=dict(kind="face",area=200,center=[10,5,0],normal=[0,0,1],geom_type="PLANE")
+        actual=self.runtime._fusion_signature(f,"face")
+        self.assertEqual(actual["area"],200)
+        self.assertEqual(actual["center"],[10,5,0])
+        self.assertEqual(gsm._gsm_score(actual,expected),0)
+        with self.assertRaises(gsm.GSMMatchError):
+            self.runtime._select_geometry([f,f],expected,"face","test")
+
+    def test_group_matching_is_order_independent(self):
+        pieces=[line(0,4,"a"),line(8,4,"b"),line(8,10,"c")]
+        for order in itertools.permutations(pieces):
+            result=self.runtime._resolve_edges(body(*order),[edge(0,10)],{})
+            self.assertEqual({e.entityToken for e in result},{"a","b","c"})
+        large=line(0,10,"combined")
+        self.assertEqual(self.runtime._resolve_edges(body(large),[edge(0,4),edge(4,10)],{}),[large])
+
+    def test_reject_empty_ambiguous_and_disconnected(self):
+        for candidate in (body(),body(line(0,10,"a"),line(0,10,"b")),body(line(0,3,"a"),line(4,10,"b"))):
+            with self.assertRaises(gsm.GSMMatchError):
+                self.runtime._resolve_edges(candidate,[edge(0,10)],{})
+
+
+if __name__=="__main__":
+    unittest.main()

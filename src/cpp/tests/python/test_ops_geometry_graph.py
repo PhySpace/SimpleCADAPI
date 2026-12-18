@@ -1,5 +1,8 @@
 """What the geometry operators record in a GraphSession, and that an edit reruns them."""
 
+import json
+import math
+
 import pytest
 
 import simplecadapi._cpp as scad
@@ -126,3 +129,22 @@ def test_non_session_calls_record_nothing():
     with scad.GraphSession() as session:
         scad.make_circle_rwire((0, 0, 0), 2.0)
     assert [n.op for n in session.graph.nodes] == ["make_circle_redge", "make_wire_from_edges_rwire"]
+
+
+@pytest.mark.parametrize("slot", [0, 1])
+def test_face_replays_the_selected_free_boundary_output(slot):
+    from simplecadapi import GraphSession, export_model_json, replay_model_json
+
+    with GraphSession() as session:
+        bottom = scad.make_circle_rwire(center=(0, 0, 0), radius=6.0)
+        top = scad.make_circle_rwire(center=(0, 0, 12), radius=9.0)
+        shell = scad.loft_rshell(sections=[bottom, top], ruled=True)
+        wires = scad.free_boundaries_rwirelist(shell=shell)
+        face = scad.make_face_from_wire_rface(wire=wires[slot])
+        session.capture_result(value=face)
+        encoded = export_model_json(session=session)
+
+    graph = json.loads(encoded)["graph"]["nodes"]
+    assert graph[-1]["params"]["input_refs"][0]["output_slot"] == slot
+    replayed, = replay_model_json(json_str=encoded)
+    assert replayed.get_area() == pytest.approx(math.pi * (6.0, 9.0)[slot] ** 2)

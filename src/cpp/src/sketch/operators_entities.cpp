@@ -6,6 +6,7 @@
 #include "scad/core/coordinate_system.hpp"
 #include "scad/core/error.hpp"
 #include "scad/sketch/operators.hpp"
+#include "scad/sketch/plane.hpp"
 #include "scad/topo/value_lineage.hpp"
 
 namespace scad {
@@ -92,17 +93,39 @@ Value plane_in_current_coordinates(const Value& plane) {
 
 Sketch make_sketch_rsketch(const std::optional<std::string>& name, const Value& plane,
                            const std::optional<std::string>& sketch_id) {
+  return sketch_detail::make_sketch_on_plane(name, plane, sketch_id, {});
+}
+
+Sketch sketch_detail::make_sketch_on_plane(const std::optional<std::string>& name, Value plane,
+                                          const std::optional<std::string>& sketch_id,
+                                          const PlaneExpressions& expressions) {
   static const ErrorSpec kSpec{"make_sketch_rsketch",
                                "Failed to create a sketch document.",
                                {"The sketch name or plane payload is invalid."},
                                {"Use plane='XY', 'XZ', 'YZ', or a valid plane mapping."}};
   return guarded(kSpec, [&] {
+    SymbolicArgs symbolic;
+    auto record_components = [&](const char* field, const std::optional<std::array<Scalar, 3>>& input) {
+      if (!input)
+        return;
+      Value::Array coordinates;
+      for (std::size_t index = 0; index < input->size(); ++index) {
+        const Scalar& component = input->at(index);
+        coordinates.emplace_back(evaluate_scalar(component, field));
+        if (component.symbolic())
+          symbolic.emplace_back(std::string("plane.") + field + "[" + std::to_string(index) + "]", component);
+      }
+      plane.set(field, Value(std::move(coordinates)));
+    };
+    record_components("origin", expressions.origin);
+    record_components("x_axis", expressions.x_axis);
+    record_components("y_axis", expressions.y_axis);
     Sketch sketch(name, plane_in_current_coordinates(plane), sketch_id);
     Value params = Value::object();
     params.set("name", name ? Value(*name) : Value());
     params.set("plane", plane);
     params.set("sketch_id", sketch.sketch_id());
-    finalize_sketch_object("make_sketch_rsketch", std::move(params), {}, sketch);
+    finalize_sketch_object("make_sketch_rsketch", std::move(params), std::move(symbolic), sketch);
     return sketch;
   });
 }

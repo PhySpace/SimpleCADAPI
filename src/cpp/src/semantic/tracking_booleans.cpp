@@ -1,6 +1,6 @@
 // tracked_cut / tracked_union / tracked_intersect / track_union_history.
 //
-// A boolean's history is asked of the faces of every input; what a face became
+// A boolean's history is asked of the faces and edges of every input; what an entity became
 // (modified, generated edges, deleted) is only reported when it lands in the
 // result, so the filter is a hash lookup into the result, not a search.
 #include <TopAbs_ShapeEnum.hxx>
@@ -25,9 +25,9 @@ TrackedBooleanResult to_boolean_result(std::optional<Solid> solid, std::vector<S
                               std::move(finished.delta_entries)};
 }
 
-// Face history of one input of a boolean, and the history of the input solid itself: which solids of the answer
+// Face and edge history of one input of a boolean, and the history of the input solid itself: which solids of the answer
 // it became (several when a cut splits it), so a body can be followed, and named, like its faces.
-void query_input_faces(tracking::HistorySource& history, const Solid& input, std::string_view origin_role,
+void query_input_topology(tracking::HistorySource& history, const Solid& input, std::string_view origin_role,
                        kernel::SubShapeIndex& in_result, tracking::DeltaBuilder& delta) {
   tracking::QuerySpec spec;
   spec.origin_role = origin_role;
@@ -35,6 +35,11 @@ void query_input_faces(tracking::HistorySource& history, const Solid& input, std
   spec.result = &in_result;
   spec.project_source_tags = true;
   tracking::query_sub_shape_history(history, input.wrapped(), TopAbs_FACE, spec, delta.witnesses);
+  tracking::QuerySpec edges;
+  edges.origin_role = origin_role;
+  edges.kind = Kind::Edge;
+  edges.result = &in_result;
+  tracking::query_sub_shape_history(history, input.wrapped(), TopAbs_EDGE, edges, delta.witnesses);
   tracking::QuerySpec solids;
   solids.origin_role = origin_role;
   solids.kind = Kind::Solid;
@@ -68,8 +73,8 @@ TrackedBooleanResult track_boolean(kernel::BooleanOp op, const Solid& body, cons
     if (tracking::history_wanted()) {
       tracking::RetainedHistory history(*run.history);
       kernel::SubShapeIndex in_result(run.shape);
-      query_input_faces(history, body, "body", in_result, delta);
-      query_input_faces(history, tool, "tool", in_result, delta);
+      query_input_topology(history, body, "body", in_result, delta);
+      query_input_topology(history, tool, "tool", in_result, delta);
     }
     // Section edges are reported even when face history is not wanted.
     delta.section_edge_ids.reserve(run.section_edges.size());
@@ -122,7 +127,7 @@ TrackedBooleanResult track_union_history(const std::vector<Solid>& solids, const
     if (tracking::history_wanted()) {
       tracking::RetainedHistory retained(history);
       for (std::size_t i = 0; i < solids.size(); ++i) {
-        query_input_faces(retained, solids[i], input_role(i), in_result, delta);
+        query_input_topology(retained, solids[i], input_role(i), in_result, delta);
       }
       // The fuse reports its input solids deleted: the one solid of the answer is new to it.  It is the merge of them
       // all (that is what a union is), so it continues each of them as a merge, not as nothing.

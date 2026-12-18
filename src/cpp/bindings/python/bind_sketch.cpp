@@ -10,6 +10,7 @@
 #include "scad/core/error.hpp"
 #include "scad/sketch/native_solver.hpp"
 #include "scad/sketch/operators.hpp"
+#include "scad/sketch/plane.hpp"
 
 namespace pybind11::detail {
 
@@ -599,6 +600,24 @@ void bind_entity_operators(py::module_& m) {
          const std::optional<std::string>& sketch_id) {
         if (py::isinstance<Workplane>(plane.value))
           return make_sketch_rsketch(name, plane.value.cast<const Workplane&>(), sketch_id);
+        if (py::isinstance<py::dict>(plane.value)) {
+          const auto mapping = py::reinterpret_borrow<py::dict>(plane.value);
+          auto symbolic_components = [&](const char* key) -> std::optional<std::array<Scalar, 3>> {
+            if (!mapping.contains(key))
+              return std::nullopt;
+            py::detail::make_caster<std::array<Scalar, 3>> cast;
+            if (!cast.load(mapping[key], true))
+              return std::nullopt;
+            auto components = py::detail::cast_op<std::array<Scalar, 3>>(cast);
+            if (components[0].symbolic() || components[1].symbolic() || components[2].symbolic())
+              return components;
+            return std::nullopt;
+          };
+          sketch_detail::PlaneExpressions expressions{
+              symbolic_components("origin"), symbolic_components("x_axis"), symbolic_components("y_axis")};
+          if (expressions.origin || expressions.x_axis || expressions.y_axis)
+            return sketch_detail::make_sketch_on_plane(name, value_from_python(plane.value), sketch_id, expressions);
+        }
         return make_sketch_rsketch(name, value_from_python(plane.value), sketch_id);
       },
       py::arg("name") = py::none(), py::kw_only(), py::arg("plane") = "XY", py::arg("sketch_id") = py::none());

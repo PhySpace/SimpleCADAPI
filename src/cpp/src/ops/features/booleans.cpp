@@ -190,6 +190,22 @@ void add_operands(FeatureRecord& rec, const std::vector<Solid>& solids) {
     rec.input(solids[i], i == 0 ? "body" : "tool");
 }
 
+// Graph edges identify dependencies. The Boolean also needs the order,
+// duplicates and individual output slot of each operand.
+OpRecord take_boolean_record(FeatureRecord&& rec) {
+  OpRecord record = std::move(rec).take();
+  if (Recorder* recorder = current_recorder()) {
+    std::vector<Shape> operands;
+    operands.reserve(record.inputs.size());
+    for (const OpInput& input : record.inputs)
+      operands.push_back(input.shape);
+    auto refs = recorder->input_refs(operands);
+    if (refs && refs->is_array() && refs->as_array().size() == operands.size())
+      record.params.set("input_refs", std::move(*refs));
+  }
+  return record;
+}
+
 // dict.update: later steps win.
 void merge_entries(DeltaEntries& into, DeltaEntries&& from) {
   for (auto& [key, value] : from)
@@ -255,7 +271,7 @@ Solid union_rsolid(const std::vector<Solid>& solids, const UnionOptions& options
       add_operands(rec, solids);
 
       FinalizeSpec spec;
-      spec.record = std::move(rec).take();
+      spec.record = take_boolean_record(std::move(rec));
       if (tracked)
         return finalize_tracked_solid(std::move(*tracked), std::move(spec));
       if (policy == TrackingPolicy::Graph)
@@ -391,7 +407,7 @@ std::optional<Solid> cut_one(const std::vector<Solid>& solids, const CutOptions&
       record_cut(solids, options, policy, rec);
 
       FinalizeSpec spec;
-      spec.record = std::move(rec).take();
+      spec.record = take_boolean_record(std::move(rec));
       if (run.cut_performed && merged) {
         return finalize_tracked<Solid>(std::move(result_solid), std::move(*merged), std::move(run.entries),
                                        std::move(spec));
@@ -465,16 +481,9 @@ std::vector<Solid> cut_rsolid_list(const std::vector<Solid>& solids, const CutOp
       record_cut(solids, options, policy, rec);
       if (options.order_pieces)
         rec.param("piece_order", Value(std::string("centroid")));
-      OpRecord record = std::move(rec).take();
-      if (Recorder* recorder = current_recorder()) {
-        std::vector<Shape> ordered;
-        for (const OpInput& input : record.inputs)
-          ordered.push_back(input.shape);
-        if (auto refs = recorder->input_refs(ordered))
-          record.params.set("input_refs", std::move(*refs));
-        if (tracked)
-          record.delta = *merged;
-      }
+      OpRecord record = take_boolean_record(std::move(rec));
+      if (tracked && current_recorder())
+        record.delta = *merged;
       record_operation(std::move(record), std::vector<Shape>(pieces.begin(), pieces.end()));
       return pieces;
     });
@@ -526,7 +535,7 @@ Solid intersect_rsolid(const std::vector<Solid>& solids, bool clean) {
       rec.param("input_count", Value(static_cast<std::int64_t>(solids.size()))).param("clean", Value(clean));
       add_operands(rec, solids);
       FinalizeSpec spec;
-      spec.record = std::move(rec).take();
+      spec.record = take_boolean_record(std::move(rec));
       return finalize_tracked<Solid>(std::move(result_solid), std::move(*merge_topo_deltas(deltas)),
                                      std::move(merged_entries), std::move(spec));
     });

@@ -93,6 +93,43 @@ def test_patterns():
     """)
 
 
+def test_linear_pattern_preserves_symbolic_spacing_on_translations():
+    with scad.GraphSession(graph_id="linear-pattern-symbolic-spacing") as session:
+        spacing = scad.var("pattern_spacing", 10.0, unit="mm")
+        source = scad.make_box_rsolid(1.0, 1.0, 1.0)
+        scad.linear_pattern_rsolidlist(
+            shape=source,
+            direction=(1.0, 0.0, 0.0),
+            count=2,
+            spacing=spacing,
+        )
+
+    translated = [
+        node for node in session.graph.topological_order()
+        if node.op == "make_translate_rshape" and node.params["vector"][0] > 0.0
+    ]
+    assert len(translated) == 1
+    expression = translated[0].param_exprs["vector"][0]
+    assert expression is not None
+
+    payload = session.expression_graph.to_dict()
+    nodes = {node["expr_id"]: node for node in payload["nodes"]}
+    pending = [expression["expr_id"]]
+    referenced = set()
+    while pending:
+        expr_id = pending.pop()
+        if expr_id in referenced:
+            continue
+        referenced.add(expr_id)
+        pending.extend(nodes[expr_id].get("args", ()))
+
+    assert any(
+        nodes[expr_id].get("kind") == "var"
+        and nodes[expr_id].get("name") == "pattern_spacing"
+        for expr_id in referenced
+    )
+
+
 def test_signatures_match_python():
     expected = {
         "translate_shape": ["shape", "vector"],

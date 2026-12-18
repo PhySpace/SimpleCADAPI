@@ -54,6 +54,7 @@ from simplecadapi._cpp import (
 from simplecadapi._glue.compat import use_coordinate_system
 from ..core import clone_semantic_shape_view
 from simplecadapi._glue.session import GraphSession
+from .boolean_operands import boolean_operand_count, legacy_boolean_operand_slots
 from .graph import attach_graph_node, attach_semantic_graph_node
 from ..ql import output_role, selector_from_dict
 from ..product.assembly import _restore_component_occurrence_placements
@@ -2315,6 +2316,30 @@ def _ordered_input_shapes(
     return resolved
 
 
+def _solid_boolean_operands(
+    ctx: _ReplayContext,
+    graph: OperationGraph,
+    outputs: Dict[str, List[Any]],
+    node: OperationNode,
+    params: Dict[str, Any],
+) -> List[Solid]:
+    if "input_refs" in params:
+        shapes = _ordered_input_shapes(ctx, graph, outputs, node, params)
+        count = boolean_operand_count(node)
+        if count is not None and len(shapes) != count:
+            ctx.fail(f"Graph node '{node.node_id}' ({node.op}) expected {count} ordered Boolean operands")
+    else:
+        shapes = []
+        for parent, slot in legacy_boolean_operand_slots(node):
+            candidates = outputs.get(parent, [])
+            if slot >= len(candidates):
+                ctx.fail(f"Graph node '{node.node_id}' ({node.op}) is missing Boolean operand {parent}:{slot}")
+            shapes.append(candidates[slot])
+    if not all(isinstance(shape, Solid) for shape in shapes):
+        ctx.fail(f"Graph node '{node.node_id}' ({node.op}) requires Solid operands")
+    return cast(List[Solid], shapes)
+
+
 _SHAPE_EDIT_OPS = frozenset(
     {
         "convert_to_bspline_redge",
@@ -4113,13 +4138,14 @@ def _execute_graph(
                             ctx.fail(
                                 f"Graph node '{node.node_id}' ({op_name}) settings must be an object"
                             )
+                        graph_patch = bool(params.get("strategy_graph_patch", False))
                         result = ops.make_surface_patch_rface(
                             cast(Sequence[ops.SurfaceBoundary], boundaries),
                             points=cast(Sequence[Sequence[float]], params["points"]),
-                            settings=ops.SurfaceFillingSettings(**settings_payload),
+                            settings=None if graph_patch else ops.SurfaceFillingSettings(**settings_payload),
                             holes=cast(Sequence[Wire], holes),
                             tag_prefix=cast(Optional[str], params.get("tag_prefix")),
-                            strategy_graph_patch=bool(params.get("strategy_graph_patch", False)),
+                            strategy_graph_patch=graph_patch,
                         )
                         _store_outputs(node, result)
                         continue
@@ -4293,23 +4319,16 @@ def _execute_graph(
                         ctx.require_params(
                             node.node_id, op_name, params, ("tool_count", "clean")
                         )
-                        if len(node.inputs) < 2:
+                        solids = _solid_boolean_operands(ctx, graph, outputs, node, params)
+                        if len(solids) < 2:
                             if ctx.strict:
                                 ctx.fail(
                                     f"Graph node '{node.node_id}' ({op_name}) requires at least two inputs"
                                 )
                             continue
-                        body_list = _input_outputs(ctx, outputs, node, 0)
-                        tool_outputs: List[AnyShape] = []
-                        for index in range(1, len(node.inputs)):
-                            tool_outputs.extend(
-                                _input_outputs(ctx, outputs, node, index)
-                            )
-                        if not body_list or not tool_outputs:
-                            continue
                         result = ops.cut_rsolid(
-                            cast(Solid, body_list[0]),
-                            [cast(Solid, tool) for tool in tool_outputs],
+                            solids[0],
+                            solids[1:],
                             skip_non_intersecting=bool(
                                 _param(
                                     ctx,
@@ -4330,7 +4349,7 @@ def _execute_graph(
                         ctx.require_params(
                             node.node_id, op_name, params, ("tool_count", "input_refs", "clean")
                         )
-                        inputs = _ordered_input_shapes(ctx, graph, outputs, node, params)
+                        inputs = _solid_boolean_operands(ctx, graph, outputs, node, params)
                         if len(inputs) < 2:
                             if ctx.strict:
                                 ctx.fail(
@@ -4346,14 +4365,10 @@ def _execute_graph(
                         }
                         if params.get("piece_order") == "centroid":
                             # a split recorded by cut_rsolid(on_split="pieces"): the pieces in centroid order
-                            pieces = ops.cut_rsolid(
-                                cast(Solid, inputs[0]), [cast(Solid, tool) for tool in inputs[1:]], **cut_options
-                            )
+                            pieces = ops.cut_rsolid(inputs[0], inputs[1:], **cut_options)
                             result = pieces if isinstance(pieces, list) else [pieces]
                         else:
-                            result = ops.cut_rsolid_list(
-                                cast(Solid, inputs[0]), [cast(Solid, tool) for tool in inputs[1:]], **cut_options
-                            )
+                            result = ops.cut_rsolid_list(inputs[0], inputs[1:], **cut_options)
                         _store_outputs(node, result)
                         continue
 
@@ -4365,11 +4380,8 @@ def _execute_graph(
                                 params,
                                 ("input_count", "clean", "glue", "tol"),
                             )
-                        all_solids = [
-                            cast(Solid, shape)
-                            for shape in _all_input_outputs(ctx, outputs, node)
-                        ]
-                        if len(all_solids) >= 2:
+                        all_solids = _solid_boolean_operands(ctx, graph, outputs, node, params)
+                        if all_solids:
                             result = ops.union_rsolid(
                                 all_solids,
                                 clean=bool(
@@ -4398,11 +4410,9 @@ def _execute_graph(
                                 ),
                             )
                             _store_outputs(node, result)
-                        elif all_solids and not ctx.strict:
-                            _store_outputs(node, all_solids[0])
                         elif ctx.strict:
                             ctx.fail(
-                                f"Graph node '{node.node_id}' ({op_name}) requires at least two solid inputs"
+                                f"Graph node '{node.node_id}' ({op_name}) requires at least one solid input"
                             )
                         continue
 
@@ -4410,10 +4420,7 @@ def _execute_graph(
                         ctx.require_params(
                             node.node_id, op_name, params, ("input_count", "clean")
                         )
-                        all_solids = [
-                            cast(Solid, shape)
-                            for shape in _all_input_outputs(ctx, outputs, node)
-                        ]
+                        all_solids = _solid_boolean_operands(ctx, graph, outputs, node, params)
                         if len(all_solids) >= 2:
                             result = ops.intersect_rsolid(
                                 all_solids[0], all_solids[1:], clean=bool(params.get("clean"))
@@ -4467,36 +4474,41 @@ def _execute_graph(
                             )
                         continue
 
-                    if op_name == "make_face_from_wire_rface":
-                        ctx.require_params(node.node_id, op_name, params, ("normal",))
-                        wire_outputs = _input_outputs(ctx, outputs, node, 0)
-                        if wire_outputs:
-                            result = ops.make_face_from_wire_rface(
-                                wire_outputs[0],
-                                normal=cast(Any, tuple(params["normal"])),
-                            )
-                            _store_outputs(node, result)
-                        continue
-
-                    if op_name == "make_face_from_wires_rface":
+                    if op_name in {"make_face_from_wire_rface", "make_face_from_wires_rface"}:
+                        multi_loop = op_name == "make_face_from_wires_rface"
                         ctx.require_params(
                             node.node_id,
                             op_name,
                             params,
-                            ("normal", "inner_wire_count"),
+                            ("normal", "inner_wire_count") if multi_loop else ("normal",),
                         )
-                        wire_outputs = _all_input_outputs(ctx, outputs, node)
-                        if wire_outputs:
+                        wire_count = 1 + int(params.get("inner_wire_count", 0))
+                        if "input_refs" in params:
+                            wire_outputs = _ordered_input_shapes(ctx, graph, outputs, node, params)
+                        else:
+                            wire_outputs = []
+                            for index in range(len(node.inputs)):
+                                parent_outputs = _input_outputs(ctx, outputs, node, index)
+                                if len(parent_outputs) > 1:
+                                    ctx.fail(
+                                        f"Graph node '{node.node_id}' ({op_name}) does not record "
+                                        f"which output of '{node.inputs[index].node_id}' it uses"
+                                    )
+                                wire_outputs.extend(parent_outputs)
+                        if len(wire_outputs) != wire_count:
+                            if ctx.strict:
+                                ctx.fail(
+                                    f"Graph node '{node.node_id}' ({op_name}) requires {wire_count} wire inputs"
+                                )
+                            continue
+                        normal = cast(Any, tuple(params["normal"]))
+                        if multi_loop:
                             result = ops.make_face_from_wires_rface(
-                                wire_outputs[0],
-                                cast(Any, wire_outputs[1:]),
-                                normal=cast(Any, tuple(params["normal"])),
+                                wire_outputs[0], cast(Any, wire_outputs[1:]), normal=normal,
                             )
-                            _store_outputs(node, result)
-                        elif ctx.strict:
-                            ctx.fail(
-                                f"Graph node '{node.node_id}' ({op_name}) requires wire inputs"
-                            )
+                        else:
+                            result = ops.make_face_from_wire_rface(wire_outputs[0], normal=normal)
+                        _store_outputs(node, result)
                         continue
 
                     if op_name == "make_wire_from_edges_rwire":

@@ -67,6 +67,23 @@ TrackedResult track_blend(BRepFilletAPI_LocalOperation& op, const Solid& solid, 
     faces.kind = Kind::Face;
     faces.result = &answer;
     tracking::query_sub_shape_history(history, solid.wrapped(), TopAbs_FACE, faces, delta.witnesses);
+    const std::vector<TopoDS_Shape> blended_edges = actual_contour_edges(op, seeds);
+    TopTools_IndexedMapOfShape blended;
+    for (const TopoDS_Shape& edge : blended_edges)
+      blended.Add(edge);
+    TopTools_IndexedMapOfShape all_edges;
+    TopExp::MapShapes(solid.wrapped(), TopAbs_EDGE, all_edges);
+    std::vector<TopoDS_Shape> remaining_edges;
+    for (int i = 1; i <= all_edges.Extent(); ++i) {
+      const TopoDS_Shape& edge = all_edges.FindKey(i);
+      if (!blended.Contains(edge))
+        remaining_edges.push_back(edge);
+    }
+    tracking::QuerySpec edges;
+    edges.origin_role = "body";
+    edges.kind = Kind::Edge;
+    edges.result = &for_edges;
+    tracking::query_list_history(history, remaining_edges, edges, delta.witnesses);
     delta.yielding_prefix = delta.witnesses.size();
 
     tracking::QuerySpec contours;
@@ -75,7 +92,7 @@ TrackedResult track_blend(BRepFilletAPI_LocalOperation& op, const Solid& solid, 
     contours.result = &for_edges;
     contours.generated_role = patch_role;
     contours.project_source_tags = true;
-    tracking::query_list_history(history, actual_contour_edges(op, seeds), contours, delta.witnesses);
+    tracking::query_list_history(history, blended_edges, contours, delta.witnesses);
     tracking::add_roles_from_history(delta.roles, delta.witnesses, "Generated", delta.yielding_prefix);
   }
   return tracking::to_result(result, std::move(delta));
