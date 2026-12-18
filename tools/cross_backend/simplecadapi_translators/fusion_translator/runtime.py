@@ -2111,6 +2111,15 @@ class FusionGraphRebuilder:
         _, low, high = evaluator.getParameterExtents()
         ok, samples = evaluator.getStrokes(low, high, 1e-5)
         arc_length = sum(a.distanceTo(b) for a,b in zip(samples,samples[1:])) * 10 if ok else 0
+        if turns > 1 and not math.isclose(arc_length, expected, rel_tol=1e-4):
+            # A single tessellation may undersample a long periodic path.
+            spans = math.ceil(turns)
+            arc_length = 0.0
+            for i in range(spans):
+                ok, pts = evaluator.getStrokes(low+(high-low)*i/spans, low+(high-low)*(i+1)/spans, 1e-5)
+                if not ok:
+                    raise ValueError("Cannot sample helical edge")
+                arc_length += sum(a.distanceTo(b) for a,b in zip(pts,pts[1:])) * 10
         if not math.isclose(arc_length, expected, rel_tol=1e-4):
             raise ValueError(f"Native helix length {arc_length:g} mm disagrees with {expected:g} mm")
         return {"entity":edge, "feature":feature, "helix_guide":list(ribbon.faces), "helix_start":start, "helix_end":end}
@@ -2256,6 +2265,8 @@ class FusionGraphRebuilder:
                 profiles.append(profile)
         op = node["op"]
         if op == "make_revolve_rsolid":
+            if not profiles:
+                raise ValueError("Missing input section for revolution")
             axis = p.get("axis", {})
             line = self._axis_for_profile(profiles[0], axis, p)
             sketch = getattr(line, "parentSketch", None)
@@ -3088,6 +3099,8 @@ class FusionGraphRebuilder:
             source = next((value for value in inputs if isinstance(value, dict) and value.get("profile")), None)
             if source is not None:
                 return self._mirror_profile(node, source)
+            if len(inputs) == 1 and inputs[0].get("entity") and inputs[0].get("sketch"):
+                return self._mirror_curve(node, inputs[0]["entity"])
             bodies = self._resolve_bodies(node, inputs)
             if not bodies:
                 raise RuntimeError("mirror has no body input")
@@ -3215,6 +3228,27 @@ class FusionGraphRebuilder:
         if sketch.profiles.count != 1:
             raise RuntimeError("Transformed section must have one closed region")
         return dict(profile=sketch.profiles.item(0),sketch=sketch,curves=list(sketch.sketchCurves))
+
+    def _mirror_curve(self, node, curve):
+        origin = _vec(node["params"]["plane_origin"])
+        normal = _norm(_vec(node["params"]["plane_normal"]))
+        def reflected(point):
+            return [10*x for x in self._mirror_point(point, origin, normal).asArray()]
+        geometry = curve.worldGeometry
+        if geometry.objectType.endswith("NurbsCurve3D"):
+            params = dict(control_points=[reflected(p) for p in geometry.controlPoints],
+                          knots=geometry.knots, weights=geometry.getData()[5] if geometry.isRational else None,
+                          degree=geometry.degree, periodic=geometry.isPeriodic)
+            return self._emit_edge_geometry(dict(node, op="make_spline_redge", params=params))
+        if geometry.objectType.endswith(("Line3D", "Arc3D")):
+            params = dict(start=reflected(geometry.startPoint), end=reflected(geometry.endPoint))
+            if geometry.objectType.endswith("Line3D"):
+                return self._emit_edge_geometry(dict(node, op="make_line_redge", params=params))
+            _, a, b = geometry.evaluator.getParameterExtents()
+            _, mid = geometry.evaluator.getPointAtParameter((a+b)/2)
+            params["middle"] = reflected(mid)
+            return self._emit(dict(node, op="make_three_point_arc_redge", params=params, inputs=[]))
+        raise NotImplementedError(f"Unsupported reflected curve {geometry.objectType}")
 
     def _mirror_profile(self, node, source):
         profile = source["profile"]
