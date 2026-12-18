@@ -534,7 +534,9 @@ class FusionGraphRebuilder:
                     continue
             if abs(coord) < 1e-8 and not terms[j]:
                 align = constraints.addVerticalPoints if j == 0 else constraints.addHorizontalPoints
-                align(sketch.originPoint, point)
+                kind = "vertical_points" if j == 0 else "horizontal_points"
+                self._add_constraint_or_implied(source or {}, kind, [sketch.originPoint, point], {},
+                    lambda: align(sketch.originPoint, point))
                 continue
             anchor = sketch.originPoint
             if abs(coord) < 1e-8:
@@ -1575,7 +1577,8 @@ class FusionGraphRebuilder:
         if abs(d) < 1e-9:
             perp = sketch.sketchCurves.sketchLines.addByTwoPoints(a,b)
             perp.isConstruction = True
-            return sketch.geometricConstraints.addPerpendicular(perp, guide)
+            return self._add_constraint_or_implied(node, "perpendicular", [perp, guide], node["params"],
+                lambda: sketch.geometricConstraints.addPerpendicular(perp, guide))
         tip = adsk.core.Point3D.create(a.geometry.x + d*u[0]*10, a.geometry.y + d*u[1]*10,0)
         if tip.distanceTo(b.geometry)<1e-8:
             dim_end = b
@@ -2632,12 +2635,15 @@ class FusionGraphRebuilder:
                 if not point:
                     continue
                 offsets=[]
+                opposite_offsets=[]
                 for edge in boundaries:
+                    curve = edge.geometry
+                    if curve is None:
+                        continue
                     if circle:
-                        if not edge.geometry.objectType.endswith(("Circle3D","Arc3D")):
+                        if not curve.objectType.endswith(("Circle3D","Arc3D")):
                             continue
                         center,radius,axis=circle
-                        curve=edge.geometry
                         delta=[b-a for a,b in zip(center,curve.center.asArray())]
                         if math.hypot(*_cross(axis,delta))>1e-6 or abs(_dot(axis,curve.normal.asArray()))<.999999:
                             continue
@@ -2647,8 +2653,12 @@ class FusionGraphRebuilder:
                             offsets.append(10*radial)
                         elif abs(_dot(normal,axis))<1e-6 and radial<1e-6:
                             offsets.append(10*axial)
+                        elif abs(_dot(normal,axis))>.999999 and radial<1e-6:
+                            opposite_offsets.append(10*axial)
+                        elif abs(_dot(normal,axis))<1e-6 and axial<1e-6:
+                            opposite_offsets.append(10*radial)
                         continue
-                    if not tangent or not edge.geometry.objectType.endswith("Line3D"):
+                    if not tangent or not curve.objectType.endswith("Line3D"):
                         continue
                     v=_norm(edge.startVertex.geometry.vectorTo(edge.endVertex.geometry).asArray())
                     if abs(_dot(tangent,v))<.999999:
@@ -2656,7 +2666,12 @@ class FusionGraphRebuilder:
                     delta=[b-a for a,b in zip(point,edge.pointOnEdge.asArray())]
                     if abs(_dot(delta,normal))<1e-6:
                         offsets.append(10*math.hypot(*_cross(delta,tangent)))
-                if (any(abs(t-p["distance2"])<1e-5 for t in offsets)
+                # A chamfer reaching the axis leaves a point instead of a circle.
+                if (circle and not offsets and len(probes) == 1
+                        and math.isclose(circle[1]*10, p["distance2"], abs_tol=1e-6)
+                        and any(abs(t-p["distance"])<1e-5 for t in opposite_offsets)):
+                    wrong.append(i)
+                elif (any(abs(t-p["distance2"])<1e-5 for t in offsets)
                         and not any(abs(t-p["distance"])<1e-5 for t in offsets)):
                     wrong.append(i)
             return wrong
