@@ -37,6 +37,13 @@ def interpolated_curve(params):
                 multiplicities=[curve.Multiplicity(i) for i in knots],periodic=False)
 
 
+def resolve_interpolations(graph):
+    """Give both input paths the same source knots, control points and tangents."""
+    for node in graph["nodes"]:
+        if node["op"] == "make_interpolated_spline_redge":
+            node["resolved_spline"] = interpolated_curve(node["params"])
+
+
 class FusionTranslator:
     """Serialize a validated SimpleCAD package into a Fusion rebuild manifest.
 
@@ -53,6 +60,7 @@ class FusionTranslator:
         """Create a manifest from a trusted single-part program, preserving source dimensions."""
         from .notebook import notebook_manifest
         manifest = notebook_manifest(path)
+        resolve_interpolations(manifest["graph"])
         return TranslationArtifact(
             backend_id="fusion", target_id="fusion_archive", media_type="application/json",
             suggested_suffix=".fusion-manifest.json",
@@ -70,9 +78,7 @@ class FusionTranslator:
         for unit in units:
             feature_graph = unit.feature_graph.to_dict()
             graph = feature_graph["graph"]
-            for node in graph["nodes"]:
-                if node["op"] == "make_interpolated_spline_redge":
-                    node["resolved_spline"] = interpolated_curve(node["params"])
+            resolve_interpolations(graph)
             unit_rows.append(
                 {
                     "definition_id": unit.definition.definition_id,

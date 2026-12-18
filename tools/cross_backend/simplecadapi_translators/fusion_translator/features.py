@@ -2,6 +2,7 @@
 import math
 import adsk.core
 import adsk.fusion
+from .expressions import literal
 
 
 def frame(origin, normal, x_dir=None):
@@ -90,12 +91,36 @@ def _scale(builder,node,body,faces):
     p = node["params"]
     scales = builder.component.features.scaleFeatures
     point = builder._add_construction_point(p["center"]) if any(p["center"]) else builder.component.originConstructionPoint
-    value = adsk.core.ValueInput.createByReal
     factors = p["factors"]
-    scale = scales.createInput(_collection([body]),point,value(factors[0]))
+    refs = node.get("param_exprs", {}).get("factors") or [None]*3
+    factors = [builder.expr.render(ref, x, "") or literal(x, "") for ref,x in zip(refs,factors)]
+    values = [adsk.core.ValueInput.createByString(factor) for factor in factors]
+    scale = scales.createInput(_collection([body]),point,values[0])
     if len(set(factors))>1:
-        scale.setToNonUniform(*[value(x) for x in factors])
+        scale.setToNonUniform(*values)
     return scales.add(scale)
+
+
+def _transform(builder, node, body, faces):
+    matrix = node["params"]["matrix"]
+    if any(matrix[i][j] for i in range(3) for j in range(3) if i != j):
+        return _shear_box(builder, node, body, faces)
+    factors = [matrix[i][i] for i in range(3)]
+    if min(factors) <= 0 or list(matrix[3]) != [0,0,0,1]:
+        raise NotImplementedError("Expected a positive diagonal affine transform")
+    refs = node.get("param_exprs", {}).get("matrix") or [None]*4
+    scale_refs = [row[i] if row else None for i,row in enumerate(refs[:3])]
+    shift_refs = [row[3] if row else None for row in refs[:3]]
+    offsets = [row[3] for row in matrix[:3]]
+    feature = None
+    if factors != [1,1,1] or any(scale_refs):
+        spec = dict(params=dict(center=[0,0,0], factors=factors), param_exprs=dict(factors=scale_refs))
+        feature = _scale(builder, spec, body, faces)
+        body = feature.bodies.item(0)
+    if any(offsets) or any(shift_refs):
+        expressions = [[builder.expr.render(ref, x) or literal(x)] for ref,x in zip(shift_refs, offsets)]
+        feature = builder._offset_bodies([body], expressions, node["node_id"])
+    return feature
 
 
 def _shear_box(builder,node,body,faces):
@@ -177,14 +202,19 @@ def _inset(builder, node, body, faces):
 
 
 MODIFIERS = {"make_shell_rsolid": _shell, "make_draft_rsolid": _draft, "make_scale_rsolid": _scale,
-             "make_transform_rsolid": _shear_box,
+             "make_transform_rsolid": _transform,
              "make_inset_face_rsolid": _inset, "make_offset_rsolid": _offset}
 
 
 def modifier(builder,node,inputs):
     body = builder._resolve_bodies(node,inputs)[0]
+    if node["op"] in ("make_scale_rsolid", "make_transform_rsolid") and builder.remaining[node["inputs"][0]]:
+        body = builder.component.features.copyPasteBodies.add(_collection([body])).bodies.item(0)
     faces = [face for source in inputs if source.get("kind")=="face" for face in source["entities"]]
     feature = MODIFIERS[node["op"]](builder,node,body,faces)
+    if feature is None:
+        builder.bodies[node["node_id"]] = body
+        return {"body":body, "mapping_note":"Identity transform"}
     feature.name = node["node_id"][-80:]
     result = feature.bodies.item(0)
     result.name = feature.name

@@ -77,7 +77,7 @@ OPERATIONS: dict[str, OperationCapability] = {
     "make_twisted_sweep_rsolid": NATIVE,
     "apply_tag_rselection": REFERENCE,
     "make_offset_rsolid": OperationCapability(SupportLevel.EMULATED,"Closed offsets. Rounded outward offsets require a box."),
-    "make_transform_rsolid": OperationCapability(SupportLevel.EMULATED,"Z-directed shear of an axis-aligned box using a loft."),
+    "make_transform_rsolid": OperationCapability(SupportLevel.EMULATED,"Positive diagonal scaling and translation, or Z-directed shear of an axis-aligned box via loft."),
     "make_sweep_multisection_rsolid": OperationCapability(SupportLevel.EMULATED,"Loft of sections on a straight path without binormal."),
     "make_inset_face_rsolid": COMBINED,
 }

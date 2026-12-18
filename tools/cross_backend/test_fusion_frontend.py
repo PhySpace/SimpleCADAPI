@@ -81,6 +81,24 @@ class FusionInputTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "exactly one"):
             fusion_script(json.dumps({"definitions": [{}, {}]}))
 
+    def test_program_spline_uses_source_interpolation(self):
+        from simplecadapi_translators.fusion_translator.translator import FusionTranslator, resolve_interpolations
+        points = [[0,0,0], [1,2,4], [2,2,7], [4,0,9], [7,3,10]]
+        node = dict(op="make_interpolated_spline_redge", params=dict(points=points))
+        graph = {"nodes":[node]}
+        package_graph = json.loads(json.dumps(graph))
+        resolve_interpolations(package_graph)
+        manifest = dict(source_sha256="test", graph=graph)
+        with patch("simplecadapi_translators.fusion_translator.notebook.notebook_manifest", return_value=manifest):
+            artifact = FusionTranslator().translate_notebook(self.source)
+        program = json.loads(artifact.content)["graph"]
+        self.assertEqual(program, package_graph)
+        spline = program["nodes"][0]["resolved_spline"]
+        self.assertEqual(spline["degree"], 3)
+        self.assertEqual(spline["control_points"][0], points[0])
+        self.assertEqual(spline["control_points"][-1], points[-1])
+        self.assertEqual(sum(spline["multiplicities"]), len(spline["control_points"]) + 4)
+
     def test_keep_source_intact(self):
         source = self.folder / f"{self.folder.name}.py"
         source.write_text(BOX, encoding="utf-8")

@@ -46,6 +46,16 @@ class FusionSelectionTests(unittest.TestCase):
         with self.assertRaises(gsm.GSMMatchError):
             self.runtime._resolve_edges(body(whole), parts, {})
 
+    def test_straight_fragment_of_spline(self):
+        first = dict(edge(0,1), geom_type="BSPLINE")
+        second = dict(edge(1,2), geom_type="BSPLINE", length=1.25)
+        whole = dict(edge(0,2), geom_type="BSPLINE", length=2.25, center=[2.375/2.25,0,0])
+        candidates = [("a",first),("b",second)]
+        self.assertIsNone(gsm._gsm_split(candidates,whole))
+        self.assertEqual(self.runtime._resolve_signature_matches(candidates,whole,"edge","test"),["a","b"])
+        second["length"] += .05
+        self.assertIsNone(gsm._gsm_split(candidates,whole,preserve_spline_type=True))
+
     def test_shared_settings_and_methods(self):
         for name in ("GSM_DEFAULTS","_gsm_select","_gsm_score","_gsm_split","_gsm_merge"):
             self.assertIs(getattr(runtime,name),getattr(gsm,name))

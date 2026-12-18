@@ -183,7 +183,7 @@ def _gsm_chain_endpoints_match(endpoints, whole, tolerance):
     return _gsm_endpoint_distance(endpoints, expected) <= 2 * tolerance
 
 
-def _gsm_group_edges(whole, signatures, parameters):
+def _gsm_group_edges(whole, signatures, parameters, *, preserve_spline_type=False):
     """Enumerate connected chains of compatible fragments for one complete edge."""
     expected_endpoints, expected_box = _gsm_endpoints(whole), _gsm_box(whole)
     expected_length = whole.get('length', 0.0)
@@ -198,7 +198,9 @@ def _gsm_group_edges(whole, signatures, parameters):
     for index, edge in signatures:
         endpoints, box = _gsm_endpoints(edge), _gsm_box(edge)
         length = edge.get('length', 0.0)
-        if (not _gsm_compatible(edge, whole) or not endpoints or not box
+        spline_part = (preserve_spline_type and _gsm_geom(whole) == "BSPLINE"
+                       and _gsm_kind(edge) == "edge" and _gsm_type(edge.get("geom_type")) == "BSPLINE")
+        if (not (spline_part or _gsm_compatible(edge, whole)) or not endpoints or not box
                 or not _gsm_center(edge) or not 0 < length < expected_length):
             continue
         if any(low < expected_low - bbox_slack or high > expected_high + bbox_slack
@@ -233,8 +235,9 @@ def _gsm_group_edges(whole, signatures, parameters):
                     stack.append((path | {index}, start, exit_point, total))
 
 
-def _gsm_split(signatures, source, context=None, parameters=GSM_DEFAULTS):
-    groups = _gsm_group_edges(source, ((i, sig) for i, (_, sig) in enumerate(signatures)), parameters)
+def _gsm_split(signatures, source, context=None, parameters=GSM_DEFAULTS, *, preserve_spline_type=False):
+    groups = _gsm_group_edges(source, ((i, sig) for i, (_, sig) in enumerate(signatures)), parameters,
+                              preserve_spline_type=preserve_spline_type)
     match = next(groups, None)
     if next(groups, None) is not None:
         raise GSMMatchError(f'GSM: ambiguous split edge; context={context!r}')

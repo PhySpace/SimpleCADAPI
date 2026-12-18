@@ -185,12 +185,26 @@ class FusionGraphRebuilder:
         self.new_profiles = {n["params"]["sketch"]["sketch_id"] for n in nodes
                              if n["op"] in ("make_face_from_sketch_rface", "make_wire_from_sketch_rwire")
                              and n["params"].get("sketch")}
+        # Fusion includes ordinary symmetry axes in region detection. Only
+        # hide axes which do not bound any source face or wire.
+        boundaries = {(n["params"]["sketch"]["sketch_id"], edge["entity_id"])
+                      for n in nodes if n["op"] in ("make_face_from_sketch_rface", "make_wire_from_sketch_rwire")
+                      and n["params"].get("sketch")
+                      for edge in (n["params"].get("promotion_map") or {}).get("edges", [])}
+        profiled = {sid for sid, _ in boundaries}
+        self.construction_axes = {(n["params"]["sketch_id"], n["params"]["targets"][-1])
+                                  for n in nodes if n["op"] == "make_constrain_symmetric_rsketch"
+                                  and n["params"]["sketch_id"] in profiled} - boundaries
         driven = Counter(n["params"]["sketch_id"] for n in nodes
                          if n["op"].startswith("make_constrain_") and n.get("param_exprs",{}).get("value"))
+        driven.update(n["params"]["sketch_id"] for n in nodes
+                      if n["op"] == "add_point_rsketch" and n.get("param_exprs"))
         self.batch_sketches = {sid for sid in self.new_profiles if driven[sid] >= 16}
         self.guides = {}
         self.rotations = {}
         self.remaining = Counter(dep for n in nodes for dep in n.get("inputs",[]))
+        self.wire_sketches = {}
+        self.planar_edges = self._planar_edge_groups(nodes)
         self.press_tools = {}
         detached = {n["node_id"] for n in nodes if n["op"]=="make_extrude_rsolid" and not n.get("inputs")}
         for n in nodes:
@@ -204,10 +218,14 @@ class FusionGraphRebuilder:
             op = node.get("op", "")
             self.remaining.subtract(node.get("inputs",[]))
             params = node.get("params") or {}
+            started = time.perf_counter()
             try:
                 result = self._emit(node)
                 self.values[node["node_id"]] = result
-                row = {"id": node["node_id"], "op": op, "status": "mapped"}
+                row = {"id": node["node_id"], "op": op, "status": "mapped",
+                       "seconds": round(time.perf_counter() - started, 6)}
+                if getattr(self, "trace_geometry", False) and "edge_trace" in result:
+                    row["edge_trace"] = result["edge_trace"]
                 if getattr(self,"trace_geometry",False) and op=="make_face_from_sketch_rface":
                     sketch=result["sketch"]
                     sid=params.get("sketch_id") or params["sketch"]["sketch_id"]
@@ -294,6 +312,7 @@ class FusionGraphRebuilder:
             raise RuntimeError("Fusion rejected the part datum translation")
         feature=moves.add(spec)
         feature.name=label
+        return feature
 
     def _place_spline_tool(self,sketch,body,normal):
         # A fixed NURBS does not follow an in-plane change of the sketch origin.
@@ -493,7 +512,13 @@ class FusionGraphRebuilder:
                 parts = [f"({round(k,12)} * ({expr}))" for k,expr,_ in terms[j]]
                 if abs(offset) > 1e-9:
                     parts.append(f"({literal(offset)})")
-                dim.parameter.expression = ("-" if coord < 0 else "") + "(" + " + ".join(parts) + ")"
+                expression = ("-" if coord < 0 else "") + "(" + " + ".join(parts) + ")"
+                parameter = dim.parameter
+                if (sketch_id in self.batch_sketches and sketch_id not in self.finished_sketches
+                        and sketch.isComputeDeferred and math.isclose(parameter.value * 10, abs(coord), abs_tol=1e-8)):
+                    self.pending_dimensions.setdefault(sketch_id, []).append((parameter, expression))
+                else:
+                    parameter.expression = expression
                 if shared:
                     self.coordinate_drivers[shared] = point
 
@@ -537,7 +562,48 @@ class FusionGraphRebuilder:
         self.finished_sketches.add(sid)
         return sketch
 
+    def _planar_edge_groups(self, nodes):
+        """Build private coplanar wire edges in one editable sketch."""
+        by_id = {n["node_id"]: n for n in nodes}
+        faces = {key for n in nodes if n["op"] == "make_face_from_wire_rface" for key in n["inputs"]}
+        groups = {}
+        for wire in nodes:
+            wire_id = wire["node_id"]
+            if wire["op"] != "make_wire_from_edges_rwire" or wire_id not in faces or len(wire["inputs"]) < 3:
+                continue
+            edges = [by_id[key] for key in wire["inputs"]]
+            if any(self.remaining[e["node_id"]] != 1 or e["op"] not in ("make_line_redge", "make_spline_redge")
+                   for e in edges):
+                continue
+            points = []
+            for edge in edges:
+                p = edge["params"]
+                refs = edge.get("param_exprs", {})
+                if edge["op"] == "make_line_redge":
+                    points.extend((p[field], refs.get(field)) for field in ("start", "end"))
+                else:
+                    poles = p.get("control_points", [])
+                    if not poles:
+                        break
+                    points.extend(zip(poles, refs.get("control_points") or [None] * len(poles)))
+            else:
+                for axis in range(3):
+                    position = points[0][0][axis]
+                    if all(point[axis] == position and not (r and r[axis]) for point, r in points):
+                        groups.update({e["node_id"]: (wire_id, axis, position) for e in edges})
+                        break
+        return groups
+
     def _curve_sketch(self, node, points, normal=None):
+        group = self.planar_edges.get(node["node_id"])
+        if group:
+            wire_id, axis, position = group
+            if wire_id not in self.wire_sketches:
+                sketch = self.component.sketches.add(self._axis_plane(axis, position))
+                sketch.name = wire_id[-80:]
+                sketch.isComputeDeferred = True
+                self.wire_sketches[wire_id] = sketch
+            return self.wire_sketches[wire_id]
         points = [_vec(point) for point in points]
         origin = points[0]
         if normal is None:
@@ -983,6 +1049,9 @@ class FusionGraphRebuilder:
             profile = self._profile(sketch, p) if sketch.profiles.count and has_requested_loop else None
             return {"profile": profile, "sketch": sketch, "curves": curves, "path": path}
         if op == "make_wire_from_edges_rwire":
+            shared = self.wire_sketches.get(node["node_id"])
+            if shared:
+                shared.isComputeDeferred = False
             curves = [curve for value in inputs if isinstance(value, dict) and value.get("entity") is not None
                       for curve in (value.get("curves") or [value["entity"]])]
             if not curves:
@@ -992,6 +1061,8 @@ class FusionGraphRebuilder:
             if path is None:
                 raise RuntimeError("Fusion could not create a connected path from {} curve(s)".format(len(curves)))
             result = {"path": path, "curves": curves}
+            if shared and shared.profiles.count == 1:
+                result.update(profile=shared.profiles.item(0), sketch=shared)
             profile = inputs[0].get("source_profile")
             if profile and all(v.get("source_profile") == profile for v in inputs):
                 boundary = [c.sketchEntity for loop in profile.profileLoops for c in loop.profileCurves]
@@ -1092,7 +1163,7 @@ class FusionGraphRebuilder:
             start = self._point_in_sketch(sketch, p["start"], sketch_id)
             end = self._point_in_sketch(sketch, p["end"], sketch_id)
             line = curves.sketchLines.addByTwoPoints(start, end)
-            if p.get("construction"):
+            if p.get("construction") or (sketch_id, entity_id) in self.construction_axes:
                 line.isConstruction = True
             return {"entity": self._remember(sketch_id, entity_id, line), "sketch": sketch}
         if op == "add_circle_rsketch":
@@ -2096,15 +2167,9 @@ class FusionGraphRebuilder:
                 raise RuntimeError("revolve feature rejected profile_count={} sketch_profiles={} axis=({},{})->({},{}): {}".format(
                     len(profiles), sketch.profiles.count, a.x, a.y, b.x, b.y, error)) from error
         elif op == "make_loft_rsolid":
-            lofts = self.component.features.loftFeatures
-            feature_input = lofts.createInput(adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
             if len(profiles)!=p.get("profile_count",len(profiles)):
                 raise ValueError("Missing section in loft")
-            for profile in profiles:
-                feature_input.loftSections.add(profile)
-            if len(profiles)==2 and p.get("ruled"):
-                self._ruled_guides(profiles,feature_input)
-            feature = lofts.add(feature_input)
+            feature = self._loft(profiles, p.get("ruled", False))
         else:
             if len(profiles) < 1:
                 raise RuntimeError("sweep needs a profile")
@@ -2139,6 +2204,31 @@ class FusionGraphRebuilder:
             raise RuntimeError("{} feature did not return a result body".format(op))
         self.bodies[node["node_id"]] = result_bodies
         return {"feature": feature, "body": result_bodies[0], "bodies": result_bodies}
+
+    def _loft(self, profiles, ruled):
+        lofts = self.component.features.loftFeatures
+        # Smooth interpolation across three or more sections rounds off
+        # the intermediate edges of a piecewise ruled loft.
+        groups = zip(profiles, profiles[1:]) if ruled else [profiles]
+        bodies = []
+        for sections in groups:
+            spec = lofts.createInput(adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+            if ruled:
+                spec.isTangentEdgesMerged = False
+            for profile in sections:
+                spec.loftSections.add(profile)
+            if ruled:
+                self._ruled_guides(sections, spec)
+            feature = lofts.add(spec)
+            if feature.bodies.count != 1:
+                raise RuntimeError("Expected one body for each loft section pair")
+            bodies.append(feature.bodies.item(0))
+        if len(bodies) == 1:
+            return feature
+        combines = self.component.features.combineFeatures
+        join = combines.createInput(bodies[0], _object_collection(bodies[1:]))
+        join.operation = adsk.fusion.FeatureOperations.JoinFeatureOperation
+        return combines.add(join)
 
     def _emit_twisted_sweep(self, node, inputs):
         p = node.get("params") or {}
@@ -2257,6 +2347,10 @@ class FusionGraphRebuilder:
             edges = selected or self._resolve_edges(body, p.get("edges", []), p)
         if not edges:
             raise RuntimeError("edge selector resolved no edges")
+        trace = None
+        if getattr(self, "trace_geometry", False):
+            trace = {key: [self._fusion_signature(edge, "edge") for edge in collection]
+                     for key, collection in (("selected", edges), ("before", body.edges))}
         edge_set = _object_collection(edges)
         if node["op"] == "make_fillet_rsolid":
             features = self.component.features.filletFeatures
@@ -2312,7 +2406,9 @@ class FusionGraphRebuilder:
         result = feature.bodies.item(0)
         self.bodies[node["node_id"]] = result
         result.name = str(node.get("node_id", node["op"]))[-80:]
-        return {"feature": feature, "body": result}
+        if trace is not None:
+            trace["after"] = [self._fusion_signature(edge, "edge") for edge in result.edges]
+        return {"feature": feature, "body": result, "edge_trace":trace}
 
     @staticmethod
     def _edge_components(edges):
@@ -2702,7 +2798,8 @@ class FusionGraphRebuilder:
             split_error = None
             if kind == "edge":
                 try:
-                    split = _gsm_split(signatures, selector, context, GSM_DEFAULTS)
+                    # A clamped spline may include a locally straight span.
+                    split = _gsm_split(signatures, selector, context, GSM_DEFAULTS, preserve_spline_type=True)
                     if split:
                         return list(split)
                 except GSMMatchError as error:
