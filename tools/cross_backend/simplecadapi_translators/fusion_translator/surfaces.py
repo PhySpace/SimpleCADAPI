@@ -1,4 +1,4 @@
-"""Map planar surface boundaries to Fusion profiles. Do not flatten nonplanar nets."""
+"""Build native planar patches, lofted sheets and stitched Fusion shells."""
 from copy import deepcopy
 import math
 import adsk.core
@@ -15,11 +15,14 @@ def _boundaries(grid):
 
 
 def stitch_profiles(builder, node, inputs):
-    """Keep each planar face linked to its source sketch through a Patch."""
+    """Keep planar patches and curved sheets linked to their source sketches."""
     features = builder.component.features
     operation = adsk.fusion.FeatureOperations.NewBodyFeatureOperation
     sheets = adsk.core.ObjectCollection.create()
     for face in inputs:
+        if "sheet" in face:
+            sheets.add(face["sheet"])
+            continue
         profile = face.get("profile")
         if not profile or profile.profileLoops.count != 1:
             raise NotImplementedError("Stitching requires single-loop planar patches")
@@ -29,6 +32,10 @@ def stitch_profiles(builder, node, inputs):
     stitch = features.stitchFeatures.add(features.stitchFeatures.createInput(sheets, tolerance, operation))
     if stitch.bodies.count != 1:
         raise ValueError("Sewn profiles produced disjoint Fusion shells")
+    body = stitch.bodies.item(0)
+    if not body.isSolid:
+        gaps = [round(e.length * 10, 6) for e in body.edges if e.faces.count < 2]
+        raise ValueError(f"Open shell after stitching {len(inputs)} faces. Free edge lengths (mm): {gaps[:24]}")
     return {"shell": stitch.bodies.item(0), "feature": stitch}
 
 
@@ -108,10 +115,40 @@ def planar_net(builder,node,inputs):
                 mapping_note="Planar boundary only; no independently editable interior control net")
 
 
-def linear_patch(builder,node,inputs):
+def section_patch(builder, node, inputs):
     curves=[v["entity"] for v in inputs]
     if not all(c.objectType.endswith("SketchLine") for c in curves):
-        raise NotImplementedError("Curved ruled sections are not planar line patches")
+        count = node["params"].get("profile_count", 2)
+        if count == 2 and len(curves) == 4:
+            # Tangent side rails are invalid for a Fusion loft. A four-sided
+            # patch has the same boundary but a different interior interpolation.
+            chain = adsk.core.ObjectCollection.create()
+            for index in (0, 3, 1, 2):
+                chain.add(curves[index])
+            path = adsk.fusion.Path.create(chain, adsk.fusion.ChainedCurveOptions.noChainedCurves)
+            if path is None or path.count != 4 or not path.isClosed:
+                raise ValueError("Surface boundary must contain all four connected curves")
+            patches = builder.component.features.patchFeatures
+            spec = patches.createInput(path, adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+            patch = patches.add(spec)
+            patch.name = node["node_id"][-80:]
+            return dict(sheet=patch.bodies.item(0), feature=patch,
+                        mapping_note="Four-curve surface patch. Interior interpolation is Fusion-specific.")
+        lofts = builder.component.features.loftFeatures
+        spec = lofts.createInput(adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+        spec.isSolid = False
+        for curve in curves[:count]:
+            section = adsk.fusion.Path.create(curve, adsk.fusion.ChainedCurveOptions.noChainedCurves)
+            spec.loftSections.add(section)
+        for guide in curves[count:]:
+            if not spec.centerLineOrRails.addRail(guide):
+                raise ValueError("Fusion rejected a surface guide curve")
+        loft = lofts.add(spec)
+        loft.name = node["node_id"][-80:]
+        if loft.bodies.count != 1:
+            raise ValueError(f"Missing surface loft: {loft.errorOrWarningMessage}")
+        return dict(sheet=loft.bodies.item(0), feature=loft,
+                    mapping_note="Native surface loft with the recorded sections and guide curves")
     def ends(line):
         return [[v*10 for v in pt.worldGeometry.asArray()] for pt in (line.startSketchPoint,line.endSketchPoint)]
     a,b=ends(curves[0]),ends(curves[1])

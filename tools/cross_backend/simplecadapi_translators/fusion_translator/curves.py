@@ -28,6 +28,13 @@ def periodic_data(controls, degree, knots, weights):
     return controls + controls[:count], before + knots + after, weights + weights[:count]
 
 
+def stable_end_spans(knots):
+    """Keep the original NURBS if splitting would produce a very short end span."""
+    values = list(dict.fromkeys(knots))
+    spans = [b - a for a, b in zip(values, values[1:])]
+    return bool(spans) and min(spans[0], spans[-1]) >= 0.05 * max(spans)
+
+
 def sweep_segments(controls, degree, knots, weights):
     """Split a clamped spline exactly where an internal knot permits a tangent break."""
     from itertools import groupby

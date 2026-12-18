@@ -593,7 +593,8 @@ class FusionGraphRebuilder:
     def _planar_edge_groups(self, nodes):
         """Build private coplanar wire edges in one editable sketch."""
         by_id = {n["node_id"]: n for n in nodes}
-        faces = {key for n in nodes if n["op"] == "make_face_from_wire_rface" for key in n["inputs"]}
+        faces = {key for n in nodes if n["op"] in ("make_face_from_wire_rface", "make_loft_rsolid")
+                 for key in n["inputs"]}
         groups = {}
         for wire in nodes:
             wire_id = wire["node_id"]
@@ -617,17 +618,20 @@ class FusionGraphRebuilder:
             else:
                 for axis in range(3):
                     position = points[0][0][axis]
-                    if all(point[axis] == position and not (r and r[axis]) for point, r in points):
-                        groups.update({e["node_id"]: (wire_id, axis, position) for e in edges})
+                    first = points[0][1]
+                    ref = first[axis] if first else None
+                    if all(point[axis] == position and (r[axis] if r else None) == ref for point, r in points):
+                        groups.update({e["node_id"]: (wire_id, axis, position, ref) for e in edges})
                         break
         return groups
 
     def _curve_sketch(self, node, points, normal=None):
         group = self.planar_edges.get(node["node_id"])
         if group:
-            wire_id, axis, position = group
+            wire_id, axis, position, ref = group
             if wire_id not in self.wire_sketches:
-                sketch = self.component.sketches.add(self._axis_plane(axis, position))
+                formula = self.expr.render(ref, position) if ref else None
+                sketch = self.component.sketches.add(self._axis_plane(axis, position, formula))
                 sketch.name = wire_id[-80:]
                 sketch.isComputeDeferred = True
                 self.wire_sketches[wire_id] = sketch
@@ -913,6 +917,15 @@ class FusionGraphRebuilder:
     def _profile(self, sketch, params):
         profiles = sketch.profiles
         if profiles.count == 0:
+            if getattr(self, "trace_geometry", False):
+                boundary = []
+                for curve in sketch.sketchCurves:
+                    if curve.isConstruction or not hasattr(curve, "startSketchPoint"):
+                        continue
+                    endpoints = [point.geometry.asArray() if point else None
+                                 for point in (curve.startSketchPoint, curve.endSketchPoint)]
+                    boundary.append((curve.objectType.split("::")[-1], endpoints))
+                self.node_reports.append(dict(id=sketch.name, op="open_profile", boundary_cm=boundary))
             raise RuntimeError("sketch has no closed profile")
         expected = params.get("profile") or params.get("profile_id")
         loops = (params.get("promotion_map") or {}).get("loops", [])
@@ -1000,7 +1013,7 @@ class FusionGraphRebuilder:
                 raise NotImplementedError("Multi-section sweep requires a straight guide without twist")
             return self._emit_form_feature(dict(node,op="make_loft_rsolid"),profiles)
         if op in {"make_gordon_surface_rface","make_ruled_surface_rface"}:
-            return surfaces.linear_patch(self,node,inputs)
+            return surfaces.section_patch(self,node,inputs)
         if op == "make_surface_patch_rface" and p["boundary_count"]==1 and not p.get("points") and not p["hole_count"]:
             return self._emit_face_from_wires(node,inputs)
         if op=="trim_surface_rface" and not p["hole_count"] and len(inputs)==2:
@@ -1234,7 +1247,8 @@ class FusionGraphRebuilder:
                     opposite = min((arc.startSketchPoint, arc.endSketchPoint),
                                    key=lambda pt: pt.geometry.distanceTo(end))
                     if opposite != end_entity:
-                        sketch.geometricConstraints.addCoincident(opposite, end_entity)
+                        self._add_constraint_or_implied(node, "coincident", [opposite, end_entity], p,
+                            lambda: sketch.geometricConstraints.addCoincident(opposite, end_entity))
             else:
                 arc = curves.sketchArcs.addByThreePoints(start_entity, mid, end_entity)
                 # Three-point arcs retain the end points but lose the source centre reference.
@@ -1242,7 +1256,8 @@ class FusionGraphRebuilder:
                         and not (arc.startSketchPoint.isFullyConstrained and arc.endSketchPoint.isFullyConstrained)
                         and arc.centerSketchPoint!=center_entity
                         and arc.centerSketchPoint.geometry.distanceTo(center)<1e-7):
-                    sketch.geometricConstraints.addCoincident(arc.centerSketchPoint, center_entity)
+                    self._add_constraint_or_implied(node, "coincident", [arc.centerSketchPoint, center_entity], p,
+                        lambda: sketch.geometricConstraints.addCoincident(arc.centerSketchPoint, center_entity))
             if p.get("construction"):
                 arc.isConstruction = True
             return {"entity": self._remember(sketch_id, entity_id, arc), "sketch": sketch}
@@ -1276,9 +1291,13 @@ class FusionGraphRebuilder:
             weights = list(map(float, p.get("weights") or []))
             periodic = bool(p.get("periodic", False))
             endpoints = [(sketch_id,p.get(k)) for k in ("start","end")]
+            repeated = (not periodic and not weights and degree > 2 and len(controls) >= degree+1
+                        and (controls[0].distanceTo(controls[1]) < 1e-12
+                             or controls[-1].distanceTo(controls[-2]) < 1e-12))
             point_refs=node["params"].get("control_points",[])
             if (node.get("pole_formulas") and degree in (2,3,5) and not weights and not periodic
                     and len(knots)==len(controls)+degree+1
+                    and not repeated and nurbs.stable_end_spans(knots)
                     and knots.count(knots[0])==knots.count(knots[-1])==degree+1
                     and all(key in self.point_nodes for key in endpoints)
                     and all(a.distanceTo(self._point_in_sketch(sketch,b,sketch_id))<1e-7
@@ -1329,6 +1348,7 @@ class FusionGraphRebuilder:
             if (degree in (3,5) and not weights and not periodic and len(knots)==len(controls)+degree+1
                     and knots.count(knots[0])==knots.count(knots[-1])==degree+1
                     and max(Counter(knots[degree+1:-degree-1]).values(),default=0)<=degree
+                    and not repeated and nurbs.stable_end_spans(knots)
                     and endpoints[0]!=endpoints[1] and all(key in self.point_nodes for key in endpoints)
                     and any(self.point_nodes[key].get("param_exprs") and key not in self.located for key in endpoints)):
                 spans=nurbs.editable_ends(sketch,controls,knots,degree,*(self.entities[key] for key in endpoints))
@@ -1344,6 +1364,20 @@ class FusionGraphRebuilder:
                 elif not knots:
                     end = len(controls) - degree
                     knots = [0.] * degree + list(range(end + 1)) + [float(end)] * degree
+                if repeated and knots.count(knots[0]) == knots.count(knots[-1]) == degree + 1:
+                    for end, near, inner in ((0,1,2), (-1,-2,-3)):
+                        if controls[end].distanceTo(controls[near]) > 1e-12:
+                            continue
+                        tangent = controls[end].vectorTo(controls[inner])
+                        if not tangent.normalize():
+                            continue
+                        # A repeated end pole makes the derivative zero. Keep
+                        # the endpoint fixed and perturb just one pole by 10 nm.
+                        tangent.scaleBy(1e-6)
+                        controls[near] = controls[end].copy()
+                        controls[near].translateBy(tangent)
+                        self.constraint_fallbacks.append(dict(node_id=node["node_id"], op=op,
+                            reason="Repeated spline end pole", pole=near, displacement_mm=1e-5))
                 curve = (adsk.core.NurbsCurve3D.createRational(controls, degree, knots, weights, periodic)
                          if weights else adsk.core.NurbsCurve3D.createNonRational(controls, degree, knots, periodic))
                 spline = curves.sketchFixedSplines.addByNurbsCurve(curve)
@@ -2746,11 +2780,16 @@ class FusionGraphRebuilder:
                     model = sketch.sketchToModelSpace(point)
                     return [model.x * 10.0, model.y * 10.0, model.z * 10.0]
 
-                corners = [adsk.core.Point3D.create(x, y, z)
-                           for x in (box.minPoint.x, box.maxPoint.x)
-                           for y in (box.minPoint.y, box.maxPoint.y)
-                           for z in (box.minPoint.z, box.maxPoint.z)]
-                world_corners = [to_model_mm(point) for point in corners]
+                # A loop bounding box can include remote NURBS poles. Measure
+                # the trimmed boundary in the same world frame as the source.
+                world_corners = []
+                for edge in edges:
+                    evaluator = edge.evaluator
+                    _, low, high = evaluator.getParameterExtents()
+                    ok, pts = evaluator.getStrokes(low, high, 1e-6)
+                    if not ok:
+                        raise GSMMatchError("Cannot measure a profile loop edge")
+                    world_corners.extend(to_model_mm(point) for point in pts)
                 signature["bbox"] = {
                     "min": [min(point[axis] for point in world_corners) for axis in range(3)],
                     "max": [max(point[axis] for point in world_corners) for axis in range(3)],

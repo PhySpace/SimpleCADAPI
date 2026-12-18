@@ -15,6 +15,11 @@ with patch.dict(sys.modules,{key:ModuleType(key) for key in ("adsk","adsk.core",
 
 
 class SplineTests(unittest.TestCase):
+    def test_small_end_spans_keep_their_nurbs(self):
+        self.assertFalse(curves.stable_end_spans([0]*6 + [.001, .1, .2] + [.3]*6))
+        self.assertFalse(curves.stable_end_spans([0]*6 + [.1, .2] + [.201]*6))
+        self.assertTrue(curves.stable_end_spans([0]*6 + [.1, .2] + [.3]*6))
+
     def test_sweep_segments_keep_knots_and_shared_pole(self):
         knots = [0]*4 + [1]*2 + [2]*3 + [3]*4
         spans = list(curves.sweep_segments(list(range(9)), 3, knots, list(range(1, 10))))
