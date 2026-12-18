@@ -28,6 +28,27 @@ def periodic_data(controls, degree, knots, weights):
     return controls + controls[:count], before + knots + after, weights + weights[:count]
 
 
+def sweep_segments(controls, degree, knots, weights):
+    """Split a clamped spline exactly where an internal knot permits a tangent break."""
+    from itertools import groupby
+
+    start = 0
+    knot_start = 0
+    prefix = []
+    index = 0
+    for value, group in groupby(knots):
+        count = len(list(group))
+        index += count
+        if count != degree or value == knots[0] or value == knots[-1]:
+            continue
+        end = index - degree
+        yield controls[start:end], prefix + knots[knot_start:index] + [value], weights[start:end]
+        start = end - 1
+        knot_start = end
+        prefix = [value]
+    yield controls[start:], prefix + knots[knot_start:], weights[start:]
+
+
 def closed_period(controls, degree, knots, weights):
     """Clamp one exact period. Fusion fixed sketch splines need clamped ends."""
     controls, knots, weights = periodic_data(controls, degree, knots, weights)

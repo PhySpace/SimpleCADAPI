@@ -103,17 +103,29 @@ def _scale(builder,node,body,faces):
 
 def _transform(builder, node, body, faces):
     matrix = node["params"]["matrix"]
-    if any(matrix[i][j] for i in range(3) for j in range(3) if i != j):
-        return _shear_box(builder, node, body, faces)
-    factors = [matrix[i][i] for i in range(3)]
-    if min(factors) <= 0 or list(matrix[3]) != [0,0,0,1]:
-        raise NotImplementedError("Expected a positive diagonal affine transform")
     refs = node.get("param_exprs", {}).get("matrix") or [None]*4
+    if list(matrix[3]) != [0,0,0,1]:
+        raise NotImplementedError("Expected an affine transform")
+    factors = [matrix[i][i] for i in range(3)]
     scale_refs = [row[i] if row else None for i,row in enumerate(refs[:3])]
     shift_refs = [row[3] if row else None for row in refs[:3]]
     offsets = [row[3] for row in matrix[:3]]
     feature = None
-    if factors != [1,1,1] or any(scale_refs):
+    if any(matrix[i][j] for i in range(3) for j in range(3) if i != j) or min(factors) <= 0:
+        rotation = adsk.core.Matrix3D.create()
+        for i in range(3):
+            for j in range(3):
+                rotation.setCell(i,j,matrix[i][j])
+        if (not math.isclose(rotation.determinant, 1, abs_tol=1e-9)
+                or any(not math.isclose(math.hypot(*row[:3]),1,abs_tol=1e-9) for row in matrix[:3])):
+            return _shear_box(builder,node,body,faces)
+        moves = builder.component.features.moveFeatures
+        spec = moves.createInput2(_collection([body]))
+        if not spec.defineAsFreeMove(rotation):
+            raise RuntimeError("Fusion rejected the rigid transformation matrix")
+        feature = moves.add(spec)
+        body = feature.bodies.item(0)
+    elif factors != [1,1,1] or any(scale_refs):
         spec = dict(params=dict(center=[0,0,0], factors=factors), param_exprs=dict(factors=scale_refs))
         feature = _scale(builder, spec, body, faces)
         body = feature.bodies.item(0)
@@ -208,9 +220,13 @@ MODIFIERS = {"make_shell_rsolid": _shell, "make_draft_rsolid": _draft, "make_sca
 
 def modifier(builder,node,inputs):
     body = builder._resolve_bodies(node,inputs)[0]
-    if node["op"] in ("make_scale_rsolid", "make_transform_rsolid") and builder.remaining[node["inputs"][0]]:
+    selections = [source for source in inputs if source.get("kind") == "face"]
+    if builder.remaining[node["inputs"][0]]:
         body = builder.component.features.copyPasteBodies.add(_collection([body])).bodies.item(0)
-    faces = [face for source in inputs if source.get("kind")=="face" for face in source["entities"]]
+        faces = [face for source in selections for face in
+                 builder._select_geometry(body.faces, source["selector"], "face", node["node_id"])]
+    else:
+        faces = [face for source in selections for face in source["entities"]]
     feature = MODIFIERS[node["op"]](builder,node,body,faces)
     if feature is None:
         builder.bodies[node["node_id"]] = body

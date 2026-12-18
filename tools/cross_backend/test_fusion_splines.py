@@ -15,6 +15,14 @@ with patch.dict(sys.modules,{key:ModuleType(key) for key in ("adsk","adsk.core",
 
 
 class SplineTests(unittest.TestCase):
+    def test_sweep_segments_keep_knots_and_shared_pole(self):
+        knots = [0]*4 + [1]*2 + [2]*3 + [3]*4
+        spans = list(curves.sweep_segments(list(range(9)), 3, knots, list(range(1, 10))))
+        self.assertEqual(spans, [
+            ([0,1,2,3,4,5], [0]*4 + [1]*2 + [2]*4, [1,2,3,4,5,6]),
+            ([5,6,7,8], [2]*4 + [3]*4, [6,7,8,9]),
+        ])
+
     def test_clamp_period(self):
         from types import SimpleNamespace as NS
         def point(*xyz):

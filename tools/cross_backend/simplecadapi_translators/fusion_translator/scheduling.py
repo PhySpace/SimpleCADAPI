@@ -2,6 +2,29 @@
 from collections import defaultdict
 
 
+def schedule_face_extrusions(nodes):
+    """A detached press/pull takes its section from the boolean's target solid."""
+    tools = {n["node_id"]: n for n in nodes if n["op"] == "make_extrude_rsolid" and not n.get("inputs")}
+    if not tools:
+        return nodes, {}
+    sources = {}
+    ordered = []
+    for node in nodes:
+        if node["node_id"] in tools:
+            continue
+        refs = node.get("params", {}).get("input_refs", [])
+        for key in node.get("inputs", []):
+            if key not in tools:
+                continue
+            if (node["op"] in ("make_union_rsolid", "make_cut_rsolid") and len(refs) == 2
+                    and refs[1]["node_id"] == key):
+                sources[key] = (refs[0]["node_id"], refs[1]["selector_hint"])
+            ordered.append(tools.pop(key))
+        ordered.append(node)
+    ordered.extend(tools.values())
+    return ordered, sources
+
+
 def contiguous_sketches(nodes):
     """Delay private sketch construction until its face or wire is consumed."""
     groups = defaultdict(list)
