@@ -1,0 +1,24 @@
+import unittest
+from simplecadapi_translators.fusion_translator.scheduling import contiguous_sketches
+
+
+def profiles():
+    return [
+        dict(node_id="a", op="make_sketch_rsketch", params=dict(sketch_id="a")),
+        dict(node_id="b", op="make_sketch_rsketch", params=dict(sketch_id="b")),
+        dict(node_id="c", op="make_cylinder_rsolid"),
+        dict(node_id="p", op="add_point_rsketch", params=dict(sketch_id="a"), inputs=["a"]),
+        dict(node_id="f", op="make_face_from_sketch_rface", params=dict(sketch=dict(sketch_id="a")), inputs=["p"]),
+        dict(node_id="w", op="make_wire_from_sketch_rwire", params=dict(sketch=dict(sketch_id="b")), inputs=["b"]),
+    ]
+
+
+class TestScheduling(unittest.TestCase):
+    def test_profiles_are_contiguous(self):
+        self.assertEqual([n["node_id"] for n in contiguous_sketches(profiles())], list("capfbw"))
+
+    def test_preexisting_dependencies_are_kept(self):
+        nodes = profiles()
+        nodes.insert(4,dict(node_id="early", op="tag", inputs=["a"]))
+        order = [n["node_id"] for n in contiguous_sketches(nodes)]
+        self.assertLess(order.index("a"),order.index("early"))

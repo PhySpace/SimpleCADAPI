@@ -142,9 +142,10 @@ class FusionGraphRebuilder:
 
     def rebuild(self, graph, expression_graph=None, final_ids=()):
         from .placement import datums
+        from .scheduling import contiguous_sketches
 
         self._create_user_parameters(expression_graph or {})
-        nodes = graph.get("nodes", [])
+        nodes = contiguous_sketches(graph.get("nodes", []))
         placement = datums(nodes, expression_graph or {})
         # Build the feature tree in its recorded position. Apply any change of
         # the common datum once, after all topology-dependent features.
@@ -205,6 +206,14 @@ class FusionGraphRebuilder:
         self.remaining = Counter(dep for n in nodes for dep in n.get("inputs",[]))
         self.wire_sketches = {}
         self.planar_edges = self._planar_edge_groups(nodes)
+        from .patterns import circular_copies
+        self.circular_groups = circular_copies(nodes, final_ids)
+        self.circular_results = {}
+        transform_ops = {"make_rotate_rshape", "make_translate_rshape"}
+        self.section_intermediates = {k for n in nodes if n["op"] in transform_ops
+                                      for k in n.get("inputs", []) if self.remaining[k]==1 and k not in final_ids}
+        self.translated_ends = {n["inputs"][1] for n in nodes if n["op"] == "make_loft_rsolid"
+                                and len(n.get("inputs", [])) == 2 and self.remaining[n["inputs"][1]] == 1}
         self.press_tools = {}
         detached = {n["node_id"] for n in nodes if n["op"]=="make_extrude_rsolid" and not n.get("inputs")}
         for n in nodes:
@@ -1080,7 +1089,8 @@ class FusionGraphRebuilder:
             return result
         if op.startswith("make_select_r"):
             return self._emit_selection(node, inputs)
-        if op == "make_translate_rshape" and len(inputs)==1 and inputs[0].get("profile"):
+        if (op == "make_translate_rshape" and len(inputs)==1 and inputs[0].get("profile")
+                and node["node_id"] in self.translated_ends and not inputs[0].get("section_transforms")):
             return {"translated_profile":inputs[0]["profile"], "translation":node}
         if op == "make_loft_rsolid" and any("translated_profile" in v for v in inputs):
             if (len(inputs)!=2 or not inputs[0].get("profile")
@@ -2359,12 +2369,10 @@ class FusionGraphRebuilder:
             try:
                 feature = features.add(feature_input)
             except RuntimeError as exc:
-                if len(edges)<2 or not any(msg in str(exc) for msg in ("ASM_BL_", "ASM_ABL_CAP_COMPLEX")):
+                if len(edges)<2 or not any(msg in str(exc) for msg in ("ASM_BL_", "ASM_ABL_CAP_COMPLEX", "ASM_INCONS_FACE")):
                     raise
-                if "ASM_ABL_CAP_COMPLEX" in str(exc):
-                    groups = self._edge_components(edges)
-                    if len(groups)==1:
-                        raise
+                groups = self._edge_components(edges)
+                if len(groups)>1:
                     # Fusion changes topology after each group. Rebind the
                     # remaining disjoint edges by their original geometry.
                     signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
@@ -2383,7 +2391,18 @@ class FusionGraphRebuilder:
             features = self.component.features.chamferFeatures
             distance = self._parameter_input(node,"distance",p["distance"])
             if p.get("distance2") is not None and p.get("reference_direction"):
-                feature = self._directed_chamfer(node,edges,distance)
+                try:
+                    feature = self._directed_chamfer(node,edges,distance)
+                except RuntimeError as exc:
+                    groups = self._edge_components(edges)
+                    if "ASM_BL_" not in str(exc) or len(groups) < 2:
+                        raise
+                    signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
+                    for selectors in signatures:
+                        group = self._resolve_edges(body, selectors, p)
+                        feature = self._directed_chamfer(node, group,
+                            self._parameter_input(node,"distance",p["distance"]), chain=False)
+                        body = feature.bodies.item(0)
             else:
                 feature_input = features.createInput2()
                 sets = feature_input.chamferEdgeSets
@@ -2397,11 +2416,18 @@ class FusionGraphRebuilder:
                 try:
                     feature = features.add(feature_input)
                 except RuntimeError as exc:
-                    if len(edges)<2 or "ASM_BL_" not in str(exc) or p.get("distance2"):
+                    if len(edges)<2 or "ASM_BL_" not in str(exc) or p.get("distance2") or p.get("angle"):
                         raise
-                    chain=features.createInput2()
-                    chain.chamferEdgeSets.addEqualDistanceChamferEdgeSet(edge_set,distance,True)
-                    feature=features.add(chain)
+                    groups = self._edge_components(edges)
+                    signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
+                    for selectors in signatures:
+                        group = self._resolve_edges(body, selectors, p)
+                        chain = features.createInput2()
+                        chain.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+                            _object_collection(group), self._parameter_input(node,"distance",p["distance"]),
+                            len(groups) == 1)
+                        feature = features.add(chain)
+                        body = feature.bodies.item(0)
         feature.name = str(node["node_id"])[-80:]
         result = feature.bodies.item(0)
         self.bodies[node["node_id"]] = result
@@ -2424,7 +2450,7 @@ class FusionGraphRebuilder:
             groups.append((vertices,component))
         return [members for ids,members in groups]
 
-    def _directed_chamfer(self,node,edges,distance):
+    def _directed_chamfer(self,node,edges,distance,chain=True):
         p=node["params"]
         refs=node.get("param_exprs",{})
         d=self.expr.render(refs.get("distance"),p["distance"]) or literal(p["distance"])
@@ -2439,7 +2465,7 @@ class FusionGraphRebuilder:
             for edge,flip in zip(edge_list,flips):
                 # A single selected edge drives the complete tangent contour in the source kernel.
                 spec.chamferEdgeSets.addTwoDistancesChamferEdgeSet(
-                    _object_collection([edge]),distance,other,flip,len(edge_list)==1)
+                    _object_collection([edge]),distance,other,flip,chain and len(edge_list)==1)
             return chamfers.add(spec)
         try:
             result=build(edges)
@@ -2793,6 +2819,9 @@ class FusionGraphRebuilder:
             selected = _gsm_select(signatures, selector, context, GSM_DEFAULTS)
             return [selected]
         except GSMMatchError as match_error:
+            if kind == "wire":
+                self.selection_errors.append(dict(unresolved=[0], sources=[selector],
+                                                  candidates=[s for _,s in signatures]))
             # Keep the common split rule for a selector that refers to a chain
             # of edges.
             split_error = None
@@ -2880,6 +2909,29 @@ class FusionGraphRebuilder:
 
     def _emit_transform(self, node, inputs):
         p = node.get("params") or {}
+        key = node["node_id"]
+        if (node["op"] in ("make_rotate_rshape", "make_translate_rshape") and len(inputs)==1
+                and inputs[0].get("profile") and not self._bodies_from(inputs[0])):
+            return self._position_section(node, inputs[0])
+        if key in self.circular_groups:
+            seed, axis, keys = self.circular_groups[key]
+            if key not in self.circular_results:
+                source, = self._bodies_from(self.values[seed])
+                patterns = self.component.features.circularPatternFeatures
+                direction = getattr(self.component, "xyz"[axis] + "ConstructionAxis")
+                spec = patterns.createInput(_object_collection([source]), direction)
+                spec.quantity = adsk.core.ValueInput.createByReal(len(keys)+1)
+                spec.totalAngle = adsk.core.ValueInput.createByString("360 deg")
+                spec.isSymmetric = False
+                feature = patterns.add(spec)
+                copies = [b for b in feature.bodies if b != source]
+                if len(copies) != len(keys):
+                    raise RuntimeError("Fusion did not create the requested circular copies")
+                for child, body in zip(keys, copies):
+                    self.circular_results[child] = {"body":body, "feature":feature}
+            result = self.circular_results[key]
+            self.bodies[key] = [result["body"]]
+            return result
         if node["op"] == "make_mirror_rshape":
             source = next((value for value in inputs if isinstance(value, dict) and value.get("profile")), None)
             if source is not None:
@@ -2973,6 +3025,45 @@ class FusionGraphRebuilder:
         return _point_mm([point.x * 10.0 - 2.0 * distance * normal[0],
                           point.y * 10.0 - 2.0 * distance * normal[1],
                           point.z * 10.0 - 2.0 * distance * normal[2]])
+
+    def _position_section(self, node, source):
+        """Apply consecutive rigid transforms once, in source order, to a planar section."""
+        transform = adsk.core.Matrix3D.create()
+        p = node["params"]
+        if node["op"] == "make_rotate_rshape":
+            transform.setToRotation(math.radians(p["angle"]), adsk.core.Vector3D.create(*p["axis"]),
+                                    _point_mm(p.get("origin", [0,0,0])))
+        else:
+            if not any(p["vector"]) and not source.get("section_transforms"):
+                return source
+            transform.translation = adsk.core.Vector3D.create(*(x/10 for x in p["vector"]))
+        transforms = source.get("section_transforms", []) + [transform]
+        if node["node_id"] in self.section_intermediates:
+            return dict(source, section_transforms=transforms)
+        profile = source["profile"]
+        original = profile.parentSketch
+        def position(x, y):
+            point = original.sketchToModelSpace(adsk.core.Point3D.create(x,y,0))
+            for step in transforms:
+                point.transformBy(step)
+            return point
+        o,x,y = position(0,0),position(1,0),position(0,1)
+        u,v = o.vectorTo(x),o.vectorTo(y)
+        normal = u.crossProduct(v)
+        offset = sum(a*b for a,b in zip(o.asArray(), normal.asArray()))*10
+        frame = dict(origin=[round(c*offset,10) for c in normal.asArray()],
+                     x_axis=[round(c,12) for c in u.asArray()], y_axis=[round(c,12) for c in v.asArray()])
+        sketch = self.component.sketches.add(self._create_plane(frame))
+        sketch.name = node["node_id"][-80:]
+        o,x,y = [sketch.modelToSketchSpace(pt) for pt in (o,x,y)]
+        u,v = o.vectorTo(x),o.vectorTo(y)
+        local = adsk.core.Matrix3D.create()
+        local.setWithCoordinateSystem(o, u, v, u.crossProduct(v))
+        curves = _object_collection([pc.sketchEntity for loop in profile.profileLoops for pc in loop.profileCurves])
+        original.copy(curves, local, sketch)
+        if sketch.profiles.count != 1:
+            raise RuntimeError("Transformed section must have one closed region")
+        return dict(profile=sketch.profiles.item(0),sketch=sketch,curves=list(sketch.sketchCurves))
 
     def _mirror_profile(self, node, source):
         profile = source["profile"]
