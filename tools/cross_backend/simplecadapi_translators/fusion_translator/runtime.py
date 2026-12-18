@@ -76,6 +76,20 @@ def _circular_strokes(points, tolerance):
                for v in map(relative,points))
 
 
+def _angle_label(a, b, c, d, degrees):
+    """Place the label in the intended angular sector, in sketch coordinates."""
+    u = _norm([b.x-a.x, b.y-a.y])
+    v = _norm([d.x-c.x, d.y-c.y])
+    determinant = u[0]*v[1] - u[1]*v[0]
+    if abs(determinant) < 1e-10:
+        return a.x, a.y + 0.2
+    t = ((c.x-a.x)*v[1] - (c.y-a.y)*v[0]) / determinant
+    sign = -1 if _dot(u,v) * math.cos(math.radians(degrees)) < 0 else 1
+    direction = _norm([x + sign*y for x,y in zip(u,v)])
+    radius = min(math.hypot(b.x-a.x,b.y-a.y), math.hypot(d.x-c.x,d.y-c.y)) / 2
+    return a.x+t*u[0]+radius*direction[0], a.y+t*u[1]+radius*direction[1]
+
+
 def _point_mm(values):
     return adsk.core.Point3D.create(*(float(value) / 10.0 for value in values))
 
@@ -255,6 +269,7 @@ class FusionGraphRebuilder:
                     sketch=result["sketch"]
                     sid=params.get("sketch_id") or params["sketch"]["sketch_id"]
                     row["point_drivers"]={pid:{"fixed":pt.isFixed, "constrained":pt.isFullyConstrained,
+                                               "world_mm":[x*10 for x in pt.worldGeometry.asArray()],
                                                "located":(sid,pid) in self.located}
                                           for (name,pid),pt in self.entities.items()
                                           if name==sid and (sid,pid) in self.point_nodes and pt.isValid}
@@ -1722,6 +1737,10 @@ class FusionGraphRebuilder:
                 return self._create_dimension(node, "value", lambda driving: dims.addEllipseMajorRadiusDimension(targets[0], text_point, driving))
             return self._create_dimension(node, "value", lambda driving: dims.addEllipseMinorRadiusDimension(targets[0], text_point, driving))
         if kind == "angle":
+            a, b = targets[:2]
+            xy = _angle_label(a.startSketchPoint.geometry, a.endSketchPoint.geometry,
+                              b.startSketchPoint.geometry, b.endSketchPoint.geometry, value)
+            text_point = adsk.core.Point3D.create(*xy, 0)
             return self._create_dimension(node, "value", lambda driving: dims.addAngularDimension(targets[0], targets[1], text_point, driving))
         raise NotImplementedError(kind)
 
@@ -2456,29 +2475,33 @@ class FusionGraphRebuilder:
         edge_set = _object_collection(edges)
         if node["op"] == "make_fillet_rsolid":
             features = self.component.features.filletFeatures
-            feature_input = features.createInput()
-            feature_input.addConstantRadiusEdgeSet(edge_set, self._parameter_input(node, "radius", p["radius"]), False)
+
+            def fillet(group, tangent=False):
+                spec = features.createInput()
+                spec.edgeSetInputs.addConstantRadiusEdgeSet(
+                    _object_collection(group), self._parameter_input(node, "radius", p["radius"]), tangent)
+                return features.add(spec)
+
             try:
-                feature = features.add(feature_input)
+                feature = fillet(edges)
             except RuntimeError as exc:
-                if len(edges)<2 or not any(msg in str(exc) for msg in ("ASM_BL_", "ASM_ABL_CAP_COMPLEX", "ASM_INCONS_FACE")):
+                if not any(code in str(exc) for code in ("ASM_BL_", "ASM_ABL_CAP_COMPLEX", "ASM_INCONS_FACE")):
                     raise
-                groups = self._edge_components(edges)
-                if len(groups)>1:
+                try:
+                    feature = fillet(edges, tangent=True)
+                    if trace is not None:
+                        trace["tangent_chain"] = True
+                except RuntimeError:
+                    groups = self._edge_components(edges)
+                    if len(groups) == 1:
+                        raise
                     # Fusion changes topology after each group. Rebind the
                     # remaining disjoint edges by their original geometry.
                     signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
                     for selectors in signatures:
                         group = self._resolve_edges(body,selectors,p)
-                        chain = features.createInput()
-                        chain.addConstantRadiusEdgeSet(_object_collection(group),
-                            self._parameter_input(node,"radius",p["radius"]),False)
-                        feature = features.add(chain)
+                        feature = fillet(group)
                         body = feature.bodies.item(0)
-                else:
-                    chain=features.createInput()
-                    chain.addConstantRadiusEdgeSet(edge_set,self._parameter_input(node,"radius",p["radius"]),True)
-                    feature = features.add(chain)
         else:
             features = self.component.features.chamferFeatures
             distance = self._parameter_input(node,"distance",p["distance"])
@@ -2508,18 +2531,27 @@ class FusionGraphRebuilder:
                 try:
                     feature = features.add(feature_input)
                 except RuntimeError as exc:
-                    if len(edges)<2 or "ASM_BL_" not in str(exc) or p.get("distance2") or p.get("angle"):
+                    if "ASM_BL_" not in str(exc) or p.get("distance2") or p.get("angle"):
                         raise
-                    groups = self._edge_components(edges)
-                    signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
-                    for selectors in signatures:
-                        group = self._resolve_edges(body, selectors, p)
-                        chain = features.createInput2()
-                        chain.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
-                            _object_collection(group), self._parameter_input(node,"distance",p["distance"]),
-                            len(groups) == 1)
+                    chain = features.createInput2()
+                    chain.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+                        edge_set, self._parameter_input(node,"distance",p["distance"]), True)
+                    try:
                         feature = features.add(chain)
-                        body = feature.bodies.item(0)
+                        if trace is not None:
+                            trace["tangent_chain"] = True
+                    except RuntimeError:
+                        groups = self._edge_components(edges)
+                        if len(groups) == 1:
+                            raise
+                        signatures = [[self._fusion_signature(e,"edge") for e in group] for group in groups]
+                        for selectors in signatures:
+                            group = self._resolve_edges(body, selectors, p)
+                            spec = features.createInput2()
+                            spec.chamferEdgeSets.addEqualDistanceChamferEdgeSet(
+                                _object_collection(group), self._parameter_input(node,"distance",p["distance"]), False)
+                            feature = features.add(spec)
+                            body = feature.bodies.item(0)
         feature.name = str(node["node_id"])[-80:]
         result = feature.bodies.item(0)
         self.bodies[node["node_id"]] = result
@@ -2905,6 +2937,16 @@ class FusionGraphRebuilder:
         return self._resolve_signature_matches(signatures, self._native_selector(selector), kind, context)
 
     def _resolve_signature_matches(self, signatures, selector, kind, context):
+        if (kind == "edge" and selector.get("geom_type") in ("ELLIPSE", "BSPLINE")
+                and all(k in selector for k in ("start", "end", "center", "length"))):
+            # A conic intersection may be represented by a spline in one kernel.
+            # Only admit a different representation at the exact GSM threshold.
+            def conic_candidate(sig):
+                if {sig.get("geom_type"), selector["geom_type"]} != {"BSPLINE", "ELLIPSE"}:
+                    return sig
+                other = dict(sig, geom_type=selector["geom_type"])
+                return other if _gsm_score(other, selector, GSM_DEFAULTS) <= GSM_DEFAULTS.exact else sig
+            signatures = [(edge, conic_candidate(sig)) for edge, sig in signatures]
         if kind == "edge" and selector.get("geom_type") == "CIRCLE":
             signatures = [(edge, dict(sig,geom_type="CIRCLE") if sig.get("arc") else sig)
                           for edge, sig in signatures]

@@ -35,6 +35,26 @@ class FusionSelectionTests(unittest.TestCase):
         self.runtime = runtime.FusionGraphRebuilder.__new__(runtime.FusionGraphRebuilder)
         self.runtime.selection_errors = []
 
+    def test_dimension_label_selects_the_intended_sector(self):
+        rays = point(21,12), point(25,12), point(24,12), point(27,9)
+        x,y = runtime._angle_label(*rays,45)
+        self.assertGreater(x,24)
+        self.assertLess(y,12)
+        x,y = runtime._angle_label(*rays,135)
+        self.assertGreater(x,24)
+        self.assertGreater(y,12)
+
+    def test_only_exact_unique_conic_aliases(self):
+        source = dict(edge(0, 2), geom_type="BSPLINE", length=3.5)
+        ellipse = dict(source, start=source["end"], end=source["start"], geom_type="ELLIPSE")
+        resolve = self.runtime._resolve_signature_matches
+        self.assertEqual(resolve([("a", ellipse)], source, "edge", "test"), ["a"])
+        with self.assertRaises(gsm.GSMMatchError):
+            resolve([("a", ellipse), ("b", ellipse)], source, "edge", "test")
+        with self.assertRaises(gsm.GSMMatchError):
+            resolve([("a", dict(ellipse, length=3.6))], source, "edge", "test")
+        self.assertEqual(ellipse["geom_type"], "ELLIPSE")
+
     def test_merged_conic_segments(self):
         whole = NS(entityToken="one")
         parts = [dict(edge(i, i+1), geom_type="HYPERBOLA", length=1.1) for i in (0, 1)]
