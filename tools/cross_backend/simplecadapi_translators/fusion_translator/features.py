@@ -164,7 +164,18 @@ def _shear_box(builder,node,body,faces):
 def _offset(builder, node, body, faces):
     p = node["params"]
     if p.get("removed_face_count"):
-        raise NotImplementedError("Offset with openings requires thickness and rim handling")
+        if p.get("kind") != "INTERSECTION" or len(faces) != p["removed_face_count"]:
+            raise NotImplementedError("Offset shell requires intersection joins and all opening faces")
+        shells = builder.component.features.shellFeatures
+        spec = shells.createInput(_collection(faces), False)
+        expression = builder.expr.render(node.get("param_exprs",{}).get("amount"),p["amount"],magnitude=True)
+        thickness = (adsk.core.ValueInput.createByString(expression) if expression
+                     else adsk.core.ValueInput.createByReal(abs(p["amount"]) / 10))
+        if p["amount"] > 0:
+            spec.outsideThickness = thickness
+        else:
+            spec.insideThickness = thickness
+        return shells.add(spec)
     distance = p["amount"]
     rounded = p.get("kind") == "ARC" and distance > 0
     if rounded and not (body.faces.count == 6 and body.edges.count == 12 and all(

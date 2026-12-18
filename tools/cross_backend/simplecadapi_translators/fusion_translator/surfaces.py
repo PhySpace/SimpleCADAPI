@@ -14,6 +14,39 @@ def _boundaries(grid):
     return [grid[0],[row[-1] for row in grid],grid[-1][::-1],[row[0] for row in grid[::-1]]]
 
 
+def extrude_sheet(builder, node, sheet, direction):
+    """Close an oblique prism with the translated cap and one ruled side per edge."""
+    distance = node["params"]["distance"]
+    vector = [distance * v for v in direction]
+    move = dict(node, op="make_translate_rshape", params=dict(vector=vector), param_exprs={})
+    end = builder._emit_transform(move, [dict(sheet=sheet)])
+    inputs = [dict(sheet=sheet), end]
+    inputs.extend(ruled_sides(builder, node, sheet.edges, end["sheet"].edges, vector))
+    result = stitch_profiles(builder, dict(node, params=dict(tolerance=1e-5)), inputs)
+    body = result["shell"]
+    if body.lumps.count != 1:
+        raise ValueError("Extruded surface did not enclose one solid")
+    builder.bodies[node["node_id"]] = [body]
+    return dict(body=body, feature=result["feature"], mapping_note="Translated caps and ruled side faces")
+
+
+def ruled_sides(builder, node, original, translated, vector):
+    remaining = list(translated)
+    for i, edge in enumerate(original):
+        a, b = [tuple(x + dx/10 for x, dx in zip(v.geometry.asArray(), vector))
+                for v in (edge.startVertex, edge.endVertex)]
+        def matches(candidate):
+            c, d = candidate.startVertex.geometry.asArray(), candidate.endVertex.geometry.asArray()
+            return (min(math.dist(a,c)+math.dist(b,d), math.dist(a,d)+math.dist(b,c)) < 1e-6
+                    and abs(candidate.length-edge.length) < 1e-6)
+        target, = [e for e in remaining if matches(e)]
+        remaining.remove(target)
+        side = dict(node_id=f"{node['node_id']} side {i+1}", op="make_ruled_surface_rface", params={})
+        yield section_patch(builder, side, [dict(entity=edge), dict(entity=target)])
+    if remaining:
+        raise ValueError("Translated boundary has unmatched edges")
+
+
 def stitch_profiles(builder, node, inputs):
     """Keep planar patches and curved sheets linked to their source sketches."""
     features = builder.component.features
@@ -22,6 +55,9 @@ def stitch_profiles(builder, node, inputs):
     for face in inputs:
         if face.get("kind") == "face":
             selected, = face["entities"]
+            if not selected.body.isSolid and selected.body.faces.count == 1:
+                sheets.add(selected.body)
+                continue
             source = adsk.core.ObjectCollection.create()
             source.add(selected)
             offsets = features.offsetFeatures

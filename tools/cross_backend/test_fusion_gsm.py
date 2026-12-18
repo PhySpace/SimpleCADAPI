@@ -44,6 +44,21 @@ class FusionSelectionTests(unittest.TestCase):
         self.assertGreater(x,24)
         self.assertGreater(y,12)
 
+    def test_planar_ruled_side_requires_a_unique_exact_match(self):
+        source = dict(kind="face", geom_type="BSPLINE", area=2, center=[1, .5, 0],
+                      bbox=dict(min=[0, 0, 0], max=[2, 1, 0]), normal=[0, 0, 1])
+        plane = dict(source, geom_type="PLANE", normal=[0, 0, -1])
+        resolve = self.runtime._select_ruled_face
+        self.assertEqual(resolve([("a", plane)], source, "test"), ["a"])
+        for invalid in (dict(plane, normal=[1, 0, 0]), dict(plane, area=2.01),
+                        dict(plane, bbox=None), dict(plane, center=[1, .51, 0])):
+            with self.assertRaises(gsm.GSMMatchError):
+                resolve([("a", invalid)], source, "test")
+        with self.assertRaises(gsm.GSMMatchError):
+            resolve([("a", plane), ("b", source)], source, "test")
+        with self.assertRaises(gsm.GSMMatchError):
+            self.runtime._resolve_signature_matches([("a", plane)], source, "face", "test")
+
     def test_only_exact_unique_conic_aliases(self):
         source = dict(edge(0, 2), geom_type="BSPLINE", length=3.5)
         ellipse = dict(source, start=source["end"], end=source["start"], geom_type="ELLIPSE")
@@ -54,6 +69,16 @@ class FusionSelectionTests(unittest.TestCase):
         with self.assertRaises(gsm.GSMMatchError):
             resolve([("a", dict(ellipse, length=3.6))], source, "edge", "test")
         self.assertEqual(ellipse["geom_type"], "ELLIPSE")
+
+    def test_conic_intersections_keep_exact_match_gate(self):
+        resolve = self.runtime._resolve_signature_matches
+        for original, target, size in (("BSPLINE", "CIRCLE", 3.25), ("ELLIPSE", "LINE", 2.0)):
+            source = dict(edge(0, 2), geom_type=original, length=size)
+            other = dict(source, geom_type=target)
+            self.assertEqual(resolve([("edge", other)], source, "edge", "test"), ["edge"])
+            with self.assertRaises(gsm.GSMMatchError):
+                resolve([("edge", dict(other, center=[1, 0, .2]))], source, "edge", "test")
+            self.assertEqual(other["geom_type"], target)
 
     def test_merged_conic_segments(self):
         whole = NS(entityToken="one")
@@ -94,6 +119,8 @@ class FusionSelectionTests(unittest.TestCase):
         self.runtime.remaining = {"part":0}
         ref = dict(kind="SOLID", node_id="part", output_slot=0)
         node = dict(node_id="output",inputs=["part"],params={"input_refs":[ref,dict(ref)]})
+        single = dict(node, op="make_union_rsolid", params={"input_refs":[ref]})
+        self.assertIs(self.runtime._emit_combine(single,[])["body"],part)
         for op in ("make_union_rsolid","make_intersect_rsolid"):
             self.assertIs(self.runtime._emit_combine(dict(node,op=op),[])["body"],part)
         with self.assertRaises(RuntimeError):
