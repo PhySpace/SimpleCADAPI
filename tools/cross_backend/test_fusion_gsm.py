@@ -44,6 +44,17 @@ class FusionSelectionTests(unittest.TestCase):
         self.assertGreater(x,24)
         self.assertGreater(y,12)
 
+    def test_tangency_uses_spline_derivative_instead_of_chord(self):
+        ev = NS(getParameterExtents=lambda: (True, 0, 1),
+                getPointAtParameter=lambda t: (True, point(t, t * t)),
+                getTangent=lambda t: (True, point(1, 2 * t)))
+        spline = NS(objectType="SketchFixedSpline", geometry=NS(evaluator=ev))
+        segment = NS(objectType="SketchLine", startSketchPoint=point(-1), endSketchPoint=point(0))
+        satisfied = self.runtime._constraint_already_satisfied
+        self.assertTrue(satisfied("tangent", [spline, segment], {}))
+        segment.startSketchPoint = point(-1, -1)
+        self.assertFalse(satisfied("tangent", [spline, segment], {}))
+
     def test_planar_ruled_side_requires_a_unique_exact_match(self):
         source = dict(kind="face", geom_type="BSPLINE", area=2, center=[1, .5, 0],
                       bbox=dict(min=[0, 0, 0], max=[2, 1, 0]), normal=[0, 0, 1])

@@ -1100,7 +1100,7 @@ class FusionGraphRebuilder:
             return self._emit_constraint(node)
         if op == "make_face_from_sketch_rface":
             sketch = self._finish_sketch(p)
-            return {"profile": self._profile(sketch, p), "sketch": sketch}
+            return {"profile": self._profile(sketch, p), "sketch": sketch, "profile_params": p}
         if op in {"make_face_from_wire_rface", "make_face_from_wires_rface"}:
             return self._emit_face_from_wires(node, inputs)
         if op == "make_wire_from_sketch_rwire":
@@ -1110,14 +1110,20 @@ class FusionGraphRebuilder:
             curves = ([c for e in edges for c in self.sketch_segments.get(
                           (sid, e["entity_id"]), [self.entities[sid,e["entity_id"]]])] if edges else
                       [c for c in sketch.sketchCurves if not c.isConstruction])
-            path = adsk.fusion.Path.create(_object_collection(curves), adsk.fusion.ChainedCurveOptions.noChainedCurves) if curves else None
-            if path is not None and path.count != len(curves):
-                raise ValueError(f"Fusion path retained {path.count}/{len(curves)} recorded sketch edges")
             requested = p.get("profile") or p.get("profile_id")
             loops = (p.get("promotion_map") or {}).get("loops", [])
             has_requested_loop = not requested or any(
                 loop.get("profile") == requested or loop.get("profile_id") == requested for loop in loops)
             profile = self._profile(sketch, p) if sketch.profiles.count and has_requested_loop else None
+            path = adsk.fusion.Path.create(_object_collection(curves), adsk.fusion.ChainedCurveOptions.noChainedCurves) if curves else None
+            if path is not None and path.count != len(curves):
+                # A native closed profile can retain the full loop even when
+                # Path stops early at the junction of two reversed arcs.
+                boundary = ([c.sketchEntity for c in profile.profileLoops.item(0).profileCurves]
+                            if profile and profile.profileLoops.count == 1 else [])
+                if len(boundary) != len(curves) or any(c not in boundary for c in curves):
+                    raise ValueError(f"Fusion path retained {path.count}/{len(curves)} recorded sketch edges")
+                path = None
             return {"profile": profile, "sketch": sketch, "curves": curves, "path": path}
         if op == "make_wire_from_edges_rwire":
             shared = self.wire_sketches.get(node["node_id"])
@@ -1524,6 +1530,16 @@ class FusionGraphRebuilder:
         if kind == "tangent":
             first, second = targets[:2]
             def end_tangent(entity):
+                if entity.objectType.endswith("Spline"):
+                    ev = entity.geometry.evaluator
+                    ok, low, high = ev.getParameterExtents()
+                    if ok:
+                        for name, t in (("start", low), ("end", high)):
+                            on_curve, pt = ev.getPointAtParameter(t)
+                            valid, tangent = ev.getTangent(t)
+                            if on_curve and valid:
+                                yield name, (pt.x, pt.y), (tangent.x, tangent.y)
+                    return
                 candidates = [("start", point(entity.startSketchPoint)), ("end", point(entity.endSketchPoint))]
                 center = getattr(entity, "centerSketchPoint", None)
                 if center is not None:
@@ -1815,7 +1831,11 @@ class FusionGraphRebuilder:
             result = feature.bodies.item(0)
             self.bodies[node["node_id"]] = result
             return {"body":result, "feature":feature}
-        profile = next((value.get("profile") for value in inputs if isinstance(value, dict) and value.get("profile")), None)
+        section = next((v for v in inputs if isinstance(v, dict) and v.get("profile")), None)
+        if section and section.get("profile_params"):
+            # Another profile may have been drawn on this sketch since promotion.
+            section["profile"] = self._profile(section["sketch"], section["profile_params"])
+        profile = section["profile"] if section else None
         if profile is None:
             profile = self._profile_for_node_input(node)
         if profile is None:
