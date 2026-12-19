@@ -2350,6 +2350,11 @@ class FusionGraphRebuilder:
         for value in inputs:
             if isinstance(value, dict) and value.get("profile"):
                 profiles.append(value["profile"])
+            elif node["op"] == "make_revolve_rsolid" and value.get("kind") == "face":
+                face, = value["entities"]
+                if not face.geometry.objectType.endswith("Plane"):
+                    raise ValueError("Revolve requires a planar face")
+                profiles.append(face)
             elif node["op"]=="make_loft_rsolid" and value.get("curves"):
                 profiles.append(self._emit_face_from_wires(node,[value])["profile"])
             elif node["op"]=="make_loft_rsolid" and value.get("entity"):
@@ -2513,6 +2518,8 @@ class FusionGraphRebuilder:
 
     def _axis_for_profile(self, profile, axis, params):
         sketch = getattr(profile, "parentSketch", None)
+        if profile.objectType.endswith("BRepFace"):
+            sketch = self.component.sketches.addWithoutEdges(profile)
         if sketch is None:
             sketch = next((value for value in self.sketches.values() if value.profiles.count), None)
         if sketch is None:
@@ -2528,9 +2535,12 @@ class FusionGraphRebuilder:
         # profile sketch, even though the profile and input report valid.  A
         # separate native sketch on the same plane is accepted and remains
         # editable as the revolve axis.
-        sketch_id = self._sketch_id(sketch)
-        axis_plane = self.planes.get(sketch_id) if sketch_id else sketch.referencePlane
-        axis_sketch = self.component.sketches.add(axis_plane) if axis_plane is not None else sketch
+        axis_sketch = sketch
+        if not profile.objectType.endswith("BRepFace"):
+            sketch_id = self._sketch_id(sketch)
+            axis_plane = self.planes.get(sketch_id) if sketch_id else sketch.referencePlane
+            if axis_plane is not None:
+                axis_sketch = self.component.sketches.add(axis_plane)
         local_a = axis_sketch.modelToSketchSpace(_point_cm(a))
         local_b = axis_sketch.modelToSketchSpace(_point_cm(b))
         line = axis_sketch.sketchCurves.sketchLines.addByTwoPoints(local_a, local_b)

@@ -180,9 +180,6 @@ def _offset(builder, node, body, faces):
         return shells.add(spec)
     distance = p["amount"]
     rounded = p.get("kind") == "ARC" and distance > 0
-    if rounded and not (body.faces.count == 6 and body.edges.count == 12 and all(
-            face.geometry.objectType.endswith("Plane") for face in body.faces)):
-        raise NotImplementedError("Rounded outward offset requires a convex box")
     features = builder.component.features
     offsets = features.offsetFacesFeatures
     amount = builder._parameter_input(node, "amount", distance)
@@ -192,7 +189,11 @@ def _offset(builder, node, body, faces):
     fillets = features.filletFeatures
     fillet = fillets.createInput()
     radius = adsk.core.ValueInput.createByString(moved.distance.name)
-    fillet.edgeSetInputs.addConstantRadiusEdgeSet(_collection(moved.bodies.item(0).edges), radius, False)
+    # An outward arc join rounds convex ridges only. Concave faces intersect.
+    ridges = moved.bodies.item(0).convexEdges
+    if not ridges.count:
+        return moved
+    fillet.edgeSetInputs.addConstantRadiusEdgeSet(_collection(ridges), radius, False)
     return fillets.add(fillet)
 
 
