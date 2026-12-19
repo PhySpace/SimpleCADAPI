@@ -1850,8 +1850,11 @@ class FusionGraphRebuilder:
         if face is not None:
             features = self.component.features.extrudeFeatures
             extent = features.createInput(face,adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+            ok, normal = face.evaluator.getNormalAtPoint(face.pointOnFace)
+            if not ok:
+                raise ValueError("Cannot determine the selected face orientation")
             side = (adsk.fusion.ExtentDirections.PositiveExtentDirection
-                    if _dot(face.geometry.normal.asArray(),direction)>0 else adsk.fusion.ExtentDirections.NegativeExtentDirection)
+                    if _dot(normal.asArray(),direction)>0 else adsk.fusion.ExtentDirections.NegativeExtentDirection)
             amount = adsk.fusion.DistanceExtentDefinition.create(self._parameter_input(node,"distance",distance))
             extent.setOneSideExtent(amount,side)
             feature = features.add(extent)
@@ -3216,6 +3219,21 @@ class FusionGraphRebuilder:
     def _emit_transform(self, node, inputs):
         p = node.get("params") or {}
         key = node["node_id"]
+        if len(inputs) == 1 and inputs[0].get("kind") == "face" and node["op"] == "make_translate_rshape":
+            face, = inputs[0]["entities"]
+            direction = p["vector"]
+            normal = face.geometry.normal.asArray() if face.geometry.objectType.endswith("Plane") else None
+            if normal and math.hypot(*_cross(direction, normal)) < 1e-8:
+                ok, oriented = face.evaluator.getNormalAtPoint(face.pointOnFace)
+                if not ok:
+                    raise ValueError("Cannot determine the selected face orientation")
+                distance = _dot(direction, oriented.asArray())
+                offsets = self.component.features.offsetFeatures
+                spec = offsets.createInput(_object_collection([face]), _value_mm(distance),
+                                           adsk.fusion.FeatureOperations.NewBodyFeatureOperation, False)
+                offset = offsets.add(spec)
+                sheet, = [b for b in offset.bodies if not b.isSolid]
+                return dict(sheet=sheet, feature=offset, sheet_translation=direction)
         if (node["op"] in ("make_rotate_rshape", "make_translate_rshape") and len(inputs)==1
                 and inputs[0].get("profile") and not self._bodies_from(inputs[0])):
             return self._position_section(node, inputs[0])

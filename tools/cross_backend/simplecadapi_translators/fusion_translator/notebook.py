@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+from contextlib import contextmanager
 from pathlib import Path
 
 from ..freecad_translator.source_capture import (
@@ -38,11 +39,62 @@ def preserve_math(manifest):
                 math_capture=details),details["status"]
 
 
+def _missing_sections(graph):
+    for node in graph["nodes"]:
+        op = node["op"]
+        if op in {"make_extrude_rsolid", "make_revolve_rsolid", "make_translate_rshape",
+                  "make_rotate_rshape"} and not node["inputs"]:
+            return True
+        if op == "make_loft_rsolid" and len(node["inputs"]) < node["params"].get("profile_count", 0):
+            return True
+    return False
+
+
+@contextmanager
+def _record_picked_sections():
+    """Re-bind detached QL picks in the current cell's recording session."""
+    from simplecadapi import ql
+
+    resolve = ql.ShapeSelector.resolve
+
+    def recorded(query, scope, *args, **kwargs):
+        picked = resolve(query, scope, *args, **kwargs)
+        if len(picked) != 1:
+            return picked
+        obj = picked[0]
+        ref = obj._topo_ref()
+        if not ref or ref["kind"] not in ("FACE", "WIRE"):
+            return picked
+        name = ref["kind"].lower() + "s"
+        getter = getattr(scope, "get_" + name, None)
+        if not getter:
+            return picked
+        # Index only within this source snapshot. The exported node carries
+        # a full geometry signature and Fusion resolves it against its parent.
+        shapes = resolve(getattr(ql, name)(), scope)
+        ids = [i for i, item in enumerate(shapes) if obj.same_topology(item)]
+        if len(ids) != 1:
+            return picked
+        selection = getter(ids[0])
+        return [selection] if obj.same_topology(selection) else picked
+
+    ql.ShapeSelector.resolve = recorded
+    try:
+        yield
+    finally:
+        ql.ShapeSelector.resolve = resolve
+
+
 def notebook_manifest(path):
     """Record a part notebook and retain math only where the recorded geometry agrees."""
     source = Path(path).resolve()
     digest = hashlib.sha256(source.read_bytes()).hexdigest()
     payload = load_notebook_payload(source)
+    if _missing_sections(payload["graph"]):
+        with _record_picked_sections():
+            recovered = load_notebook_payload(source)
+        if not _missing_sections(recovered["graph"]):
+            payload = recovered
     manifest = dict(model=source.parent.name if source.name == "model.py" else source.stem,
                     source=str(source), source_sha256=digest, graph=payload["graph"],
                     expression_graph=payload.get("expression_graph", {}),

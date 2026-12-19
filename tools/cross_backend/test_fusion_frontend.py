@@ -14,6 +14,7 @@ import zlib
 import simplecadapi as scad
 from simplecadapi.runtime import run_notebook
 from simplecadapi_translators.fusion_translator.__main__ import main
+from simplecadapi_translators.fusion_translator.notebook import notebook_manifest, _missing_sections
 from simplecadapi_translators.fusion_translator.source_frames import bind_rotations
 from simplecadapi_translators.fusion_translator.translator import fusion_script
 
@@ -66,6 +67,23 @@ class FusionInputTests(unittest.TestCase):
         self.assertEqual(data, json.loads((target / "fusion-manifest.json").read_bytes()))
         bind_rotations(data)
         return data.get("definitions", [data])[0]
+
+    def test_detached_face_retains_its_source_and_signature(self):
+        program = BOX.replace("import simplecadapi as scad", "import simplecadapi as scad\n    from simplecadapi import ql")
+        program = program.replace("    product =", """    _face, = ql.faces().where(ql.prop("geom.normal.z", ">", 0.99)).exactly(1).resolve(base)
+    _prism = scad.extrude_rsolid(profile=_face, direction=(0, 0, 1), distance=5)
+    product =""").replace("body=base", "body=_prism")
+        self.source.write_text(program, encoding="utf-8")
+        original = scad.ql.ShapeSelector.resolve
+        graph = notebook_manifest(self.source)["graph"]
+        self.assertIs(scad.ql.ShapeSelector.resolve, original)
+        self.assertFalse(_missing_sections(graph))
+        nodes = {node["node_id"]: node for node in graph["nodes"]}
+        prism, = [n for n in nodes.values() if n["op"] == "make_extrude_rsolid"]
+        pick = nodes[prism["inputs"][0]]
+        self.assertEqual(pick["op"], "make_select_rface")
+        self.assertEqual(nodes[pick["inputs"][0]]["op"], "make_box_rsolid")
+        self.assertEqual(pick["params"]["geo_selector"]["geom_type"], "PLANE")
 
     def test_program_and_package_keep_dimensions(self):
         program = self.generate(self.source, "FromNotebook")
