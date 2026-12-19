@@ -209,16 +209,20 @@ class FusionGraphRebuilder:
         self.new_profiles = {n["params"]["sketch"]["sketch_id"] for n in nodes
                              if n["op"] in ("make_face_from_sketch_rface", "make_wire_from_sketch_rwire")
                              and n["params"].get("sketch")}
-        # Fusion includes ordinary symmetry axes in region detection. Only
-        # hide axes which do not bound any source face or wire.
+        # Dimension guides can bisect a profile. Keep their constraints but
+        # exclude them from region detection when all source loops are known.
         boundaries = {(n["params"]["sketch"]["sketch_id"], edge["entity_id"])
                       for n in nodes if n["op"] in ("make_face_from_sketch_rface", "make_wire_from_sketch_rwire")
                       and n["params"].get("sketch")
                       for edge in (n["params"].get("promotion_map") or {}).get("edges", [])}
-        profiled = {sid for sid, _ in boundaries}
-        self.construction_axes = {(n["params"]["sketch_id"], n["params"]["targets"][-1])
-                                  for n in nodes if n["op"] == "make_constrain_symmetric_rsketch"
-                                  and n["params"]["sketch_id"] in profiled} - boundaries
+        incomplete = {n["params"]["sketch"]["sketch_id"] for n in nodes
+                      if n["op"] in ("make_face_from_sketch_rface", "make_wire_from_sketch_rwire")
+                      and n["params"].get("sketch")
+                      and not (n["params"].get("promotion_map") or {}).get("edges")}
+        profiled = {sid for sid, _ in boundaries} - incomplete
+        self.construction_lines = {(n["params"]["sketch_id"], n["params"]["entity_id"])
+                                   for n in nodes if n["op"] == "add_line_rsketch"
+                                   and n["params"]["sketch_id"] in profiled} - boundaries
         driven = Counter(n["params"]["sketch_id"] for n in nodes
                          if n["op"].startswith("make_constrain_") and n.get("param_exprs",{}).get("value"))
         driven.update(n["params"]["sketch_id"] for n in nodes
@@ -1242,7 +1246,7 @@ class FusionGraphRebuilder:
             start = self._point_in_sketch(sketch, p["start"], sketch_id)
             end = self._point_in_sketch(sketch, p["end"], sketch_id)
             line = curves.sketchLines.addByTwoPoints(start, end)
-            if p.get("construction") or (sketch_id, entity_id) in self.construction_axes:
+            if p.get("construction") or (sketch_id, entity_id) in self.construction_lines:
                 line.isConstruction = True
             return {"entity": self._remember(sketch_id, entity_id, line), "sketch": sketch}
         if op == "add_circle_rsketch":

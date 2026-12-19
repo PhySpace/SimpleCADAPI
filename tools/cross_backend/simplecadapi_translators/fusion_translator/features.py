@@ -83,6 +83,8 @@ def _draft(builder,node,body,faces):
     drafts = builder.component.features.draftFeatures
     plane = builder._create_plane(frame(p["plane_origin"], p["plane_normal"]))
     draft = drafts.createInput(faces, plane, False)
+    normal = plane.geometry.normal.asArray()
+    draft.isDirectionFlipped = sum(a * b for a, b in zip(normal, p["plane_normal"])) < 0
     draft.setSingleAngle(False,builder._angle_parameter_input(node,"angle",p["angle"]))
     return drafts.add(draft)
 
