@@ -31,6 +31,11 @@ from .source_frames import bind_rotations
 from ..geometry_signature import (
     GSM_DEFAULTS,
     GSMMatchError,
+    _gsm_box,
+    _gsm_center,
+    _gsm_geom,
+    _gsm_kind,
+    _gsm_scale,
     _gsm_merge,
     _gsm_score,
     _gsm_select,
@@ -952,7 +957,19 @@ class FusionGraphRebuilder:
                         continue
                     endpoints = [point.geometry.asArray() if point else None
                                  for point in (curve.startSketchPoint, curve.endSketchPoint)]
-                    boundary.append((curve.objectType.split("::")[-1], endpoints))
+                    endpoint_tokens = [str(point.entityToken) if point else None
+                                       for point in (curve.startSketchPoint, curve.endSketchPoint)]
+                    samples = []
+                    geometry = getattr(curve, "geometry", None)
+                    evaluator = getattr(geometry, "evaluator", None)
+                    if evaluator:
+                        ok, low, high = evaluator.getParameterExtents()
+                        if ok:
+                            ok, values = evaluator.getStrokes(low, high, 1e-4)
+                            if ok:
+                                samples = [point.asArray() for point in values]
+                    boundary.append((curve.objectType.split("::")[-1], endpoints,
+                                     endpoint_tokens, samples))
                 self.node_reports.append(dict(id=sketch.name, op="open_profile", boundary_cm=boundary,
                                               message=sketch.errorOrWarningMessage,
                                               circles=sketch.sketchCurves.sketchCircles.count))
@@ -1053,7 +1070,34 @@ class FusionGraphRebuilder:
                 sides = list(surfaces.ruled_sides(self, node, inputs[0]["curves"], inputs[1]["curves"],
                                                    inputs[1]["sheet_translation"]))
                 return dict(sections=inputs, sheets=[s["sheet"] for s in sides])
-            return {"sections":inputs}
+            sections = []
+            for value in inputs:
+                if value.get("profile"):
+                    sections.append(value["profile"])
+                elif value.get("curves"):
+                    curves = value["curves"]
+                    if all(str(getattr(curve, "objectType", "")).endswith("BRepEdge")
+                           for curve in curves):
+                        profile = self.component.createBRepEdgeProfile(_object_collection(curves), True)
+                        sections.append(profile)
+                    else:
+                        sections.append(self._emit_face_from_wires(node, [value])["profile"])
+                elif value.get("entity"):
+                    sections.append(value["entity"])
+            if len(sections) != len(inputs) or len(sections) < 2:
+                raise ValueError("Surface loft requires every native section")
+            feature_input = self.component.features.loftFeatures.createInput(
+                adsk.fusion.FeatureOperations.NewBodyFeatureOperation)
+            feature_input.isSolid = False
+            feature_input.isTangentEdgesMerged = False
+            for section in sections:
+                feature_input.loftSections.add(section)
+            feature = self.component.features.loftFeatures.add(feature_input)
+            if feature.bodies.count != 1 or feature.bodies.item(0).isSolid:
+                raise ValueError("Surface loft did not return one open native sheet")
+            body = feature.bodies.item(0)
+            self.bodies[node["node_id"]] = [body]
+            return dict(sections=inputs, body=body, bodies=[body], sheet=body, feature=feature)
         if op=="fill_holes_rshell" and inputs[0].get("sections"):
             return {"closed_sections":inputs[0]["sections"]}
         if op=="make_solid_from_shell_rsolid" and inputs[0].get("closed_sections"):
@@ -2612,7 +2656,11 @@ class FusionGraphRebuilder:
                         trace["tangent_chain"] = True
                 except RuntimeError:
                     groups = self._edge_components(edges)
-                    if len(groups) == 1:
+                    if len(groups) == 1 and len(edges) > 1:
+                        groups = [[edge] for edge in edges]
+                        if trace is not None:
+                            trace["sequential_edges"] = len(edges)
+                    elif len(groups) == 1:
                         raise
                     # Fusion changes topology after each group. Rebind the
                     # remaining disjoint edges by their original geometry.
@@ -3155,6 +3203,49 @@ class FusionGraphRebuilder:
                 details += "; split check: {}".format(split_error)
             raise GSMMatchError("{}{}".format(match_error, details))
 
+    @staticmethod
+    def _edge_enclosing_candidate(signatures, selector):
+        """Recover a single edge that Fusion lengthened after a prior feature.
+
+        Fusion can extend a straight or circular boundary when a preceding
+        fillet changes the adjoining faces.  The source edge then remains a
+        strict sub-interval of the native edge.  This fallback is deliberately
+        narrow.  It requires one compatible candidate, matching geometry,
+        matching center, and a native bounding box that encloses the source
+        bounding box.  Ambiguous candidates remain rejected by GSM.
+        """
+        if selector.get("kind") != "edge":
+            return None
+        source_box = _gsm_box(selector)
+        source_center = _gsm_center(selector)
+        source_length = selector.get("length")
+        source_geom = _gsm_geom(selector)
+        if not source_box or source_center is None or not source_length or not source_geom:
+            return None
+        scale = _gsm_scale(selector)
+        enclosing = []
+        for edge, signature in signatures:
+            if _gsm_kind(signature) != "edge" or _gsm_geom(signature) != source_geom:
+                continue
+            candidate_box = _gsm_box(signature)
+            candidate_center = _gsm_center(signature)
+            candidate_length = signature.get("length")
+            if not candidate_box or candidate_center is None or not candidate_length:
+                continue
+            if candidate_length + 1e-6 < source_length:
+                continue
+            if any(low > expected_low + 2e-5 * scale or
+                   high < expected_high - 2e-5 * scale
+                   for (low, high), (expected_low, expected_high)
+                   in zip(zip(*candidate_box), zip(*source_box))):
+                continue
+            if math.dist(candidate_center, source_center) > max(2.0, 0.12 * scale):
+                continue
+            enclosing.append((edge, signature))
+        if len(enclosing) != 1:
+            return None
+        return enclosing[0][0]
+
     def _resolve_edges(self, body, selectors, params):
         if not selectors:
             return []
@@ -3176,7 +3267,13 @@ class FusionGraphRebuilder:
                     signatures, selector, "edge", "edge selector {}".format(index)
                 )
             except GSMMatchError as error:
-                failed[index] = error
+                fallback = None
+                if params.get("radius") is not None or params.get("distance") is not None:
+                    fallback = self._edge_enclosing_candidate(signatures, selector)
+                if fallback is not None:
+                    resolved[index] = [fallback]
+                else:
+                    failed[index] = error
         token_to_index = {str(edge.entityToken): index for index, edge in enumerate(all_edges)}
         occupied = {token_to_index[str(edge.entityToken)]
                     for group in resolved.values() for edge in group}
