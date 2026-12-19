@@ -203,6 +203,7 @@ class FusionGraphRebuilder:
             if before == len(self.radius_constraints):
                 break
         self.spline_points = {}
+        self.arc_ends = {}
         self.plane_refs = {}
         self.located = set()
         self.finished_sketches = set()
@@ -220,9 +221,9 @@ class FusionGraphRebuilder:
                       and n["params"].get("sketch")
                       and not (n["params"].get("promotion_map") or {}).get("edges")}
         profiled = {sid for sid, _ in boundaries} - incomplete
-        self.construction_lines = {(n["params"]["sketch_id"], n["params"]["entity_id"])
-                                   for n in nodes if n["op"] == "add_line_rsketch"
-                                   and n["params"]["sketch_id"] in profiled} - boundaries
+        self.guide_curves = {(n["params"]["sketch_id"], n["params"]["entity_id"])
+                             for n in nodes if n["op"] in ("add_line_rsketch", "add_circle_rsketch", "add_arc_rsketch")
+                             and n["params"]["sketch_id"] in profiled} - boundaries
         driven = Counter(n["params"]["sketch_id"] for n in nodes
                          if n["op"].startswith("make_constrain_") and n.get("param_exprs",{}).get("value"))
         driven.update(n["params"]["sketch_id"] for n in nodes
@@ -940,6 +941,9 @@ class FusionGraphRebuilder:
 
     def _profile(self, sketch, params):
         profiles = sketch.profiles
+        if profiles.count == 0 and params.get("inner_profiles"):
+            sketch.parentComponent.parentDesign.computeAll()
+            profiles = sketch.profiles
         if profiles.count == 0:
             if getattr(self, "trace_geometry", False):
                 boundary = []
@@ -949,7 +953,9 @@ class FusionGraphRebuilder:
                     endpoints = [point.geometry.asArray() if point else None
                                  for point in (curve.startSketchPoint, curve.endSketchPoint)]
                     boundary.append((curve.objectType.split("::")[-1], endpoints))
-                self.node_reports.append(dict(id=sketch.name, op="open_profile", boundary_cm=boundary))
+                self.node_reports.append(dict(id=sketch.name, op="open_profile", boundary_cm=boundary,
+                                              message=sketch.errorOrWarningMessage,
+                                              circles=sketch.sketchCurves.sketchCircles.count))
             raise RuntimeError("sketch has no closed profile")
         expected = params.get("profile") or params.get("profile_id")
         loops = (params.get("promotion_map") or {}).get("loops", [])
@@ -1246,7 +1252,7 @@ class FusionGraphRebuilder:
             start = self._point_in_sketch(sketch, p["start"], sketch_id)
             end = self._point_in_sketch(sketch, p["end"], sketch_id)
             line = curves.sketchLines.addByTwoPoints(start, end)
-            if p.get("construction") or (sketch_id, entity_id) in self.construction_lines:
+            if p.get("construction") or (sketch_id, entity_id) in self.guide_curves:
                 line.isConstruction = True
             return {"entity": self._remember(sketch_id, entity_id, line), "sketch": sketch}
         if op == "add_circle_rsketch":
@@ -1254,7 +1260,7 @@ class FusionGraphRebuilder:
                 self.circle_nodes[sketch_id, entity_id] = node
             center = self._point_in_sketch(sketch, p["center"], sketch_id)
             circle = curves.sketchCircles.addByCenterRadius(center, float(solved.get("radius",p["radius"])) / 10.0)
-            if p.get("construction"):
+            if p.get("construction") or (sketch_id, entity_id) in self.guide_curves:
                 circle.isConstruction = True
             return {"entity": self._remember(sketch_id, entity_id, circle), "sketch": sketch}
         if op == "add_arc_rsketch":
@@ -1293,8 +1299,9 @@ class FusionGraphRebuilder:
                         and arc.centerSketchPoint.geometry.distanceTo(center)<1e-7):
                     self._add_constraint_or_implied(node, "coincident", [arc.centerSketchPoint, center_entity], p,
                         lambda: sketch.geometricConstraints.addCoincident(arc.centerSketchPoint, center_entity))
-            if p.get("construction"):
+            if p.get("construction") or (sketch_id, entity_id) in self.guide_curves:
                 arc.isConstruction = True
+            self.arc_ends[sketch_id, entity_id] = {"start": start_entity, "end": end_entity}
             return {"entity": self._remember(sketch_id, entity_id, arc), "sketch": sketch}
         if op == "add_ellipse_rsketch":
             center = self._point_in_sketch(sketch, p["center"], sketch_id)
@@ -1697,8 +1704,24 @@ class FusionGraphRebuilder:
             result = self._add_constraint_or_implied(node, kind, targets, p,
                 lambda: constraints.addPerpendicular(targets[0], targets[1]))
         elif kind == "tangent":
-            result = self._add_constraint_or_implied(node, kind, targets, p,
-                lambda: constraints.addTangent(targets[0], targets[1]))
+            for index, key in enumerate(("at_a", "at_b")):
+                ends = self.arc_ends.get((p["sketch_id"], p["targets"][index]), {})
+                point = ends.get((p.get("metadata") or {}).get(key))
+                arc, line = targets[index], targets[1-index]
+                if not point or not line.objectType.endswith("SketchLine"):
+                    continue
+                if min(point.geometry.distanceTo(q.geometry) for q in
+                       (line.startSketchPoint, line.endSketchPoint)) < 1e-7:
+                    continue
+                # Endpoint tangency specifies direction without closing the gap.
+                radius = sketch.sketchCurves.sketchLines.addByTwoPoints(arc.centerSketchPoint, point)
+                radius.isConstruction = True
+                result = self._add_constraint_or_implied(node, "perpendicular", [radius,line], p,
+                    lambda: constraints.addPerpendicular(radius, line))
+                break
+            else:
+                result = self._add_constraint_or_implied(node, kind, targets, p,
+                    lambda: constraints.addTangent(targets[0], targets[1]))
         elif kind == "equal_length" or kind == "equal_radius":
             result = self._add_constraint_or_implied(node, kind, targets, p,
                 lambda: constraints.addEqual(targets[0], targets[1]))
@@ -3237,6 +3260,16 @@ class FusionGraphRebuilder:
             raise RuntimeError("transform has no body input")
         entities = _object_collection(bodies)
         transform = adsk.core.Matrix3D.create()
+        if (node["op"] == "make_rotate_rshape"
+                and abs(math.remainder(float(p["angle"]), 360.0)) <= 1e-12):
+            # Fusion rejects identity moves. Keep the branch isolated as for
+            # an ordinary rotation, without adding an empty Move feature.
+            if rail or sheet:
+                return dict(inputs[0])
+            copy = self.component.features.copyPasteBodies.add(entities)
+            copies = list(copy.bodies)
+            self.bodies[key] = copies
+            return dict(body=copies[0], bodies=copies, feature=copy, identity_transform=True)
         if node["op"] == "make_translate_rshape":
             vector = p.get("vector", p.get("translation", [0, 0, 0]))
             if math.sqrt(sum(float(value) ** 2 for value in vector)) <= 1e-12:
