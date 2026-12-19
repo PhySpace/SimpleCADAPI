@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def offset_rsolid(solid, amount, openings=(), *, tolerance=0.0001, kind='ARC')
+def offset_rsolid(solid, amount, openings=(), *, tolerance=0.0001, kind='ARC', op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

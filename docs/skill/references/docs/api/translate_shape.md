@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def translate_shape(shape, vector)
+def translate_shape(shape, vector, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/transform.py*

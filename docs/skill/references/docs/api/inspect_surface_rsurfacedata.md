@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def inspect_surface_rsurfacedata(face)
+def inspect_surface_rsurfacedata(face, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

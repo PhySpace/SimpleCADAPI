@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def shell_rsolid(solid, faces_to_remove, thickness, *, result_tag=None, body_faces_tag=None, offset_faces_tag=None, closing_faces_tag=None, wall_edges_tag=None)
+def shell_rsolid(solid, faces_to_remove, thickness, *, result_tag=None, body_faces_tag=None, offset_faces_tag=None, closing_faces_tag=None, wall_edges_tag=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

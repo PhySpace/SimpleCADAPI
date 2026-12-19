@@ -49,6 +49,12 @@ from simplecadapi._cpp import (
 from simplecadapi._glue import names as _glue
 
 TaggedMixin = _glue.TaggedMixin
+OperationHandle = _glue.OperationHandle
+OperationOutputHandle = _glue.OperationOutputHandle
+OperationRoleHandle = _glue.OperationRoleHandle
+OperationResultMixin = _glue.OperationResultMixin
+OperationHandlerMixin = _glue.OperationHandlerMixin
+operation_handle = _glue.operation_handle
 clone_semantic_shape_view = _glue.clone_semantic_shape_view
 use_coordinate_system = _glue.use_coordinate_system
 
@@ -71,6 +77,12 @@ __all__ = [
     "TagProducerKind",
     "TagScope",
     "TaggedMixin",
+    "OperationHandle",
+    "OperationOutputHandle",
+    "OperationRoleHandle",
+    "OperationResultMixin",
+    "OperationHandlerMixin",
+    "operation_handle",
     "TopologyPropagation",
     "Vec3",
     "Vertex",

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def measure_constraint_residual_rconstraintresidual(assembly, constraint_id)
+def measure_constraint_residual_rconstraintresidual(assembly, constraint_id, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

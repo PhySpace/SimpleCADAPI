@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def insert_spline_anchor_rsketch(sketch, spline, at)
+def insert_spline_anchor_rsketch(sketch, spline, at, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

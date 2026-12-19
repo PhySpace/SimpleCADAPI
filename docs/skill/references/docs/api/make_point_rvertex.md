@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_point_rvertex(x, y, z)
+def make_point_rvertex(x, y, z, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

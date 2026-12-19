@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_compound_from_assembly_rcompound(assembly)
+def make_compound_from_assembly_rcompound(assembly, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

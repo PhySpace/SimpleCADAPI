@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_workplane_from_points_rworkplane(a, b, c)
+def make_workplane_from_points_rworkplane(a, b, c, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

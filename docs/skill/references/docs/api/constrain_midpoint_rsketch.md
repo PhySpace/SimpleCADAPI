@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_midpoint_rsketch(sketch, point, line, *, constraint_id=None)
+def constrain_midpoint_rsketch(sketch, point, line, *, constraint_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

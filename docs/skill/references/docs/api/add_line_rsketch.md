@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_line_rsketch(sketch, entity_id, start, end, *, construction=False)
+def add_line_rsketch(sketch, entity_id, start, end, *, construction=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

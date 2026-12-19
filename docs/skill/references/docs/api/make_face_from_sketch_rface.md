@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_face_from_sketch_rface(sketch, profile=0, *, inner_profiles=[], require_fully_constrained=False, strict=True, tolerance=1e-07, max_iterations=80)
+def make_face_from_sketch_rface(sketch, profile=0, *, inner_profiles=[], require_fully_constrained=False, strict=True, tolerance=1e-07, max_iterations=80, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

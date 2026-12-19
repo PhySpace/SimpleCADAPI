@@ -172,10 +172,11 @@ void bind_reactive_graph(py::module_& m) {
                        const py::object& param_exprs, const py::object& inputs, const py::object& context,
                        int output_count, const py::object& semantic_delta, const py::object& topo_delta,
                        const py::object& tags, const py::object& graph_id, const py::object& source,
-                       const py::object& expressions, const py::object& frame) {
+                       const py::object& expressions, const py::object& frame, const std::string& op_id) {
              auto node = std::make_shared<OperationNode>();
              node->node_id = node_id;
              node->op = op;
+             node->op_id = op_id;
              node->params = value_or_empty(params);
              node->param_exprs = value_or_empty(param_exprs);
              node->inputs = nodes_from(inputs);
@@ -206,9 +207,10 @@ void bind_reactive_graph(py::module_& m) {
            py::arg("inputs") = py::none(), py::arg("context") = py::none(), py::arg("output_count") = 1,
            py::arg("semantic_delta") = py::none(), py::arg("topo_delta") = py::none(), py::arg("tags") = py::none(),
            py::arg("graph_id") = py::none(), py::arg("source") = py::none(), py::arg("expressions") = py::none(),
-           py::arg("frame") = py::none())
+           py::arg("frame") = py::none(), py::arg("op_id") = "")
       .def_property_readonly("node_id", [](const OperationNode& n) { return n.node_id; })
       .def_property_readonly("op", [](const OperationNode& n) { return n.op; })
+      .def_property_readonly("op_id", [](const OperationNode& n) { return n.op_id; })
       .def_property_readonly("params", [](const OperationNode& n) { return value_to_python(n.params); })
       .def_property_readonly("param_exprs", [](const OperationNode& n) { return value_to_python(n.param_exprs); })
       .def_property_readonly("inputs",
@@ -299,9 +301,10 @@ void bind_reactive_graph(py::module_& m) {
           [](OperationGraph& g, const std::string& op, const py::object& params, const py::object& param_exprs,
              const py::object& inputs, const py::object& node_id, int output_count, const py::object& context,
              const py::object& tags, const py::object& source, const py::object& expressions, const py::object& frame,
-             const py::object& semantic_delta) {
+             const py::object& semantic_delta, const std::string& op_id) {
             sr::NodeSpec spec;
             spec.op = op;
+            spec.op_id = op_id;
             spec.params = value_or_empty(params);
             spec.param_exprs = value_or_empty(param_exprs);
             spec.inputs = nodes_from(inputs);
@@ -331,7 +334,8 @@ void bind_reactive_graph(py::module_& m) {
           py::arg("op"), py::arg("params") = py::none(), py::arg("param_exprs") = py::none(),
           py::arg("inputs") = py::none(), py::arg("node_id") = py::none(), py::arg("output_count") = 1,
           py::arg("context") = py::none(), py::arg("tags") = py::none(), py::arg("source") = py::none(),
-          py::arg("expressions") = py::none(), py::arg("frame") = py::none(), py::arg("semantic_delta") = py::none())
+          py::arg("expressions") = py::none(), py::arg("frame") = py::none(), py::arg("semantic_delta") = py::none(),
+          py::arg("op_id") = "")
       .def(
           "adopt", [](OperationGraph& g, const py::object& node) { return g.adopt(node_from(node)); }, py::arg("node"))
       .def(

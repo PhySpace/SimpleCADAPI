@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_coincident_rsketch(sketch, a, b, *, constraint_id=None)
+def constrain_coincident_rsketch(sketch, a, b, *, constraint_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_material_rmaterial(material_id, name=None, density=None, density_unit=None, color=None)
+def make_material_rmaterial(material_id, name=None, density=None, density_unit=None, color=None, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

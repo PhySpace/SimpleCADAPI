@@ -36,6 +36,7 @@ struct OpInput {
 
 struct OpRecord {
   std::string op;  // the public operator name: "make_box_rsolid"
+  std::string op_id;  // optional author-facing identity for this operation instance
   Value params;    // JSON-like; numbers are the evaluated values
   // The scalar arguments as given, by parameter name.  Present only for those
   // that were symbolic (Var / Expr): these are what makes replay reactive.

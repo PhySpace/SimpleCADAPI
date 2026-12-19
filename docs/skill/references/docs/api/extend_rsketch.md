@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def extend_rsketch(sketch, entity, end, *, to=None)
+def extend_rsketch(sketch, entity, end, *, to=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

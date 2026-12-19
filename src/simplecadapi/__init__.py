@@ -412,6 +412,14 @@ from simplecadapi._cpp import (
 )
 from .core import TaggedMixin
 from .errors import SimpleCADError
+from .op_handler import (
+    OperationHandle,
+    OperationHandlerMixin,
+    OperationOutputHandle,
+    OperationResultMixin,
+    OperationRoleHandle,
+    operation_handle,
+)
 from simplecadapi._glue.session import GraphSession
 from .operators import render_screenshot_rpath
 from .product.bodies import BodyMass, MassReport, measure_part_mass_rmassreport
@@ -547,6 +555,12 @@ __all__ = [
     "Solid",
     "Compound",
     "AnyShape",
+    "OperationHandle",
+    "OperationHandlerMixin",
+    "OperationOutputHandle",
+    "OperationRoleHandle",
+    "OperationResultMixin",
+    "operation_handle",
     # Curve and surface editing
     "inspect_curve_rcurvedata",
     "inspect_surface_rsurfacedata",

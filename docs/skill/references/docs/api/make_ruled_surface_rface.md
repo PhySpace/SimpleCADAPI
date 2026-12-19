@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_ruled_surface_rface(edge_a, edge_b, *, tag_prefix=None)
+def make_ruled_surface_rface(edge_a, edge_b, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

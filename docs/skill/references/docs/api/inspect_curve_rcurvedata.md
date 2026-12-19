@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def inspect_curve_rcurvedata(edge)
+def inspect_curve_rcurvedata(edge, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def rebuild_surface_rface(face, u_degree=3, v_degree=3, u_pole_count=None, v_pole_count=None, *, tolerance=0.001, tag_prefix=None)
+def rebuild_surface_rface(face, u_degree=3, v_degree=3, u_pole_count=None, v_pole_count=None, *, tolerance=0.001, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

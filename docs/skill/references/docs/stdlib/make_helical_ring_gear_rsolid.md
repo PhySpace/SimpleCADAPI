@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_helical_ring_gear_rsolid(n_teeth, module, pressure_angle=20.0, helix_angle=25.0, gear_height=8.0, rim_thickness=3.0, backlash=0.0, *, addendum_factor=1.0, clearance_factor=0.25)
+def make_helical_ring_gear_rsolid(n_teeth, module, pressure_angle=20.0, helix_angle=25.0, gear_height=8.0, rim_thickness=3.0, backlash=0.0, *, addendum_factor=1.0, clearance_factor=0.25, op_id: Optional[str] = None)
 ```
 
 *Source: std/gear.py*

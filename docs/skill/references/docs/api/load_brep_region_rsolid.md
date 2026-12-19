@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def load_brep_region_rsolid(path, sha256, *, tag_prefix=None)
+def load_brep_region_rsolid(path, sha256, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

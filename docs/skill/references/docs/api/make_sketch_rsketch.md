@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_sketch_rsketch(name=None, *, plane='XY', sketch_id=None)
+def make_sketch_rsketch(name=None, *, plane='XY', sketch_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

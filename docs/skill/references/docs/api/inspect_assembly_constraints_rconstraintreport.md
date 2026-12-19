@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def inspect_assembly_constraints_rconstraintreport(assembly)
+def inspect_assembly_constraints_rconstraintreport(assembly, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

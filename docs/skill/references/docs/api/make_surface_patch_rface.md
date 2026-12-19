@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_surface_patch_rface(boundaries, *, points=[], settings=None, holes=[], tag_prefix=None, strategy_graph_patch=False)
+def make_surface_patch_rface(boundaries, *, points=[], settings=None, holes=[], tag_prefix=None, strategy_graph_patch=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

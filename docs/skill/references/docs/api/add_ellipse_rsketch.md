@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_ellipse_rsketch(sketch, entity_id, center, major_point, minor_point, *, construction=False)
+def add_ellipse_rsketch(sketch, entity_id, center, major_point, minor_point, *, construction=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

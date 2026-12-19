@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_wire_from_sketch_rwire(sketch, profile=0, *, require_fully_constrained=False, strict=True, tolerance=1e-07, max_iterations=80)
+def make_wire_from_sketch_rwire(sketch, profile=0, *, require_fully_constrained=False, strict=True, tolerance=1e-07, max_iterations=80, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

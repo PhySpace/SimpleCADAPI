@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def assign_material_rpart(part, material)
+def assign_material_rpart(part, material, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

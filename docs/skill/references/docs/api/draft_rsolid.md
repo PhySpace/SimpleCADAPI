@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def draft_rsolid(solid, faces_to_draft, angle, plane_origin=(0, 0, 0), plane_normal=(0, 0, 1))
+def draft_rsolid(solid, faces_to_draft, angle, plane_origin=(0, 0, 0), plane_normal=(0, 0, 1), *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

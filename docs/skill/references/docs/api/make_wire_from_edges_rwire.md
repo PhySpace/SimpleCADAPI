@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_wire_from_edges_rwire(edges, *, tag_prefix=None)
+def make_wire_from_edges_rwire(edges, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

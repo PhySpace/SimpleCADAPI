@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_spline_rwire(*, control_points, degree=3, knots=None, multiplicities=None, weights=None, periodic=False)
+def make_spline_rwire(*, control_points, degree=3, knots=None, multiplicities=None, weights=None, periodic=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

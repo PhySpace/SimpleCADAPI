@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def cut_rsolid_list(*solids, skip_non_intersecting=True, tracking_policy='full', clean=True)
+def cut_rsolid_list(*solids, skip_non_intersecting=True, tracking_policy='full', clean=True, op_id: Optional[str] = None)
 ```
 
 *Source: operators/boolean.py*

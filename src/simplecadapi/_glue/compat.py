@@ -151,11 +151,20 @@ def prepare(nat: Any) -> None:
     from . import graph_nodes
 
     graph_nodes.install(nat)
+    from .. import op_handler
+
+    op_handler.install(nat)
     _name_modules(nat)
 
     _register(
         "core",
         TaggedMixin=nat.AnyShape,
+        OperationHandle=op_handler.OperationHandle,
+        OperationOutputHandle=op_handler.OperationOutputHandle,
+        OperationRoleHandle=op_handler.OperationRoleHandle,
+        OperationResultMixin=op_handler.OperationResultMixin,
+        OperationHandlerMixin=op_handler.OperationHandlerMixin,
+        operation_handle=op_handler.operation_handle,
     )
     from . import replay_support
     from .._internal.workspace import diagnostics_dir
@@ -557,7 +566,13 @@ def signature_of(obj: Any) -> Any:
 
 
 _WITH_SIGNATURE: Dict[int, Any] = {}
-_OP_SUFFIXES = ("_rsolid", "_rsolidlist", "_rshell", "_rface", "_rfacelist", "_rpart", "_rworkplane")
+_OP_SUFFIXES = (
+    "_rsolid", "_rsolidlist", "_rshell", "_rface", "_rfacelist", "_rpart", "_rworkplane",
+    "_rselection", "_rsketch", "_rsketchdiff", "_rsketchref", "_rsketchcrossings", "_rsketchprofiles",
+    "_rsketchresult", "_rconstraintreport", "_rconstraintresidual", "_rplacement", "_rmaterial",
+    "_rconnector", "_rconnectorref", "_rscalarlimit", "_rcompound", "_rassembly", "_rvertex", "_redge", "_rwire",
+    "_rwirelist", "_rcurvedata", "_rcurvature", "_rsurfacedata", "_risocurves",
+)
 _SHAPE_FUNCTIONS = frozenset({"translate_shape", "rotate_shape", "mirror_shape", "scale_shape"})
 """Operations that may receive the pieces of a split body (see :mod:`.pieces`)."""
 
@@ -580,11 +595,13 @@ def with_signature(function: Any) -> Any:
         return function
 
     name = getattr(function, "__name__", "")
-    if name.endswith(_OP_SUFFIXES) or name in _SHAPE_FUNCTIONS:
+    is_operation = name.endswith(_OP_SUFFIXES) or name in _SHAPE_FUNCTIONS or name in {
+        "create_rectangle_face", "create_rectangle_wire", "cut_rsolid_list",
+    }
+    if is_operation:
         from .pieces import SPLITS, TAKES_PIECES, Pieces, apply_to_pieces, run_on_pieces
 
-        @functools.wraps(function)
-        def wrapper(*args: Any, **kwargs: Any) -> Any:
+        def execute(*args: Any, **kwargs: Any) -> Any:
             # the pieces of a split body: one operation per piece, unless the operation takes them together
             if any(isinstance(a, Pieces) for a in (*args, *kwargs.values())):
                 if name not in TAKES_PIECES:
@@ -594,12 +611,22 @@ def with_signature(function: Any) -> Any:
                 result = function(*args, **kwargs)
             return Pieces(result) if name in SPLITS and isinstance(result, list) else result
 
+        @functools.wraps(function)
+        def wrapper(*args: Any, **kwargs: Any) -> Any:
+            from ..op_handler import invoke
+
+            return invoke(name, execute, args, kwargs)
+
     else:
 
         @functools.wraps(function)
         def wrapper(*args: Any, **kwargs: Any) -> Any:
             return function(*args, **kwargs)
 
+    if is_operation:
+        from ..op_handler import add_op_id_parameter
+
+        signature = add_op_id_parameter(signature)
     wrapper.__signature__ = signature  # type: ignore[attr-defined]
     _WITH_SIGNATURE[id(function)] = wrapper
     return wrapper

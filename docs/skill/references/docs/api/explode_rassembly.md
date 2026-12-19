@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def explode_rassembly(assembly, factor, *, center=None, axis=None, directions=None, weights=None)
+def explode_rassembly(assembly, factor, *, center=None, axis=None, directions=None, weights=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

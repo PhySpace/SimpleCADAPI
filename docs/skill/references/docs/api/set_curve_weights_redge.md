@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def set_curve_weights_redge(edge, weights, *, tag_prefix=None)
+def set_curve_weights_redge(edge, weights, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

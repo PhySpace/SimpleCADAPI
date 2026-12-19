@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def trim_rsketch(sketch, entity, at, *, against=None)
+def trim_rsketch(sketch, entity, at, *, against=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

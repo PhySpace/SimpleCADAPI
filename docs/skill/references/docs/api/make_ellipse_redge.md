@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_ellipse_redge(center, major_radius, minor_radius, normal=(0, 0, 1), *, major_direction=None, tag_prefix=None)
+def make_ellipse_redge(center, major_radius, minor_radius, normal=(0, 0, 1), *, major_direction=None, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

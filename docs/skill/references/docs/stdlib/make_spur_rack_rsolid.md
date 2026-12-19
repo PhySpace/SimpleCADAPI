@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_spur_rack_rsolid(module, n_teeth=10, pressure_angle=20.0, rack_height=6.0)
+def make_spur_rack_rsolid(module, n_teeth=10, pressure_angle=20.0, rack_height=6.0, *, op_id: Optional[str] = None)
 ```
 
 *Source: std/gear.py*

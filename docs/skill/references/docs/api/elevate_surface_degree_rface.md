@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def elevate_surface_degree_rface(face, u_degree=None, v_degree=None, *, tag_prefix=None)
+def elevate_surface_degree_rface(face, u_degree=None, v_degree=None, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

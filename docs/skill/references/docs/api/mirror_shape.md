@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def mirror_shape(shape, plane_origin, plane_normal)
+def mirror_shape(shape, plane_origin, plane_normal, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/transform.py*

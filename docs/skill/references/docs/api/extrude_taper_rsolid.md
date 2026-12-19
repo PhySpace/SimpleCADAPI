@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def extrude_taper_rsolid(profile, vector, taper, flip_inner=True)
+def extrude_taper_rsolid(profile, vector, taper, flip_inner=True, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

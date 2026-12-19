@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def extrude_until_rsolid(profile, target, direction=(0, 0, 1), until='NEXT')
+def extrude_until_rsolid(profile, target, direction=(0, 0, 1), until='NEXT', *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

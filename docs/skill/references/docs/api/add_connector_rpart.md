@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_connector_rpart(part, connector)
+def add_connector_rpart(part, connector, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

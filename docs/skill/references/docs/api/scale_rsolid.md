@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def scale_rsolid(solid, factors, center=(0, 0, 0))
+def scale_rsolid(solid, factors, center=(0, 0, 0), *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/transform.py*

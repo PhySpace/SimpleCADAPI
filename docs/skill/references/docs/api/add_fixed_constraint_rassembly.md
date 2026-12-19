@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_fixed_constraint_rassembly(assembly, constraint_id, connector_a, connector_b, name=None)
+def add_fixed_constraint_rassembly(assembly, constraint_id, connector_a, connector_b, name=None, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

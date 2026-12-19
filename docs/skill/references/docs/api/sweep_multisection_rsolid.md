@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def sweep_multisection_rsolid(profiles, path, is_frenet=False, binormal=None)
+def sweep_multisection_rsolid(profiles, path, is_frenet=False, binormal=None, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

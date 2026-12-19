@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def fit_point_grid_rface(points, *, tolerance=0.001, degree_min=3, degree_max=8, smoothing=None, tag_prefix=None)
+def fit_point_grid_rface(points, *, tolerance=0.001, degree_min=3, degree_max=8, smoothing=None, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

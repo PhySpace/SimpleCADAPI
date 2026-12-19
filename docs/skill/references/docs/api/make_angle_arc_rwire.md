@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_angle_arc_rwire(center, radius, start_angle, end_angle, normal=(0, 0, 1))
+def make_angle_arc_rwire(center, radius, start_angle, end_angle, normal=(0, 0, 1), *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_minor_radius_rsketch(sketch, ellipse, value, *, constraint_id=None, driving=True)
+def constrain_minor_radius_rsketch(sketch, ellipse, value, *, constraint_id=None, driving=True, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

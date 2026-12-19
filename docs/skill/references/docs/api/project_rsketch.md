@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def project_rsketch(sketch, source, *, entities=None, construction=True)
+def project_rsketch(sketch, source, *, entities=None, construction=True, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

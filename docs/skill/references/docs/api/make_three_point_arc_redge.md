@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_three_point_arc_redge(start, middle, end)
+def make_three_point_arc_redge(start, middle, end, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

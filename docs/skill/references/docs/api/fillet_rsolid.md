@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def fillet_rsolid(solid, edges, radius, *, result_tag=None, generated_faces_tag=None, strategy_auto_y_patch=False)
+def fillet_rsolid(solid, edges, radius, *, result_tag=None, generated_faces_tag=None, strategy_auto_y_patch=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

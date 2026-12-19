@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_point_rsketch(sketch, point_id, x, y)
+def add_point_rsketch(sketch, point_id, x, y, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

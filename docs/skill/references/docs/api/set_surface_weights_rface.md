@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def set_surface_weights_rface(face, weights, *, tag_prefix=None)
+def set_surface_weights_rface(face, weights, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

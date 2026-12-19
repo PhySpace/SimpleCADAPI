@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def apply_tag_rselection(scope, targets, tag, topology_propagation=<LOCAL: 'local'>, lineage_policy=<CONTINUATION_FRAGMENT: 'continuation_fragment'>)
+def apply_tag_rselection(scope, targets, tag, topology_propagation=<LOCAL: 'local'>, lineage_policy=<CONTINUATION_FRAGMENT: 'continuation_fragment'>, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/selection.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def loft_rshell(sections, *, ruled=False, tag_prefix=None, result_tag=None, start_wire_tag=None, end_wire_tag=None, side_faces_tag=None)
+def loft_rshell(sections, *, ruled=False, tag_prefix=None, result_tag=None, start_wire_tag=None, end_wire_tag=None, side_faces_tag=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

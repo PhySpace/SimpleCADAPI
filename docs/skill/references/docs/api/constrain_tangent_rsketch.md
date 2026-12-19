@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_tangent_rsketch(sketch, a, b, *, at_a=None, at_b=None, mode='external', constraint_id=None)
+def constrain_tangent_rsketch(sketch, a, b, *, at_a=None, at_b=None, mode='external', constraint_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

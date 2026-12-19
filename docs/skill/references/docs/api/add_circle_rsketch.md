@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_circle_rsketch(sketch, entity_id, center, radius, *, construction=False)
+def add_circle_rsketch(sketch, entity_id, center, radius, *, construction=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

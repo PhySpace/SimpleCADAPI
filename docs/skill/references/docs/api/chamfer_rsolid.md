@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def chamfer_rsolid(solid, edges, distance, *, angle=None, reference_direction=None, result_tag=None, generated_faces_tag=None)
+def chamfer_rsolid(solid, edges, distance, *, angle=None, reference_direction=None, result_tag=None, generated_faces_tag=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

@@ -329,6 +329,11 @@ void bind_reactive_session(py::module_& m) {
           py::arg("inputs") = py::none(), py::arg("value_output") = true,
           "The next recorded operation also takes these nodes as inputs and (value_output) has one output.")
       .def("_clear_value_op", [](PySession& s) { s.session.clear_value_op(); })
+      .def("_set_next_op_id", [](PySession& s, const std::string& op_id) { s.session.set_next_op_id(op_id); },
+           py::arg("op_id"))
+      .def("_clear_next_op_id", [](PySession& s) { s.session.clear_next_op_id(); })
+      .def("_set_last_op_id", [](PySession& s, const std::string& op_id) { s.session.set_last_op_id(op_id); },
+           py::arg("op_id"))
       .def(
           "validate_graph_ownership",
           [](const PySession& s, const py::object& value) {
@@ -340,9 +345,10 @@ void bind_reactive_session(py::module_& m) {
       .def(
           "record",
           [](PySession& s, const std::string& op, const py::object& params, const py::object& inputs,
-             const py::object& outputs) -> NodePtr {
+             const py::object& outputs, const std::string& op_id) -> NodePtr {
             OpRecord record;
             record.op = op;
+            record.op_id = op_id;
             record.params = Value::object();
             if (!params.is_none()) {
               for (const auto& item : py::cast<py::dict>(params)) {
@@ -372,7 +378,7 @@ void bind_reactive_session(py::module_& m) {
             return s.session.record_node(record, shapes);
           },
           py::arg("op"), py::arg("params") = py::none(), py::kw_only(), py::arg("inputs") = py::none(),
-          py::arg("outputs") = py::none(),
+          py::arg("outputs") = py::none(), py::arg("op_id") = "",
           "Record an operation: params may hold Var / Expr values (the symbolic ones make the node reactive); "
           "inputs are shapes or (shape, role); outputs are the shapes it produced.")
       // ---- variables ----
