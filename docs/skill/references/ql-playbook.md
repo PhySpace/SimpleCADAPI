@@ -76,14 +76,16 @@ around it as shown.
    `scad.explain_tag(face, tag)` shows the binding and what carried it; scope `lineage` is
    the carried part alone, `effective` (default) includes it.
 
-6. **A rule is a query; a particular entity is a reference.** `ql` picks
-   whatever matches a rule; `scad.ref` means *this* face, edge or solid through booleans,
-   blends, copies and edits, e.g.
-   `scad.ref.faces(scad.ref.face("base", "make_box_rsolid", role="box.top"))` or
-   `scad.ref.edge("base", "make_box_rsolid", between=("box.front", "box.top"))`
-   (`scad.ref.of(face, part)` makes one, of a solid too; `scad.ql.ref(r)` uses one in a query).
-   A split or lost reference raises `ElementRefError` with the candidates; never fall back to a
-   geometric window. See `ql-recipes.md` (stable reference).
+6. **Choose what the feature depends on.** Use `ql.from_op(cut.op_handler)` for a direct
+   output. For a persistent reference give the operation an explicit `op_id` and keep the model's
+   graph id across builds. `scad.ref.of(face, part)` follows the picked entity from its birth.
+   To follow a named cut when its tool changes, use
+   `scad.ref.face(op=cut.op_handler, from_input="tool", source_role="cylinder.side")`.
+   When several tools share the role, pass `source=` for the intended tool in place of `source_role=`.
+   A downstream selector can use `ql.ref(r)` or `r.query()`. Inspect `r.resolve(part).lineage`
+   for the recorded steps. `ResolutionPolicy` controls acceptance of fragments and merges.
+   `TagPropagationPolicy` controls labels. An ambiguous anchor needs more evidence even when a
+   consumer can take multiple fragments. See the stable reference examples in `ql-recipes.md`.
 
 ## The selection loop (card before cardinality)
 

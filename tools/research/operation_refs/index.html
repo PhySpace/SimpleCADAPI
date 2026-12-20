@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>拓扑引用实验台 · SimpleCADAPI</title>
+<style>
+:root{--bg:#f3f5f6;--ink:#172838;--muted:#516779;--line:#d7e0e5;--teal:#00695d;--pale:#e1f3ed;--amber:#ad4c17;--mono:Consolas,monospace}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.62 "Segoe UI","Microsoft YaHei",sans-serif}
+main,header>div{width:min(1180px,94%);margin:auto}header{background:#122736;color:white}header>div{display:flex;gap:20px;align-items:center;justify-content:space-between;min-height:60px}
+header strong{font-size:17px;font-weight:600}header small{color:#b8cbd4;font:13px var(--mono)}nav{display:flex;gap:5px}button,select{font:inherit;color:inherit;cursor:pointer}button{background:white;border:1px solid var(--line);border-radius:8px;padding:7px 14px;font-size:14px}
+button:hover{border-color:var(--teal)}button[aria-pressed=true]{border-color:var(--teal);background:var(--teal);color:white}nav button,nav button[aria-pressed=true]{border:0;background:transparent;color:#c1d3dc;border-radius:0;padding:17px 13px 14px;border-bottom:3px solid transparent}nav button[aria-pressed=true]{color:#fff;border-color:#77e3bd}
+button:focus-visible,select:focus-visible{outline:3px solid #dda956;outline-offset:3px}
+h1{font-weight:650;margin:25px 0 4px;font-size:clamp(24px,3vw,33px);letter-spacing:-.02em;line-height:1.4}p{margin:5px 0 10px}h2{font-size:16px;margin:0 0 10px;font-weight:650}h3{font-size:14px;margin:12px 0 4px}#intro{color:var(--muted)}.bar{display:flex;flex-wrap:wrap;gap:7px;margin:16px 0}.grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}section{border:1px solid var(--line);background:white;border-radius:14px;min-width:0;padding:19px 22px}
+.meta,footer{font-size:13px;color:var(--muted)}.row{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.row h2{margin-bottom:0}code,pre,.metric{font-family:var(--mono);font-size:14px}pre{background:#152b3a;color:#ddf4ed;border-radius:9px;padding:13px 15px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0 14px}
+svg{width:100%;max-height:267px;display:block;margin:10px auto 13px;background-image:radial-gradient(#d5e1e5 .9px,transparent .9px);background-size:13px 13px;background-color:#f7fafb;border-radius:9px}svg text{font:15px var(--mono);fill:#355362;text-anchor:middle}svg .chosen{font-weight:bold;fill:var(--teal)}
+.chosen{color:var(--teal);font-weight:600}.warn{color:var(--amber)}.readout{display:grid;grid-template-columns:1fr auto auto;gap:9px;align-items:center;text-align:left;width:100%;padding:10px 12px;margin-top:7px}.readout[aria-pressed=true]{color:var(--ink);background:var(--pale)}.readout .metric{min-width:77px;text-align:right}.flag{font:13px var(--mono);background:#eff4f6;padding:3px 8px;border-radius:5px;color:#365267}.flag.lost,.bad{background:#fff0e4;color:var(--amber)}
+.callout.bad{background:#fff0e4;border-left-color:var(--amber)}.callout{font-size:14px;padding:10px 13px;background:var(--pale);border-left:3px solid var(--teal);margin-top:13px;line-height:1.7}.bad{border-color:var(--amber)}.step{padding:9px 0;border-bottom:1px solid #e4ebed}.step code{color:#225464}.step .meta{line-height:1.8}.fact{display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-bottom:1px solid #e4ebed;padding:10px 0}.fact b{font-family:var(--mono);font-size:16px}select{padding:5px 7px;max-width:100%;border:1px solid var(--line);background:white;border-radius:6px;font-family:var(--mono);font-size:14px}details{margin-top:13px}summary{font-size:14px;color:var(--teal);cursor:pointer}details pre{font-size:13px;background:#eef4f5;color:#284555}
+footer{display:flex;justify-content:space-between;gap:8px;padding:15px 0 26px;flex-wrap:wrap}.caption{font-size:13px;line-height:1.7;color:var(--muted);margin:8px 0 0}
+@media(max-width:860px){.grid{grid-template-columns:1fr}header>div{flex-wrap:wrap;gap:0;padding-top:10px}header small{display:none}nav button{padding:9px 10px}section{padding:16px}button{padding:6px 10px}.bar{gap:6px}.readout{gap:5px;padding:8px}.readout .metric{min-width:48px}svg text{font-size:17px}}
+</style>
+<header><div><strong>SimpleCADAPI　/　拓扑引用实验台</strong><nav aria-label="实验"><button data-mode="ports">01　双孔与操作身份</button><button data-mode="plate">02　分片与合并</button></nav><small>feat/ophandler</small></div></header>
+<main><h1 id="title"></h1><p id="intro"></p><div class="bar" id="edits" role="group" aria-label="模型改动"></div>
+<div class="grid"><section id="model"></section><section id="inspector" aria-live="polite"></section></div>
+<footer><span>示意图按实测尺寸绘制，单位为 mm。数据来自本地 SDK，切换时读取离线快照。</span><span>capture.py　/　GraphSession　/　OCCT</span></footer></main>
+<script type="application/json" id="measurements">
+{"ports":{"code":["scad.ref.face('block', 'make_cylinder_rsolid', role='cylinder.side', digest='1d7222701f4a2458', guard=('CYLINDER', (-10, 0, 5), 125.664, (1, 0, 0)))","scad.ref.face(op_id='inlet.tool', graph_id='ports', op='make_cylinder_rsolid', role='cylinder.side', guard=('CYLINDER', (-10, 0, 5), 125.664, (1, 0, 0)))","scad.ref.face(op_id='inlet.cut', graph_id='ports', op='make_cut_rsolid', from_input='tool', source_role='cylinder.side')"],"initial":{"steps":[{"cut":"inlet.cut","node":"block_node_00000004","tool":"inlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"},{"cut":"outlet.cut","node":"block_node_00000005","tool":"outlet.tool","parent":"face_face_0","child":"face_face_7","event":"modified","derivation":"fragment"}],"hits":[{"status":"ok","reason":null,"x":-10,"hops":["inlet.cut","outlet.cut"]},{"status":"ok","reason":null,"x":-10,"hops":["inlet.cut","outlet.cut"]},{"status":"ok","reason":null,"x":-10,"hops":["outlet.cut"]}],"holes":[-10,10],"direct":0},"swap":{"steps":[{"cut":"inlet.cut","node":"block_node_00000004","tool":"inlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"},{"cut":"outlet.cut","node":"block_node_00000005","tool":"outlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"}],"hits":[{"status":"ok","reason":null,"x":-10,"hops":["outlet.cut"]},{"status":"ok","reason":null,"x":10,"hops":["inlet.cut","outlet.cut"]},{"status":"ok","reason":null,"x":10,"hops":["outlet.cut"]}],"holes":[-10,10],"direct":0},"change":{"steps":[{"cut":"inlet.cut","node":"block_node_00000004","tool":"outlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"},{"cut":"outlet.cut","node":"block_node_00000005","tool":"inlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"}],"hits":[{"status":"ok","reason":null,"x":-10,"hops":["outlet.cut"]},{"status":"ok","reason":null,"x":-10,"hops":["outlet.cut"]},{"status":"ok","reason":null,"x":10,"hops":["outlet.cut"]}],"holes":[-10,10],"direct":0},"suppress":{"steps":[{"cut":"outlet.cut","node":"block_node_00000004","tool":"outlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"}],"hits":[{"status":"ok","reason":null,"x":10,"hops":["outlet.cut"]},{"status":"lost","reason":"anchor_missing","x":null,"hops":[]},{"status":"lost","reason":"anchor_missing","x":null,"hops":[]}],"holes":[10],"direct":0},"reuse":{"steps":[{"cut":"outlet.cut","node":"block_node_00000004","tool":"inlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"}],"hits":[{"status":"ok","reason":null,"x":-10,"hops":["outlet.cut"]},{"status":"ok","reason":null,"x":-10,"hops":["outlet.cut"]},{"status":"lost","reason":"anchor_missing","x":null,"hops":[]}],"holes":[-10],"direct":0},"order":{"steps":[{"cut":"outlet.cut","node":"block_node_00000005","tool":"outlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"},{"cut":"inlet.cut","node":"block_node_00000006","tool":"inlet.tool","parent":"face_face_0","child":"face_face_6","event":"modified","derivation":"fragment"}],"hits":[{"status":"ok","reason":null,"x":-10,"hops":["inlet.cut"]},{"status":"ok","reason":null,"x":-10,"hops":["inlet.cut"]},{"status":"ok","reason":null,"x":-10,"hops":[]}],"holes":[-10,10],"direct":8}},"plate":{"original":{"facts":{"status":"ok","areas":[800],"merged":false,"contact":800,"offset":10,"hops":["mark"]},"tags":{"none":1,"continuation":1,"continuation_fragment":1}},"split":{"facts":{"status":"split","areas":[360,360],"merged":false,"contact":720,"offset":10,"hops":["mark","split"]},"tags":{"none":0,"continuation":0,"continuation_fragment":2}},"union":{"facts":{"status":"merged","areas":[1100],"merged":true,"contact":"merge_rejected","offset":10,"hops":["mark","extend"]},"tags":{"none":0,"continuation":0,"continuation_fragment":1}},"again":{"facts":{"status":"split","areas":[360,660],"merged":true,"contact":"merge_rejected","offset":10,"hops":["mark","extend","split.again"]},"tags":{"none":0,"continuation":0,"continuation_fragment":2}}}}
+</script>
+<script>
+const $ = id => document.getElementById(id)
+const data = JSON.parse($('measurements').textContent)
+const names = {
+  ports: {initial:'原始模型',swap:'交换孔位',change:'交换刀具',suppress:'抑制入口切削',reuse:'出口复用入口刀具',order:'插入操作并反转顺序'},
+  plate: {original:'原始顶面',split:'开槽',union:'合并扩面',again:'先合并再开槽'}
+}
+const notes = {
+  initial:'起初入口位于左侧。三条引用都指向左孔，单看这次选择无法推断需要跟随什么。',
+  swap:'两个等径孔互换位置，最终几何相同。旧引用仍选左孔，入口已移到右侧。',
+  change:'两次切削互换刀具。入口刀具切出了左孔，入口切削使用另一把刀具切出了右孔。',
+  suppress:'入口切削被抑制，仅剩出口。旧引用命中幸存的出口壁，具名引用会报告缺失。',
+  reuse:'入口切削被抑制，出口借用了入口刀具。刀具仍有后代，入口切削已经不存在。',
+  order:'插入一个无关操作并调换两次切削的次序。运行时节点编号发生变化，入口仍是左孔。'
+}
+const labels = ['旧引用 · 特征与参数','跟随刀具 · inlet.tool','跟随切削 · inlet.cut']
+let mode = 'ports', edit = 'swap', pick = 2, propagation = 'continuation_fragment'
+const mm = x => x === null ? '无匹配' : `${x > 0 ? '+' : '−'}${Math.abs(x)} mm`
+const status = value => `<span class="flag ${value}">${value}</span>`
+const line = (label,value,warn=false) => `<div class="fact"><span>${label}</span><b class="${warn?'warn':'chosen'}">${value}</b></div>`
+const caption = (text,bad=false) => `<div class="callout${bad?' bad':''}">${text}</div>`
+const step = (name,extra) => `<div class="step"><strong>${name}</strong><div class="meta">${extra}</div></div>`
+function render(){
+  const ports = mode==='ports'
+  document.querySelectorAll('[data-mode]').forEach(b => b.setAttribute('aria-pressed',b.dataset.mode===mode))
+  $('title').textContent = ports ? '两个孔看起来一样，哪一个是入口？' : '同一张顶面，接触区和支撑平面能否继续用？'
+  $('intro').textContent = ports ? '选择一次模型改动，再点下方三条引用。绿色圆环标出该引用在重建后的命中位置。' : '切换加工步骤，比较拓扑记录与下游判断。在右侧切换标签传播规则，观察标签覆盖的变化。'
+  $('edits').innerHTML = Object.entries(names[mode]).map(([key,name])=>`<button data-edit="${key}" aria-pressed="${key===edit}">${name}</button>`).join('')
+  if(ports) showPorts(); else showPlate()
+}
+function showPorts(){
+  const d = data.ports[edit], hit = d.hits[pick], inlet = d.hits[2].x
+  const rings = d.holes.map(x=>{
+    const chosen = x===hit.x, color = chosen?'#007e68':'#5b7787'
+    return `<g transform="translate(${250+x*9},115)">
+      ${chosen?'<circle r="26" stroke="#0c856b" stroke-width="1.5" stroke-dasharray="3 3" fill="#87debf"/>':''}
+      <circle r="18" fill="white" stroke-width="${chosen?4:2}" stroke="${color}"/>
+      <path d="M-32 0H32 M0 -32V32" stroke="#4c7385" stroke-dasharray="8 3 2 3"/>
+      <text y="-45" class="${chosen?'chosen':''}">${x===inlet?'inlet.cut':'outlet.cut'}</text>
+      <text y="53">${mm(x)}</text></g>`
+  }).join('')
+  $('model').innerHTML = `<div class="row"><h2>模型俯视图</h2><span class="meta">40 × 20 × 10　孔径 Ø4</span></div>
+    <svg viewBox="0 0 500 230" role="img" aria-label="${hit.x===null?'当前引用没有命中':'当前命中 '+mm(hit.x)}">
+    <rect x="70" y="25" width="360" height="180" rx="1" stroke="#3c5867" stroke-width="1.8" fill="#e3edf1"/>
+    <path d="M250 12V216" stroke="#8ea2aa" stroke-dasharray="10 5"/>${rings}</svg>
+    <div class="row"><h2>持久引用</h2><span class="meta">状态　/　孔心 X</span></div>
+    ${d.hits.map((h,i)=>`<button class="readout" data-pick="${i}" aria-pressed="${i===pick}"><span>${labels[i]}</span>${status(h.status)}<span class="metric">${mm(h.x)}</span></button>`).join('')}
+    ${caption(notes[edit],pick===0 && (edit==='swap'||edit==='suppress'))}`
+  const code = ["# 原始图没有显式 op_id\nr = scad.ref.of(wall, part)","# inlet.tool 是原始孔壁的出生操作\nr = scad.ref.of(wall, part)",`r = scad.ref.face(\n    op=cut.op_handler, from_input="tool",\n    source_role="cylinder.side"\n)`][pick]
+  const evidence = d.steps.map(e=>step(`<code>${e.tool}</code> → <code>${e.cut}</code>`,
+    `${e.node}　·　${e.event} / ${e.derivation}<br>tool　${e.parent} → ${e.child}`)).join('')
+  const path = hit.reason || (hit.hops.length ? hit.hops.join(' → ') : '锚点就在最终操作上')
+  $('inspector').innerHTML = `<div class="row"><h2>${labels[pick]}</h2>${status(hit.status)}</div>
+    <pre>${code}\nresult = r.resolve(rebuilt)</pre>
+    <h3>切削时记录的 TopoDelta</h3><div class="meta">每行取自一个 OperationNode。两端的 TopoRef 各自用节点、输出槽和局部面编号定位。</div>
+    ${evidence}<h3>从锚点继续追踪的操作</h3><code class="${hit.reason?'warn':'chosen'}">${path}</code>
+    <p class="caption">${hit.reason?'目标图缺少这个锚点，解析停止。':pick===2?'引用先用 tool 的父面关系定位切削结果，随后只遍历下游历史。':'引用从刀具侧面出发，沿父子面关系追踪到最终零件。'}</p>
+    <details><summary>查看保存的 ElementRef 和直接查询</summary><pre>${data.ports.code[pick]}</pre>
+    <code>ql.faces().where(ql.from_op(cut.op_handler))</code> 在最终零件上命中 ${d.direct} 张面。它只匹配入口切削的直接输出。Shape 暴露的 op_handler 从操作节点读取身份。要追踪孔壁，用 <code>ql.ref(r)</code>。</details>`
+}
+function showPlate(){
+  const d = data.plate[edit], f = d.facts, split = f.status==='split', width = f.merged?440:320, sx=(500-width)/2
+  const tiles = split ? [[0,144],[176,width-176]] : [[0,width]]
+  const faces = tiles.map(([x,w])=>`<rect x="${x}" width="${w}" height="160" fill="#b7e4d6" stroke="#007963" stroke-width="1.6"/>
+    <text x="${x + (f.merged && x > 0 ? (320-x)/2 : w/2)}" y="85" class="chosen">${w/8*20} mm²</text>`).join('')
+  const rejected = f.contact==='merge_rejected'
+  $('model').innerHTML = `<div class="row"><h2>顶面上的存活区域</h2>${status(f.status)}</div>
+    <svg viewBox="0 0 500 230" role="img" aria-label="存活面面积 ${f.areas.join(' 和 ')} 平方毫米"><g transform="translate(${sx},30)">
+    <rect width="${width}" height="160" fill="#698291"/>${faces}
+    ${f.merged?'<path d="M320 -8V167" stroke="#914420" stroke-width="2" stroke-dasharray="5 4"/><text x="320" y="185">原右边界</text>':''}</g></svg>
+    <h2>拓扑历史　<code>result.lineage</code></h2><code>${f.hops.join(' → ')}</code>
+    ${line('存活面面积合计',f.areas.reduce((a,b)=>a+b,0)+' mm²')}${line('路径中发生过合并',String(f.merged),f.merged)}
+    ${caption(rejected?'扩面引入了原接触区以外的材料。即使最终状态变成 split，路径中的合并证据仍然保留。':split?'开槽移除了 80 mm²。两片面有共同的支撑平面，接触区可以同时采用这两片。':'同一个顶面在这里既是接触区，也是支撑平面的来源。')}`
+  $('inspector').innerHTML = `<h2>下游如何使用同一个引用</h2>
+    <pre>top = scad.ref.face(\n    op=stock.op_handler, role="box.top"\n)\ncontact = scad.ResolutionPolicy(\n    split="all", merge="reject"\n)</pre>
+    ${line('单张面 · top.one',split?'需要选片':'可用',split)}
+    ${line('接触区 · top.all',rejected?'merge_rejected':f.contact+' mm²',rejected)}
+    ${line('支撑平面 · support_plane','Z = '+f.offset+' mm')}
+    <p class="caption">单张面沿用默认策略，允许合并。接触区传入上面的 contact。支撑平面检查共面与法向，只返回法向和有向偏距。</p>
+    <h3>独立设置 TagPropagationPolicy</h3>
+    <div class="row"><label for="history">history</label><select id="history">${Object.keys(d.tags).map(v=>`<option ${v===propagation?'selected':''}>${v}</option>`).join('')}</select></div>
+    ${line('seat 或 seat.* 标签命中',d.tags[propagation]+' 张面')}<p class="caption">此处只改变标签跨操作传播的规则。左边的拓扑事实与上面的三个判断保持相同。</p>`
+  $('history').onchange = e=>{propagation=e.target.value;showPlate();$('history').focus({preventScroll:true})}
+}
+document.addEventListener('click',e=>{
+  const b = e.target.closest('button'); if(!b) return
+  const k = b.dataset
+  if(k.mode){mode=k.mode;edit=mode==='ports'?'swap':'split'}
+  if(k.edit) edit=k.edit
+  if(k.pick !== undefined) pick=Number(k.pick)
+  render()
+  if(k.pick!==undefined||k.edit)document.querySelector(k.edit?`[data-edit="${edit}"]`:`[data-pick="${pick}"]`).focus({preventScroll:true})
+})
+render()
+</script>
+</html>

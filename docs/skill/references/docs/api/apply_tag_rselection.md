@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def apply_tag_rselection(scope, targets, tag, topology_propagation=<LOCAL: 'local'>, lineage_policy=<CONTINUATION_FRAGMENT: 'continuation_fragment'>, *, op_id: Optional[str] = None)
+def apply_tag_rselection(scope, targets, tag, topology_propagation=<LOCAL: 'local'>, lineage_policy=<CONTINUATION_FRAGMENT: 'continuation_fragment'>, *, propagation=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/selection.py*
@@ -44,13 +44,17 @@ later. The body of a Part is named with ``set_body_appearance_rpart(part, name=.
 
 - **Description**: ``"local"`` tags the targets only; ``"downward"`` also their edges and vertices.
 
+### propagation
+
+- **Description**: A TagPropagationPolicy(containment=..., history=...) for this assignment. Omit the two legacy arguments when providing it.
+
 ### lineage_policy
 
-- **Description**: How the tag follows the targets through later operations
+- **Description**: Legacy history setting. The default ``"continuation_fragment"`` keeps the tag on continued faces. Fragments carry numbered names such as ``<tag>.split1``. See ``list_tag_splits``.
 
-### (default ``"continuation_fragment"``
+### op_id
 
-- **Description**: kept on continued faces; the pieces of a split face carry ``<tag>.split1`` .. ``<tag>.split<n>`` instead, see ``list_tag_splits``).
+- **Description**: Optional operation id within this model graph.
 
 ## Returns
 

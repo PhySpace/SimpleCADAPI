@@ -1,5 +1,7 @@
 # Operation identity and semantic result handles
 
+> Update, 2026-12-20. The [operation reference decision](operation-anchored-references.md) extends this contract with graph-scoped rebinding, persistent input contributions and consumer policies.
+
 Decision record for branch `feat/ophandler` (2026-12-20).
 
 ## Problem

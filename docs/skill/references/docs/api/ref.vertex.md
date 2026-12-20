@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def ref.vertex(feature: str, op: str, *, role: Optional[str] = None, ordinal: int = 0, topo: Optional[str] = None, occurrence: int = 0, slot: int = 0, piece: Optional[int] = None, guard: Optional[Guard] = None, digest: Optional[str] = None, naming: int = 1) -> ElementRef
+def ref.vertex(feature: str = '', op: Operation = '', *, op_id: Optional[str] = None, graph_id: Optional[str] = None, from_input: Optional[str] = None, source_role: Optional[str] = None, source: Optional[ElementRef] = None, role: Optional[str] = None, ordinal: Optional[int] = None, topo: Optional[str] = None, occurrence: int = 0, slot: Optional[int] = None, piece: Optional[int] = None, guard: Optional[Guard] = None, digest: Optional[str] = None, naming: int = 1) -> ElementRef
 ```
 
 *Source: ref.py*

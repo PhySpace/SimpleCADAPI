@@ -16,6 +16,6 @@ def from_op(handle=None, graph_id: 'str' = '', node_id: 'str' = '', output_slot=
 
 Match topology directly produced by an operation handle or operation id.
 
-``OperationHandle`` carries the graph and node identity, so callers normally
-write ``ql.from_op(result.op_handler)``.  A plain string remains supported
-for graph-level tooling and may be narrowed with ``graph_id`` or ``node_id``.
+``ql.from_op(result.op_handler)`` scopes explicit ids by graph across rebuilds.
+Automatic ids keep the original node restriction. A plain string may be narrowed
+with ``graph_id`` or ``node_id``. Use ``ql.ref`` to follow an element downstream.

@@ -14,17 +14,18 @@ def ref.of(entity: Any, shape: Any, *, follow: Follow = 'identity', guard: bool 
 
 ## Description
 
-The stable reference of *entity*, a face, edge or vertex of *shape* (or of a shape *shape* descends from).
+Capture the birth of a face, edge, vertex or solid in recorded topology history.
 
-The entity is traced back through the recorded history to where it was born, so a face picked on the finished
-part is named by the box or extrusion that made it, not by the fillet that last trimmed it.  An edge is named by
-the two faces it lies between when that names it in *shape* (``between=``), else by its own birth.
+A picked hole wall can trace back to its cylinder tool. Use ``ref.face(op=cut.op_handler,
+from_input="tool", source_role="cylinder.side")`` to follow the cut when the tool changes.
+An explicit id on the producer anchors the reference in its model graph across rebuilds.
+An edge uses its incident faces when they identify it, and its own birth otherwise.
 
 ## Parameters
 
 ### entity
 
-- **Description**: The picked face / edge / vertex.
+- **Description**: The picked face, edge, vertex or solid.
 
 ### shape
 

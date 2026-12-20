@@ -43,9 +43,33 @@ unchanged plate faces. Storing a second independently updated history risks disa
 kernel evidence. Driving reference acceptance from tag settings would make removing a label change
 what geometry a downstream feature consumes.
 
+## Using the implementation
+
+See the [executable examples](../docs/skill/references/ql-recipes.md#stable-references-across-rebuilds)
+and [offline walkthrough](../tools/research/operation_refs/index.html). Run
+`python tools/research/operation_refs/capture.py` with the built SDK to refresh the measurements.
+The comparison evaluates an existing v1 pick and two explicit dependencies against the same six builds.
+`test/test_operation_references.py` also checks all 32 combinations of reversing tool position,
+swapping the cutter assignment, suppressing the inlet cut, reversing the cut order and inserting an
+unrelated operation. A single cut with two tools needs a source identifying the intended contribution.
+
+The native walk records a named step's `op_id` in the hop. A missing positional target produces
+`lost` with `target_missing`. `anchor_ambiguous` means the initial question has multiple answers.
+A `split` means there was a definite anchor with multiple descendants. Accepting all fragments
+only applies to the latter. An earlier merge remains visible to consumers through `lineage.merged`.
+`ResolutionPolicy` belongs to the consuming query. The default record stays unchanged. The optional
+policy travels beside the reference in a query, including through export and replay.
+
+The wrappers handle `op_id` before dispatch to C++. The SDK catalog therefore reads the geometry
+types from the native binding and the extra keyword from each wrapper's public signature. It reports
+the tag propagation parameter separately. No extra parameter is implied on an unwrapped callable.
+
 ## Commit series
 
 - DECISION: Separate node output addresses and tag propagation from topology history
 - DECISION: Rebind named topology references at the operation and its input witnesses
 - DECISION: Let consumers choose split and merge acceptance independently of history
+- DECISION: Expose named history steps and report missing output topology as lost
+- DECISION: Expose operation identity and propagation in the SDK catalog
+- DECISION: Check the public operation contract and disambiguate two tools at one cut
 - DECISION: Exercise operation references and document their limits across rebuilds
