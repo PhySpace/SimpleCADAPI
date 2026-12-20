@@ -602,6 +602,9 @@ def with_signature(function: Any) -> Any:
         from .pieces import SPLITS, TAKES_PIECES, Pieces, apply_to_pieces, run_on_pieces
 
         def execute(*args: Any, **kwargs: Any) -> Any:
+            if name == "apply_tag_rselection" and kwargs.get("propagation") is not None:
+                if len(args) > 3 or "topology_propagation" in kwargs or "lineage_policy" in kwargs:
+                    raise TypeError("use propagation alone or the legacy topology_propagation and lineage_policy arguments")
             # the pieces of a split body: one operation per piece, unless the operation takes them together
             if any(isinstance(a, Pieces) for a in (*args, *kwargs.values())):
                 if name not in TAKES_PIECES:

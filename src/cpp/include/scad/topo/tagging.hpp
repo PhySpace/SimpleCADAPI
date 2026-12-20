@@ -27,9 +27,13 @@ inline constexpr std::string_view kTagBindingSchemaVersion = "1.0";
 // serialized form and by the Python layer.
 // ---------------------------------------------------------------------------
 enum class TagScope { Local, Inherited, Effective, Lineage };
-enum class TopologyPropagation { Local, Downward };
-enum class LineagePolicy { None, Continuation, ContinuationFragment, Explicit };
-enum class LineageDerivation { Continuation, Fragment, Merge, Intersection, Boundary, Replacement };
+enum class ContainmentPropagation { Local, Downward };
+enum class HistoryPropagation { None, Continuation, ContinuationFragment, Explicit };
+enum class DerivationKind { Continuation, Fragment, Merge, Intersection, Boundary, Replacement };
+// Keep the public 1.0 spellings for existing source and serialized bindings.
+using TopologyPropagation = ContainmentPropagation;
+using LineagePolicy = HistoryPropagation;
+using LineageDerivation = DerivationKind;
 enum class TagAttachment : std::uint8_t { Local, Inherited, EffectiveLegacy };
 enum class TagProducerKind { UserOperation, AutoRule, ImportedSidecar, LegacyImport };
 enum class TagTargetKind { SelectionQuery, ScopeRoot, ExplicitRefs, LegacyEffective };
@@ -93,12 +97,16 @@ struct TagTarget {
   Value to_value() const;
 };
 
-struct TagPropagation {
+// The two axes are independent. Keep the storage names used in 1.0 aggregate initializers.
+struct TagPropagationPolicy {
   TopologyPropagation topology = TopologyPropagation::Local;
   LineagePolicy lineage = LineagePolicy::ContinuationFragment;
   std::vector<LineageDerivation> explicit_derivations;  // only with LineagePolicy::Explicit
+  ContainmentPropagation containment() const noexcept { return topology; }
+  HistoryPropagation history() const noexcept { return lineage; }
   Value to_value() const;
 };
+using TagPropagation = TagPropagationPolicy;
 
 struct TagEvidence {
   TagEvidenceKind kind = TagEvidenceKind::UserAssertion;
@@ -112,7 +120,7 @@ struct TagBindingPolicy {
   TagProducer producer;
   TagBindingScope scope;
   TagTarget target;
-  TagPropagation propagation;
+  TagPropagationPolicy propagation;
   Symbol schema_version{kTagBindingSchemaVersion};
 };
 

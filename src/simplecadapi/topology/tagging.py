@@ -63,7 +63,20 @@ TopologyPropagation = _ns.TopologyPropagation
 UnsupportedQueryCapabilityError = _ns.UnsupportedQueryCapabilityError
 VALID_TAG_SCOPES = _ns.VALID_TAG_SCOPES
 
+# Public terminology for the two independent propagation axes. These are identical types so
+# existing bindings, enum comparisons and schema 1.0 payloads continue to work.
+TagPropagationPolicy = TagPropagation
+ContainmentPropagation = TopologyPropagation
+HistoryPropagation = LineagePolicy
+DerivationKind = LineageDerivation
+history_propagation_allows = lineage_policy_allows
+
 __all__ = [
+    "TagPropagationPolicy",
+    "ContainmentPropagation",
+    "HistoryPropagation",
+    "DerivationKind",
+    "history_propagation_allows",
     "Attachment",
     "BindingScope",
     "Certainty",

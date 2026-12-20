@@ -455,6 +455,7 @@ TagBinding make_tag_binding(const std::string& normalized, TopologyPropagation t
   binding.policy.mut().target = std::move(target);
   binding.policy.mut().propagation.topology = topology;
   binding.policy.mut().propagation.lineage = lineage;
+  binding.policy.mut().propagation.explicit_derivations = options.explicit_derivations;
   binding.evidence.mut().kind = TagEvidenceKind::QueryExecution;
   binding.evidence.mut().data.set("authoring_source", options.authoring_source);
   binding.evidence.mut().data.set("selected_count", static_cast<std::int64_t>(selected_count));

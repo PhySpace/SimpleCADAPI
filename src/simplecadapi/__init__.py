@@ -410,6 +410,7 @@ from simplecadapi._cpp import (
     Vertex,
     Wire,
 )
+from .topology.tagging import ContainmentPropagation, DerivationKind, HistoryPropagation, TagPropagationPolicy
 from .core import TaggedMixin
 from .errors import SimpleCADError
 from .op_handler import (
@@ -908,6 +909,10 @@ __all__ = [
     "register_sketch_solver_backend",
     "set_default_sketch_solver_backend",
     "sketch_solver_backend",
+    "TagPropagationPolicy",
+    "ContainmentPropagation",
+    "HistoryPropagation",
+    "DerivationKind",
     "LineageDerivation",
     "LineagePolicy",
     "TagAttachment",

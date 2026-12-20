@@ -18,16 +18,12 @@
 #include "scad/core/scalar.hpp"
 #include "scad/core/value.hpp"
 #include "scad/topo/delta.hpp"
+#include "scad/topo/node_output_ref.hpp"
 #include "scad/topo/shape.hpp"
 
 namespace scad {
 
-// The node a value that is not a shape (a Sketch, a Part, ...) was made by.
-struct ValueLineage {
-  std::string graph_id;
-  std::string node_id;
-  int output_slot = 0;
-};
+using ValueLineage = NodeOutputRef;  // Compatibility spelling.
 
 struct OpInput {
   Shape shape;
@@ -43,7 +39,7 @@ struct OpRecord {
   std::vector<std::pair<std::string, Scalar>> symbolic;
   std::vector<OpInput> inputs;
   // Inputs that are values, not shapes (the Sketch a face is promoted from), by the lineage they carry.
-  std::vector<ValueLineage> value_inputs;
+  std::vector<NodeOutputRef> value_inputs;
   std::optional<TopoDelta> delta;
   std::optional<SemanticDelta> semantic_delta;
   // The node id obtained from Recorder::reserve_node, for operations whose payload

@@ -328,6 +328,13 @@ void bind_records(py::module_& m) {
           }),
           py::arg("topology") = TopologyPropagation::Local, py::arg("lineage") = LineagePolicy::ContinuationFragment,
           py::arg("explicit_derivations") = py::tuple())
+      .def(py::init([](ContainmentPropagation containment, HistoryPropagation history,
+                       std::vector<DerivationKind> derivations) {
+             return checked(TagPropagationPolicy{containment, history, std::move(derivations)});
+           }), py::kw_only(), py::arg("containment") = ContainmentPropagation::Local,
+           py::arg("history") = HistoryPropagation::ContinuationFragment, py::arg("explicit_derivations") = py::tuple())
+      .def_property_readonly("containment", &TagPropagationPolicy::containment)
+      .def_property_readonly("history", &TagPropagationPolicy::history)
       .def_property_readonly("topology", [](const TagPropagation& p) { return p.topology; })
       .def_property_readonly("lineage", [](const TagPropagation& p) { return p.lineage; })
       .def_property_readonly("explicit_derivations",
@@ -658,7 +665,8 @@ void bind_operators(py::module_& m) {
       "apply_tag_rselection",
       [](const Shape& scope, const scad::pybind::AnyOf<TagTargetsName>& targets, const std::string& tag,
          scad::pybind::Renamed<TopologyPropagation, TopologyPropagationName> topology,
-         scad::pybind::Renamed<LineagePolicy, LineagePolicyName> lineage) {
+         scad::pybind::Renamed<LineagePolicy, LineagePolicyName> lineage,
+         const std::optional<TagPropagationPolicy>& propagation) {
         static const ErrorSpec spec{
             "apply_tag_rselection",
             "Failed to attach the tag to the selected shapes.",
@@ -667,12 +675,18 @@ void bind_operators(py::module_& m) {
             {"Pass a valid scope and a non-empty ShapeSelector or shape sequence.",
              "Use a normalized tag string such as 'role.mounting_surface' or 'group.fasteners'.",
              "Ensure every explicit target belongs to the assignment scope."}};
-        return scad::pybind::AnyOf<TaggedShapeName>{shape_to_py(guarded(
-            spec, [&] { return apply_tag_rselection(scope, targets_from_py(targets), tag, topology, lineage); }))};
+        return scad::pybind::AnyOf<TaggedShapeName>{shape_to_py(guarded(spec, [&] {
+          if (!propagation)
+            return apply_tag_rselection(scope, targets_from_py(targets), tag, topology, lineage);
+          TagAssignOptions options;
+          options.explicit_derivations = propagation->explicit_derivations;
+          return assign_tag(scope, targets_from_py(targets), tag, propagation->containment(), propagation->history(), options);
+        }))};
       },
       py::arg("scope"), py::arg("targets"), py::arg("tag"),
       py::arg("topology_propagation") = TopologyPropagation::Local,
       py::arg("lineage_policy") = LineagePolicy::ContinuationFragment,
+      py::kw_only(), py::arg("propagation") = py::none(),
       "Return a semantic shape view with a canonical tag assignment.");
 
   m.def(
