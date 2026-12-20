@@ -32,6 +32,17 @@ def test_every_parameter_of_every_operation_says_what_it_is():
     assert not untyped, untyped
 
 
+def test_catalog_includes_the_public_operation_id_and_propagation_policy():
+    for name in ("cut_rsolid", "make_box_rsolid", "apply_tag_rselection"):
+        params = {p.name: p for p in catalog.operation(name).params}
+        op_id = params["op_id"]
+        assert op_id.keyword_only and op_id.optional and op_id.kind == "text"
+        assert op_id.has_default and op_id.default is None
+    policy = params["propagation"]
+    assert policy.keyword_only and policy.optional and policy.kind == "tag_propagation"
+    assert policy.has_default and policy.default is None
+
+
 def test_types_classify():
     assert catalog.classify("Sequence[Edge]") == {"kind": "edge", "many": True, "optional": False, "choices": ()}
     assert catalog.classify("Literal['NEXT', 'LAST']")["choices"] == ("NEXT", "LAST")
