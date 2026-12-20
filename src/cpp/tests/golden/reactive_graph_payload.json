@@ -5,6 +5,7 @@
     "durable_topology_parent_refs": true,
     "expression_graph": true,
     "geo_select_nodes": true,
+    "operation_handles": true,
     "operation_output_roles": true,
     "product_semantics": true,
     "scalar_field_graph": false,

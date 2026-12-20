@@ -188,3 +188,24 @@ def test_a_position_missing_from_the_actual_output_is_a_lost_reference():
         top = ref.face(op=part.op_handler, role="box.top")
         hops = top.resolve(copy).lineage.hops
         assert [step.get("op_id") for step in hops] == ["move", None]
+
+
+def test_one_operation_with_two_tools_requires_a_specific_contribution():
+    def build(reverse, x):
+        with s.GraphSession("two-at-once"):
+            block = s.make_box_rsolid(40, 20, 10, op_id="stock")
+            inlet = s.make_cylinder_rsolid(2, 14, (x, 0, -2), op_id="inlet")
+            outlet = s.make_cylinder_rsolid(2, 14, (-x, 0, -2), op_id="outlet")
+            tools = (outlet, inlet) if reverse else (inlet, outlet)
+            return s.cut_rsolid(block, *tools, op_id="drill"), inlet
+
+    original, tool = build(False, -10)
+    ambiguous = ref.face(op=original.op_handler, from_input="tool", source_role="cylinder.side")
+    source = ref.face(op=tool.op_handler, role="cylinder.side")
+    specific = roundtrip(ref.face(op=original.op_handler, from_input="tool", source=source))
+    for reverse, x in ((False, -10), (True, -10), (True, 10)):
+        body, _ = build(reverse, x)
+        assert ambiguous.resolve(body).reason == "anchor_ambiguous"
+        with pytest.raises(s.ElementRefError, match="anchor_ambiguous"):
+            ambiguous.all(body, policy=s.ResolutionPolicy(split="all"))
+        assert_wall(specific, body, x)
