@@ -448,17 +448,28 @@ std::string params_digest(const OperationNode& node) {
   return sha256_hex(own.dump()).substr(0, 16);
 }
 
+bool has_explicit_id(const OperationNode& node) {
+  return !node.op_id.empty() && !node.op_id.starts_with("auto:") && !node.op_id.starts_with("node:");
+}
+
+int occurrence_of(const NodePtr& node, const std::string& feature) {
+  int occurrence = 0;
+  for (const NodePtr& item : upstream_closure({node})) {
+    if (item == node)
+      break;
+    if (same_feature_op(*item, feature, node->op))
+      ++occurrence;
+  }
+  return occurrence;
+}
+
 }  // namespace
 
 StableNodeKey stable_key_of(const NodePtr& node) {
-  StableNodeKey key{node_feature(node->node_id), node->op, 0, params_digest(*node)};
-  for (const NodePtr& item : upstream_closure({node})) {
-    if (item == node || item->node_id == node->node_id)
-      break;
-    if (same_feature_op(*item, key.feature, key.op))
-      ++key.occurrence;
-  }
-  return key;
+  if (has_explicit_id(*node))
+    return StableNodeKey{"", node->op, 0, "", node->op_id, node->graph_id};
+  const std::string feature = node_feature(node->node_id);
+  return StableNodeKey{feature, node->op, occurrence_of(node, feature), params_digest(*node)};
 }
 
 std::vector<NodePtr> find_by_stable_key(const NodePtr& within, const StableNodeKey& key) {
@@ -466,7 +477,13 @@ std::vector<NodePtr> find_by_stable_key(const NodePtr& within, const StableNodeK
   if (!within)
     return out;
   for (const NodePtr& item : upstream_closure({within})) {
-    if (same_feature_op(*item, key.feature, key.op) && stable_key_of(item).occurrence == key.occurrence)
+    if (!key.op_id.empty()) {
+      if (item->graph_id == key.graph_id && item->op_id == key.op_id)
+        out.push_back(item);
+      continue;
+    }
+    // v1 references can still be read after their producer gains an explicit id.
+    if (same_feature_op(*item, key.feature, key.op) && occurrence_of(item, key.feature) == key.occurrence)
       out.push_back(item);
   }
   return out;
@@ -476,6 +493,8 @@ NodePtr pick_by_stable_key(const NodePtr& within, const StableNodeKey& key) {
   const std::vector<NodePtr> candidates = find_by_stable_key(within, key);
   if (candidates.size() == 1)
     return candidates.front();
+  if (!key.op_id.empty())
+    return nullptr;
   NodePtr unchanged;
   for (const NodePtr& candidate : candidates) {
     if (!key.params_digest.empty() && params_digest(*candidate) == key.params_digest) {
@@ -545,15 +564,34 @@ StableAnchor stabilize(const NodePtr& within, const ElementAnchor& picked) {
   // Name the entity where it was born, not where it was picked: the birth node is earlier in the history and
   // keeps its name across edits of everything after it.
   const ElementAnchor anchor = trace_to_birth(within, picked);
-  NodePtr node;
-  for (const NodePtr& item : upstream_closure({within})) {
-    if (item->node_id == anchor.node_id) {
-      node = item;
-      break;
-    }
-  }
+  const auto closure = upstream_closure({within});
+  const auto birth = std::find_if(closure.begin(), closure.end(), [&](const auto& n) { return n->node_id == anchor.node_id; });
+  if (birth == closure.end())
+    throw ValueError("the birth node is outside the target graph");
+  const NodePtr& node = *birth;
   StableAnchor out;
   out.node = stable_key_of(node);
+  // A composite extrusion with end_face_tag may give its final tag view the public op id.
+  // Only a single named view of an unnamed producer can identify that producer unambiguously.
+  if (node->op_id.empty() && node->output_count == 1) {
+    NodePtr view;
+    for (const auto& item : closure) {
+      if (!has_explicit_id(*item) || !item->op.starts_with("apply_tag"))
+        continue;
+      NodePtr owner = item;
+      while (owner->op.starts_with("apply_tag") && owner->inputs.size() == 1)
+        owner = owner->inputs.front();
+      if (owner != node)
+        continue;
+      if (view) {
+        view.reset();
+        break;
+      }
+      view = item;
+    }
+    if (view)
+      out.node = stable_key_of(view);
+  }
   out.output_slot = anchor.output_slot;
   out.kind = anchor.kind;
   out.topo_id = anchor.topo_id;
@@ -567,13 +605,16 @@ StableAnchor stabilize(const NodePtr& within, const ElementAnchor& picked) {
     }
     std::size_t best = 0;
     for (const std::string& role : roles) {
-      const std::vector<ElementAnchor> all = anchors_for_role(node, role);
+      std::vector<ElementAnchor> all = anchors_for_role(node, role);
+      std::erase_if(all, [&](const ElementAnchor& a) {
+        return a.kind != anchor.kind || a.output_slot != anchor.output_slot;
+      });
       if (!out.role.empty() && all.size() >= best)
         continue;
       for (std::size_t i = 0; i < all.size(); ++i) {
         if (all[i].topo_id == anchor.topo_id && all[i].kind == anchor.kind) {
           out.role = role;
-          out.role_ordinal = static_cast<int>(i);
+          out.role_ordinal = !out.node.op_id.empty() && all.size() == 1 ? -1 : static_cast<int>(i);
           best = all.size();
         }
       }
@@ -599,6 +640,10 @@ std::optional<ElementAnchor> anchor_in(const NodePtr& node, const StableAnchor& 
 }  // namespace
 
 std::optional<ElementAnchor> locate(const NodePtr& within, const StableAnchor& anchor) {
+  if (!anchor.node.op_id.empty()) {
+    const auto matches = named_anchors(within, anchor);
+    return matches.size() == 1 ? std::optional<ElementAnchor>(matches.front()) : std::nullopt;
+  }
   if (const NodePtr node = pick_by_stable_key(within, anchor.node))
     return anchor_in(node, anchor);
   // Several nodes share the key and the parameters do not tell them apart (a reference made before a second box of
@@ -621,6 +666,17 @@ std::optional<ElementAnchor> locate(const NodePtr& within, const StableAnchor& a
 
 Value to_value(const StableAnchor& anchor) {
   Value out = Value::object();
+  if (!anchor.node.op_id.empty()) {
+    out.set("op_id", anchor.node.op_id);
+    out.set("graph_id", anchor.node.graph_id);
+    if (!anchor.from_input.empty()) {
+      out.set("from_input", anchor.from_input);
+      if (anchor.source)
+        out.set("source", to_value(*anchor.source));
+      else
+        out.set("source_role", anchor.source_role);
+    }
+  }
   out.set("feature", anchor.node.feature);
   out.set("op", anchor.node.op);
   out.set("occurrence", static_cast<std::int64_t>(anchor.node.occurrence));
@@ -644,7 +700,19 @@ StableAnchor stable_anchor_from_value(const Value& value) {
   };
   StableAnchor out;
   out.node = StableNodeKey{text("feature"), text("op"), number("occurrence"), text("params_digest")};
-  if (out.node.op.empty())
+  out.node.op_id = text("op_id");
+  out.node.graph_id = text("graph_id");
+  out.from_input = text("from_input");
+  out.source_role = text("source_role");
+  if (const auto* source = value.find("source"); source && source->is_object())
+    out.source = std::make_shared<StableAnchor>(stable_anchor_from_value(*source));
+  if (value.find("op_id")) {
+    if (out.node.op_id.empty() || out.node.op_id.starts_with("auto:") || out.node.op_id.starts_with("node:") ||
+        out.node.graph_id.empty())
+      throw ValueError("a named anchor needs an explicit op_id and graph_id");
+  } else if (!out.from_input.empty() || !out.node.graph_id.empty() || out.source || !out.source_role.empty()) {
+    throw ValueError("a scoped or input-qualified anchor needs an op_id");
+  } else if (out.node.op.empty())
     throw ValueError("a stable anchor needs its op");
   out.output_slot = number("output_slot");
   std::string kind = text("kind");
@@ -660,7 +728,11 @@ StableAnchor stable_anchor_from_value(const Value& value) {
   if (!known)
     throw ValueError("unknown topology kind '" + kind + "'");
   out.role = text("role");
-  out.role_ordinal = number("role_ordinal");
+  out.role_ordinal = !out.node.op_id.empty() && !value.find("role_ordinal") ? -1 : number("role_ordinal");
+  if (out.role_ordinal < -1 || out.output_slot < 0 ||
+      static_cast<int>(out.source != nullptr) + static_cast<int>(!out.source_role.empty()) !=
+          static_cast<int>(!out.from_input.empty()))
+    throw ValueError("invalid input selection, ordinal or slot for stable anchor");
   out.topo_id = text("topo_id");
   out.naming = text("naming");  // empty: made before versions were stamped
   return out;

@@ -81,6 +81,15 @@ void bind_element_ref(py::module_& m) {
       py::arg("within"), py::arg("stable"),
       "The anchor {node_id, output_slot, kind, topo_id} a stable anchor names upstream of `within`, or None.");
   m.def(
+      "_named_anchors",
+      [](const sr::NodePtr& within, const py::object& stable) {
+        py::list out;
+        for (const auto& match : sr::named_anchors(within, sr::stable_anchor_from_value(value_from_python(stable))))
+          out.append(anchor_to(match));
+        return out;
+      },
+      py::arg("within"), py::arg("stable"), "The matching elements at a named operation, before later history.");
+  m.def(
       "_stable_candidates",
       [](const sr::NodePtr& within, const py::object& stable) {
         py::list out;

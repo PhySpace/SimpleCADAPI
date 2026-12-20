@@ -3,10 +3,9 @@
 An *anchor* names a sub-shape by where it was born.  Two forms:
 
 * a raw anchor ``{node_id, output_slot, kind, topo_id}`` (:func:`anchor_of`): valid inside one run;
-* a stable anchor ``{feature, op, occurrence, output_slot, kind, role, role_ordinal, topo_id}``
-  (:func:`stable_anchor_of`): the node is named by its cell, op name and how many nodes of that cell with that
-  op feed it, the entity by its kernel role -- so an operation inserted earlier in the cell does not shift it.
-  This is the form to persist.
+* a stable anchor (:func:`stable_anchor_of`) uses ``graph_id`` and an explicit ``op_id`` when present.
+  Older or automatic nodes use the feature, operation type and upstream occurrence. The result is
+  qualified by role, input relation or local topology id. Only persist stable anchors.
 
 :func:`resolve` follows the anchor through the ``TopoDelta`` every later node recorded from OCCT's history (the C++
 kernel does the walk, ``scad::reactive::resolve_by_history``) to the entities of a later shape, and says how it
@@ -285,10 +284,17 @@ def resolve(
         output_slot = int((shape.get_metadata("graph", None) or {}).get("output_slot", 0))
     raw = anchor
     if "op" in anchor:  # a stable anchor: find its node in this run first
-        raw = _native._locate_anchor(node, anchor)
+        matches = []
+        if "op_id" in anchor:
+            if anchor.get("graph_id") != node.graph_id:
+                return Resolution("lost", [], [], lost_at=node.node_id, reason="scope_mismatch")
+            matches = _native._named_anchors(node, anchor)
+            raw = matches[0] if len(matches) == 1 else None
+        else:
+            raw = _native._locate_anchor(node, anchor)
         if raw is None:
-            # Several nodes share the key and the parameters do not tell them apart: the person chooses.
-            ambiguous = len(_native._stable_candidates(node, anchor)) > 1
+            # Never break ties with proximity, input order or a survivor of another named operation.
+            ambiguous = len(matches) > 1 or len(_native._stable_candidates(node, anchor)) > 1
             lookalikes = _ranked_lookalikes(shape, guard, str(anchor["kind"]).lower()) if guard else []
             reason = "anchor_ambiguous" if ambiguous else "anchor_missing"
             changed = anchor.get("naming", "") != NAMING_VERSION

@@ -21,7 +21,7 @@ _OP_ID_RE = re.compile(r"^[^\x00-\x1f\x7f]+$")
 
 @dataclasses.dataclass(frozen=True)
 class OperationHandle:
-    """The stable identity of one recorded operation instance."""
+    """A recorded operation. Explicit ids rebind in the same graph, automatic ids stay node-local."""
 
     graph_id: str
     node_id: str
@@ -120,9 +120,9 @@ class OperationRoleHandle:
 def from_op(handle=None, graph_id: str = "", node_id: str = "", output_slot=None, *, op_id=None):
     """Match topology directly produced by an operation handle or operation id.
 
-    ``OperationHandle`` carries the graph and node identity, so callers normally
-    write ``ql.from_op(result.op_handler)``.  A plain string remains supported
-    for graph-level tooling and may be narrowed with ``graph_id`` or ``node_id``.
+    ``ql.from_op(result.op_handler)`` scopes explicit ids by graph across rebuilds.
+    Automatic ids keep the original node restriction. A plain string may be narrowed
+    with ``graph_id`` or ``node_id``. Use ``ql.ref`` to follow an element downstream.
     """
 
     if handle is not None and op_id is not None:
@@ -135,12 +135,17 @@ def from_op(handle=None, graph_id: str = "", node_id: str = "", output_slot=None
     if native is None:  # pragma: no cover - only an old binary is installed
         raise RuntimeError("the native QL extension does not provide from_op")
     if isinstance(handle, OperationRoleHandle):
-        handle = handle.output
+        direct = from_op(handle.output, graph_id, node_id, output_slot)
+        return ql.and_(direct, ql.output_role(handle.role))
     if isinstance(handle, OperationOutputHandle):
+        if output_slot is not None and output_slot != handle.slot:
+            raise ValueError("output_slot conflicts with the operation output handle")
         output_slot = handle.slot
         handle = handle.operation
     if isinstance(handle, OperationHandle):
-        return native(handle.op_id, handle.graph_id, handle.node_id, output_slot)
+        if (graph_id and graph_id != handle.graph_id) or (node_id and node_id != handle.node_id):
+            raise ValueError("graph_id or node_id conflicts with the operation handle")
+        return native(handle.op_id, handle.graph_id, node_id if handle.stable else handle.node_id, output_slot)
     if not isinstance(handle, str):
         raise TypeError("from_op expects an OperationHandle or an operation id string")
     return native(handle, graph_id, node_id, output_slot)

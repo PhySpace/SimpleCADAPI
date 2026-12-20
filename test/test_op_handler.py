@@ -69,7 +69,7 @@ def test_operation_handle_output_and_role_are_explicit_qualifiers():
     assert scad.ql.from_op(output).to_dict()["data"] == {
         "op_id": "body",
         "graph_id": "op_handle_roles",
-        "node_id": body.op_handler.node_id,
+        "node_id": "",  # an explicit id can be re-evaluated under a different node number
         "output_slot": 0,
     }
 

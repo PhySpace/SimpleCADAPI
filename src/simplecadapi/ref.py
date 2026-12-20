@@ -1,15 +1,15 @@
 """``scad.ref``: stable references to faces and edges, resolved through recorded history.
 
-A reference names an entity by where it was *born*: the feature (the cell, or the editor's feature slug) and the
-operation that made it, which of that feature's operations of that name feeding it (``occurrence``), and the kernel
-role the operation gave it (``"box.top"``, ``"extrusion.end"``) or, for an entity without a role, its position in
-that operation's output next to a ``guard`` (its geometric fingerprint).  Resolving it follows the history every
-later operation recorded to the entities of the shape it is resolved in, so it survives booleans, blends, shells,
-copies and parameter edits, and an operation inserted earlier in the cell does not shift it.
+An explicit operation id names its producer across rebuilds of a graph. Keep the graph id stable
+when rebuilding the same model. An output role selects a result of that operation. An input role
+and source select a contribution at that operation. Later topology deltas take it to the target.
+Older references and automatically named operations use feature, operation type, upstream occurrence
+and, where needed, a parameter digest. A positional id, slot or ordinal depends on ordering.
 
 Make one from a picked entity, or write it::
 
-    top = scad.ref.of(face, part)                                  # an ElementRef; repr() is its code
+    top = scad.ref.of(face, part)
+    wall = scad.ref.face(op=cut.op_handler, from_input="tool", source_role="cylinder.side")
     top = scad.ref.face("base", "make_box_rsolid", role="box.top")
     rim = scad.ref.edge("base", "make_box_rsolid", topo="edge_1", guard=("LINE", (-20, 0, 10), 20))
 
@@ -43,6 +43,7 @@ from typing import Any, Iterable, Literal, Mapping, Optional, Sequence, Tuple, U
 from . import _cpp
 from .topology import element_ref as _er
 from .topology.element_ref import Candidate, ElementRefError, Resolution
+from .topology.operation_ref import Operation, check_operation_key, operation_fields
 
 _ql = _cpp.ql
 _native = _cpp._native if hasattr(_cpp, "_native") else None
@@ -58,7 +59,8 @@ was picked (size: area of a face, length of an edge, volume of a solid).  It nev
 positional anchor and ranks look-alikes of a lost reference."""
 
 _KINDS = ("face", "edge", "vertex", "solid")
-_RECORD_VERSION = 1
+_RECORD_VERSION = 2
+_V2_FIELDS = ("op_id", "graph_id", "from_input", "source_role", "source")
 
 
 # ---- numbers in the spelling ----------------------------------------------------------------------------------------
@@ -140,7 +142,11 @@ def _check_between(between: Any) -> tuple:
 class ElementRef:
     """A stable reference to one face, edge, vertex or solid; ``repr()`` is the code that makes it.
 
-    Fields: ``kind``; ``feature`` and ``op`` (where the entity was born); then exactly one of ``role`` (its kernel
+    A named reference carries ``graph_id`` and ``op_id``. The optional operation type guards replacements.
+    ``from_input`` selects a contribution by ``source_role`` or a specific input ``source`` reference.
+    For a direct output specify its kernel role or topology id. An edge can use two incident faces.
+
+    Legacy fields include ``kind``, ``feature`` and ``op`` (where the entity was born), ``role`` (its kernel
     role, with ``ordinal`` saying which of the entities with that role), ``topo`` (its position in that output, for an
     entity without a role; give a ``guard`` with it) or, for an edge, ``between`` (the two faces it lies between: role
     names of faces of the same ``op``, or face references); ``occurrence`` (which of the feature's ``op`` nodes
@@ -154,7 +160,7 @@ class ElementRef:
     feature: str = ""
     op: str = ""
     role: Optional[str] = None
-    ordinal: int = 0
+    ordinal: Optional[int] = None
     topo: Optional[str] = None
     between: Optional[Tuple[Union[str, "ElementRef"], Union[str, "ElementRef"]]] = None
     occurrence: int = 0
@@ -164,12 +170,40 @@ class ElementRef:
     guard: Optional[Guard] = None
     digest: Optional[str] = None
     naming: int = 1
+    op_id: Optional[str] = None
+    graph_id: Optional[str] = None
+    from_input: Optional[str] = None
+    source_role: Optional[str] = None
+    source: Optional["ElementRef"] = None
 
     def __post_init__(self) -> None:
         if self.kind not in _KINDS:
             raise ValueError(f"a reference names a face, an edge, a vertex or a solid, not {self.kind!r}")
-        if sum(x is not None for x in (self.role, self.topo, self.between)) != 1:
-            raise ValueError("a reference names its entity by role=, by topo= or (an edge) by between=, exactly one of them")
+        check_operation_key(self.op_id, self.graph_id)
+        if self.op_id and self.ordinal is not None and self.role is None and self.from_input is None:
+            raise ValueError("ordinal requires a role or input relation")
+        if self.op_id is not None and (self.feature or self.occurrence or self.digest is not None):
+            raise ValueError("named references cannot mix op_id with a feature, occurrence or digest")
+        if self.ordinal is None and self.op_id is None:
+            object.__setattr__(self, "ordinal", 0)  # legacy role selectors default to the first result
+        if sum(x is not None for x in (self.role, self.topo, self.between, self.from_input)) != 1:
+            raise ValueError("name an entity by role=, by topo=, by between= or by from_input=, exactly one of them")
+        for name in ("role", "from_input", "source_role"):
+            value = getattr(self, name)
+            if value is not None and (not isinstance(value, str) or not value.strip()):
+                raise ValueError(f"{name} must be a non-empty string")
+        if self.from_input is not None:
+            if not self.op_id or (self.source_role is None) == (self.source is None):
+                raise ValueError("from_input needs a named operation and exactly one of source_role or source")
+            if self.source is not None:
+                src = coerce(self.source)
+                if src.between or src.piece is not None or src.follow != "identity":
+                    raise ValueError("source needs a single identity anchor without between or piece")
+                if src.graph_id and src.graph_id != self.graph_id:
+                    raise ValueError("source and operation must belong to the same graph")
+                object.__setattr__(self, "source", src)
+        elif self.source_role is not None or self.source is not None:
+            raise ValueError("source and source_role require from_input")
         if self.kind == "solid" and self.topo is None:
             raise ValueError("a solid has no kernel role: a solid reference names it by topo= (its place in the output)")
         if self.between is not None:
@@ -179,12 +213,14 @@ class ElementRef:
             if self.follow != "identity":
                 raise ValueError("an edge named by between= is followed by identity only")
         needs_op = self.between is None or any(isinstance(item, str) for item in self.between)
-        if not isinstance(self.feature, str) or not isinstance(self.op, str) or (needs_op and not self.op):
+        if not isinstance(self.feature, str) or not isinstance(self.op, str) or (needs_op and not self.op and not self.op_id):
             raise ValueError("a reference needs the feature and the op the entity was made by")
         if self.follow not in ("identity", "derived"):
             raise ValueError("follow is 'identity' or 'derived'")
         for name in ("ordinal", "occurrence", "slot", "naming"):
             value = getattr(self, name)
+            if name == "ordinal" and value is None:
+                continue
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise ValueError(f"{name}: a whole number >= 0")
         if self.piece is not None and (not isinstance(self.piece, int) or isinstance(self.piece, bool) or self.piece < 0):
@@ -196,16 +232,24 @@ class ElementRef:
     # -- spelling ----------------------------------------------------------------------------------------------------
     def code(self, prefix: str = "scad.ref") -> str:
         """The code that makes this reference: ``scad.ref.face("base", "make_box_rsolid", role="box.top")``."""
-        args = [repr(self.feature), repr(self.op)] if self.feature or self.op else []
-        if self.role is not None:
+        if self.op_id:
+            args = [f"op_id={self.op_id!r}", f"graph_id={self.graph_id!r}"]
+            if self.op:
+                args.append(f"op={self.op!r}")
+        else:
+            args = [repr(self.feature), repr(self.op)] if self.feature or self.op else []
+        if self.from_input is not None:
+            args.append(f"from_input={self.from_input!r}")
+            args.append(f"source={self.source.code(prefix)}" if self.source else f"source_role={self.source_role!r}")
+        elif self.role is not None:
             args.append(f"role={self.role!r}")
-            if self.ordinal:
-                args.append(f"ordinal={self.ordinal}")
         elif self.topo is not None:
             args.append(f"topo={self.topo!r}")
         else:
             a, b = (repr(item) if isinstance(item, str) else item.code(prefix) for item in self.between or ())
             args.append(f"between=({a}, {b})")
+        if self.ordinal is not None and (self.op_id or self.ordinal):
+            args.append(f"ordinal={self.ordinal}")
         for name, default in (("occurrence", 0), ("slot", 0), ("piece", None), ("follow", "identity"), ("digest", None)):
             value = getattr(self, name)
             if value != default:
@@ -221,18 +265,33 @@ class ElementRef:
 
     def to_dict(self) -> dict[str, Any]:
         """The record (plain data): what ``ql.ref`` stores in a selector and what :meth:`from_dict` reads."""
-        out: dict[str, Any] = {"v": _RECORD_VERSION}
+        out: dict[str, Any] = {"v": 1}
         for item in dataclasses.fields(self):
             value = getattr(self, item.name)
+            if item.name in _V2_FIELDS:
+                if value is None:
+                    continue
+                out["v"] = _RECORD_VERSION
+            if item.name == "source":
+                value = value.to_dict()
             if item.name == "guard" and value is not None:
                 value = [value[0], list(value[1]), value[2], *([list(value[3])] if len(value) == 4 else [])]
             elif item.name == "between" and value is not None:
                 value = [face if isinstance(face, str) else face.to_dict() for face in value]
+                if any(isinstance(face, dict) and face["v"] > 1 for face in value):
+                    out["v"] = _RECORD_VERSION
             out[item.name] = value
         return out
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "ElementRef":
+        version = data.get("v", 1)
+        if type(version) is not int or version not in (1, _RECORD_VERSION):
+            raise ValueError(f"unsupported reference version {version!r}")
+        if version == 1 and set(data).intersection(_V2_FIELDS):
+            raise ValueError("named references require record version 2")
+        if version == 2 and not data.get("op_id") and not data.get("between"):
+            raise ValueError("a named reference cannot omit its op_id")
         names = {item.name for item in dataclasses.fields(cls)}
         unknown = set(data) - names - {"v"}
         if unknown:
@@ -245,7 +304,8 @@ class ElementRef:
             raise ValueError("this reference does not name an edge by the faces it lies between")
         return tuple(  # type: ignore[return-value]
             ElementRef("face", self.feature, self.op, role=item, occurrence=self.occurrence, slot=self.slot,
-                       digest=self.digest, naming=self.naming) if isinstance(item, str) else item
+                       digest=self.digest, naming=self.naming, graph_id=self.graph_id, op_id=self.op_id)
+            if isinstance(item, str) else item
             for item in self.between
         )
 
@@ -253,7 +313,7 @@ class ElementRef:
         """The stable anchor the resolver walks from (``simplecadapi.topology.element_ref``)."""
         if self.between is not None:
             raise ValueError("an edge named by between= has no anchor of its own: its faces have (faces())")
-        return {
+        anchor = {
             "feature": self.feature,
             "op": self.op,
             "occurrence": self.occurrence,
@@ -261,10 +321,20 @@ class ElementRef:
             "output_slot": self.slot,
             "kind": self.kind,
             "role": self.role,
-            "role_ordinal": self.ordinal,
+            "role_ordinal": -1 if self.ordinal is None else self.ordinal,
             "topo_id": _topo_record(self.kind, self.topo) if self.topo is not None else "",
             "naming": f"scad-naming/{self.naming}",
         }
+
+        if self.op_id:
+            anchor.update(op_id=self.op_id, graph_id=self.graph_id)
+        if self.from_input:
+            anchor["from_input"] = self.from_input
+            if self.source:
+                anchor["source"] = self.source.anchor()
+            else:
+                anchor["source_role"] = self.source_role
+        return anchor
 
     def _guard_dict(self) -> Optional[dict[str, Any]]:
         if self.guard is None:
@@ -403,19 +473,25 @@ def _guard_code(guard: Guard) -> str:
 # ---- making references ----------------------------------------------------------------------------------------------
 
 
-def _make(kind: str, feature: str, op: str, **fields: Any) -> ElementRef:
-    return ElementRef(kind, feature, op, **fields)
+def _make(kind: str, feature: str, op: Operation, *, slot: Optional[int], **fields: Any) -> ElementRef:
+    operation, slot = operation_fields(op, slot, fields)
+    return ElementRef(kind, feature, operation, slot=slot, **fields)
 
 
 def face(
-    feature: str,
-    op: str,
+    feature: str = "",
+    op: Operation = "",
     *,
+    op_id: Optional[str] = None,
+    graph_id: Optional[str] = None,
+    from_input: Optional[str] = None,
+    source_role: Optional[str] = None,
+    source: Optional[ElementRef] = None,
     role: Optional[str] = None,
-    ordinal: int = 0,
+    ordinal: Optional[int] = None,
     topo: Optional[str] = None,
     occurrence: int = 0,
-    slot: int = 0,
+    slot: Optional[int] = None,
     piece: Optional[int] = None,
     follow: Follow = "identity",
     guard: Optional[Guard] = None,
@@ -426,9 +502,14 @@ def face(
 
     Args:
         feature: The feature (cell) the face was made in: the editor's feature slug, or the cell's namespace.
-        op: The operation that made it, as recorded (``"make_box_rsolid"``, ``"make_extrude_rsolid"``).
+        op: A named operation, output or role handle, or the recorded operation type for a literal reference.
+        graph_id: The model graph to rebind in, required with a literal op_id. A handle supplies both.
+        op_id: The explicit operation id, scoped by graph_id. Missing ids fail closed.
+        from_input: Match the contribution of an input such as ``"tool"`` or ``"profile"`` at this operation.
+        source_role: Match this kernel role of the contributing parent, such as ``"cylinder.side"``.
+        source: Alternatively, match a single input element reference, such as a profile edge.
         role: Its kernel role (``"box.top"``, ``"extrusion.end"``); ``ordinal`` says which when several share it.
-        ordinal: Which of the op's faces with that role (0 first).
+        ordinal: Zero-based position. Omit to require a unique named match. Legacy keys default to zero.
         topo: For a face without a role: its position in the op's output (``"face_5"``); give a ``guard`` with it.
         occurrence: Which of the feature's *op* operations feeding the shape (0: the first).
         slot: The output of that operation (an operation that makes several solids has one per solid).
@@ -442,23 +523,30 @@ def face(
         ElementRef: The reference; resolve it with ``.one(shape)`` / ``.all(shape)`` / ``.resolve(shape)``.
 
     Examples:
-        >>> top = scad.ref.face("base", "make_box_rsolid", role="box.top")
-        >>> top.one(part).get_area()
+        >>> top = scad.ref.face(op=stock.op_handler, role="box.top")
+        >>> wall = scad.ref.face(op=cut.op_handler, from_input="tool", source_role="cylinder.side")
+        >>> wall.one(part).get_area()
     """
-    return _make("face", feature, op, role=role, ordinal=ordinal, topo=topo, occurrence=occurrence, slot=slot,
+    return _make("face", feature, op, op_id=op_id, graph_id=graph_id, from_input=from_input,
+                 source_role=source_role, source=source, role=role, ordinal=ordinal, topo=topo, occurrence=occurrence, slot=slot,
                  piece=piece, follow=follow, guard=guard, digest=digest, naming=naming)
 
 
 def edge(
     feature: Optional[str] = None,
-    op: Optional[str] = None,
+    op: Optional[Operation] = None,
     *,
+    op_id: Optional[str] = None,
+    graph_id: Optional[str] = None,
+    from_input: Optional[str] = None,
+    source_role: Optional[str] = None,
+    source: Optional[ElementRef] = None,
     role: Optional[str] = None,
-    ordinal: int = 0,
+    ordinal: Optional[int] = None,
     topo: Optional[str] = None,
     between: Optional[Tuple[Union[str, ElementRef], Union[str, ElementRef]]] = None,
     occurrence: int = 0,
-    slot: int = 0,
+    slot: Optional[int] = None,
     piece: Optional[int] = None,
     follow: Follow = "identity",
     guard: Optional[Guard] = None,
@@ -478,36 +566,45 @@ def edge(
         ...                              scad.ref.face("bore", "make_cylinder_rsolid", role="cylinder.side")))
         >>> rounded = scad.fillet_rsolid(part, scad.ref.edges(rim, lip), 1.0)
     """
-    return _make("edge", feature or "", op or "", role=role, ordinal=ordinal, topo=topo, between=between,
+    return _make("edge", feature or "", op or "", op_id=op_id, graph_id=graph_id, from_input=from_input,
+                 source_role=source_role, source=source, role=role, ordinal=ordinal, topo=topo, between=between,
                  occurrence=occurrence, slot=slot, piece=piece, follow=follow, guard=guard, digest=digest, naming=naming)
 
 
 def vertex(
-    feature: str,
-    op: str,
+    feature: str = "",
+    op: Operation = "",
     *,
+    op_id: Optional[str] = None,
+    graph_id: Optional[str] = None,
+    from_input: Optional[str] = None,
+    source_role: Optional[str] = None,
+    source: Optional[ElementRef] = None,
     role: Optional[str] = None,
-    ordinal: int = 0,
+    ordinal: Optional[int] = None,
     topo: Optional[str] = None,
     occurrence: int = 0,
-    slot: int = 0,
+    slot: Optional[int] = None,
     piece: Optional[int] = None,
     guard: Optional[Guard] = None,
     digest: Optional[str] = None,
     naming: int = 1,
 ) -> ElementRef:
     """A reference to a vertex born in *feature* by *op* (the arguments are :func:`face`'s)."""
-    return _make("vertex", feature, op, role=role, ordinal=ordinal, topo=topo, occurrence=occurrence, slot=slot,
+    return _make("vertex", feature, op, op_id=op_id, graph_id=graph_id, from_input=from_input,
+                 source_role=source_role, source=source, role=role, ordinal=ordinal, topo=topo, occurrence=occurrence, slot=slot,
                  piece=piece, guard=guard, digest=digest, naming=naming)
 
 
 def solid(
-    feature: str,
-    op: str,
+    feature: str = "",
+    op: Operation = "",
     *,
+    op_id: Optional[str] = None,
+    graph_id: Optional[str] = None,
     topo: str = "solid_0",
     occurrence: int = 0,
-    slot: int = 0,
+    slot: Optional[int] = None,
     piece: Optional[int] = None,
     guard: Optional[Guard] = None,
     digest: Optional[str] = None,
@@ -525,7 +622,7 @@ def solid(
         >>> left = scad.ref.solid("slot", "make_cut_rsolid_list", slot=0, guard=("SOLID", (-10.5, 0, 5), 1900))
         >>> left.one(pieces)            # the solid of the pieces it names
     """
-    return _make("solid", feature, op, topo=topo, occurrence=occurrence, slot=slot, piece=piece, guard=guard,
+    return _make("solid", feature, op, graph_id=graph_id, op_id=op_id, topo=topo, occurrence=occurrence, slot=slot, piece=piece, guard=guard,
                  digest=digest, naming=naming)
 
 
@@ -563,14 +660,16 @@ def _born(entity: Any, shape: Any, *, follow: str = "identity", fingerprint: Any
     kind = str(anchor["kind"]).lower()
     if kind not in _KINDS:
         raise ValueError(f"a reference names a face, an edge, a vertex or a solid, not a {kind}")
-    shared = len(_cpp._native._stable_candidates(node, anchor)) > 1
+    shared = not anchor.get("op_id") and len(_cpp._native._stable_candidates(node, anchor)) > 1
     role = anchor.get("role") or None
     return ElementRef(
         kind=kind,
         feature=str(anchor["feature"]),
         op=str(anchor["op"]),
         role=role,
-        ordinal=int(anchor.get("role_ordinal") or 0) if role else 0,
+        op_id=anchor.get("op_id"),
+        graph_id=anchor.get("graph_id"),
+        ordinal=anchor["role_ordinal"] if role and anchor["role_ordinal"] >= 0 else None,
         topo=None if role else str(anchor["topo_id"]),
         occurrence=int(anchor.get("occurrence") or 0),
         slot=int(anchor.get("output_slot") or 0),
@@ -593,10 +692,11 @@ def _edge_between(edge_: Any, shape: Any, fingerprint: Any) -> Optional[ElementR
         a, b = (_born(item, shape) for item in incident)
     except ValueError:
         return None
-    same = (a.feature, a.op, a.occurrence, a.slot, a.digest, a.naming) == (b.feature, b.op, b.occurrence, b.slot, b.digest, b.naming)
-    if same and a.role and b.role and not a.ordinal and not b.ordinal:
+    same = (a.graph_id, a.op_id, a.feature, a.op, a.occurrence, a.slot, a.digest, a.naming) == (
+        b.graph_id, b.op_id, b.feature, b.op, b.occurrence, b.slot, b.digest, b.naming)
+    if same and a.role and b.role and a.ordinal == b.ordinal == (None if a.op_id else 0):
         ref = ElementRef("edge", a.feature, a.op, between=(a.role, b.role), occurrence=a.occurrence, slot=a.slot,
-                         digest=a.digest, naming=a.naming, guard=fingerprint)
+                         digest=a.digest, naming=a.naming, guard=fingerprint, graph_id=a.graph_id, op_id=a.op_id)
     else:
         ref = ElementRef("edge", between=(a, b), guard=fingerprint)
     resolved = ref.resolve(shape)
@@ -741,11 +841,12 @@ def from_ast(node: ast.expr) -> ElementRef:
         raise ValueError("a reference is written with literal values only")
     try:
         positional = [ast.literal_eval(arg) for arg in node.args]
-        fields = {kw.arg: (_literal(kw.value) if kw.arg == "between" else ast.literal_eval(kw.value)) for kw in node.keywords}
+        fields = {kw.arg: (_literal(kw.value) if kw.arg in ("between", "source") else ast.literal_eval(kw.value)) for kw in node.keywords}
     except (ValueError, TypeError, SyntaxError) as exc:
         raise ValueError("a reference is written with literal values only") from exc
-    feature, op = positional if positional else ("", "")
-    return ElementRef(kind, feature, op, **fields)
+    if len(fields) != len(node.keywords) or (positional and ("op" in fields or "feature" in fields)):
+        raise ValueError("duplicate reference arguments")
+    return ElementRef(kind, *positional, **fields)
 
 
 def parse(text: str) -> ElementRef:
