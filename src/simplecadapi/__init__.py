@@ -35,7 +35,7 @@ install_mapping_proxy_pickle()
 
 from . import math, ql, std, surface
 from . import ref
-from .ref import ElementRef, ElementRefError
+from .ref import ElementRef, ElementRefError, ResolutionPolicy, SupportPlane, TopologyLineage
 
 # Features that read OpenCASCADE shapes load on first use.
 _LAZY_SUBMODULES = ("exporter", "inspect")
@@ -759,6 +759,9 @@ __all__ = [
     "ref",
     "ElementRef",
     "ElementRefError",
+    "ResolutionPolicy",
+    "SupportPlane",
+    "TopologyLineage",
     # Boolean operations
     "boolean_rsolidlist",
     "cut_rsolid",

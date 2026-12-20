@@ -16,15 +16,16 @@ Make one from a picked entity, or write it::
 Use it::
 
     top.one(part)                                     # the Face, or ElementRefError
-    top.all(part)                                     # the entities (several only in follow="derived" mode)
+    top.all(part, policy=ResolutionPolicy(split="all"))  # all surviving fragments
     top.resolve(part)                                 # a Resolution: status, entities, candidates, bodies
     scad.ql.faces().where(scad.ql.ref(top))           # a reference as a query predicate
     scad.fillet_rsolid(part, scad.ref.edges(rim, ...), 1.0)   # the selection an operation takes
 
-Outcomes (``Resolution.status``): ``ok`` (one entity), ``merged`` (one entity that also absorbed others: a
-coplanar union), ``split`` (several pieces: an error that lists them, until ``piece=`` says which), ``lost`` (none:
-``lost_at`` and ``reason`` say where and why, and with a guard the closest look-alikes are offered).  Nothing is
-ever chosen silently; :meth:`ElementRef.choose` is how a person's choice is written back into the reference.
+``Resolution.status`` records what happened. ``ok`` denotes one entity, ``merged`` one that absorbed
+others, ``split`` several surviving pieces and ``lost`` no match. The default consumption policy
+accepts merges and rejects unchosen splits. ``ResolutionPolicy(split="all", merge="reject")``
+accepts fragments for a contact and rejects any merge along the path. A lost match always fails
+consumption. A geometry guard can suggest alternatives for explicit repair with :meth:`ElementRef.choose`.
 
 The spelling is plain keyword data, so a reference reads as what it means and a tool can parse it back
 (:func:`parse`).  ``naming`` is the version of the history-naming rules the reference was made under (1 today; a
@@ -42,7 +43,8 @@ from typing import Any, Iterable, Literal, Mapping, Optional, Sequence, Tuple, U
 
 from . import _cpp
 from .topology import element_ref as _er
-from .topology.element_ref import Candidate, ElementRefError, Resolution
+from .topology.element_ref import Candidate, ElementRefError, Resolution, TopologyLineage
+from .topology.resolution_policy import DEFAULT_POLICY, PLANE_POLICY, ResolutionPolicy, SupportPlane, check_policy, common_plane
 from .topology.operation_ref import Operation, check_operation_key, operation_fields
 
 _ql = _cpp.ql
@@ -370,6 +372,7 @@ class ElementRef:
         found: list = []
         bodies: list = []
         hops: list = []
+        targets: list = []
         merged = changed = False
         missing: Optional[Resolution] = None
         for index, piece in enumerate(pieces):
@@ -380,7 +383,8 @@ class ElementRef:
                     missing = resolved
                 continue
             merged = merged or resolved.status == "merged"
-            hops = hops or list(resolved.hops)
+            hops.extend(hop for hop in resolved.hops if hop not in hops)
+            targets.extend(resolved.targets)
             found.extend(resolved.entities)
             bodies.extend(index for _ in resolved.entities)
         if not found:
@@ -388,11 +392,16 @@ class ElementRef:
                 return Resolution("lost", [], [], [], None, "no_pieces", [], [], changed)
             return dataclasses.replace(missing, reason="not_in_pieces" if missing.reason == "other_output" else missing.reason)
         if len(found) == 1:
-            return Resolution("merged" if merged else "ok", found, [], hops, None, None, [], bodies, changed)
+            return Resolution("merged" if merged else "ok", found, targets, hops, None, None, [], bodies, changed)
         candidates = _er._geometric_order([_er._candidate(e, str(getattr(e, "topo_id", ""))) for e in found])
         order = {id(c.entity): i for i, c in enumerate(candidates)}
         ranked = sorted(zip(found, bodies), key=lambda pair: order[id(pair[0])])
-        return Resolution("split", [e for e, _ in ranked], [], hops, None, None, candidates, [b for _, b in ranked], changed)
+        ordered_targets = targets
+        if len(targets) == len(found):
+            by_entity = {id(e): t for e, t in zip(found, targets)}
+            ordered_targets = [by_entity[id(e)] for e, _ in ranked]
+        return Resolution("split", [e for e, _ in ranked], ordered_targets, hops, None, None, candidates,
+                          [b for _, b in ranked], changed)
 
     def _resolve_between(self, shape: Any) -> Resolution:
         """The edges of *shape* that lie between (a piece of) each of the two faces."""
@@ -401,12 +410,14 @@ class ElementRef:
         merged = changed = False
         for face_ref in self.faces():
             side = face_ref.resolve(shape)
-            hops.extend(side.hops)
+            hops.extend(hop for hop in side.hops if hop not in hops)
             changed = changed or side.version_changed
             if side.status == "lost":
                 return Resolution("lost", [], [], hops, side.lost_at, side.reason, self._lookalikes(shape), [], changed)
             pieces = side.entities
-            if side.status == "split" and face_ref.piece is not None and face_ref.piece < len(side.candidates):
+            if side.status == "split" and face_ref.piece is not None:
+                if face_ref.piece >= len(side.candidates):
+                    return Resolution("lost", [], [], hops, None, "piece_missing", self._lookalikes(shape), [], changed)
                 pieces = [side.candidates[face_ref.piece].entity]
             merged = merged or side.status == "merged"
             sides.append(set(pieces))
@@ -424,23 +435,29 @@ class ElementRef:
         candidates = _er._geometric_order([_er._candidate(e, str(getattr(e, "topo_id", ""))) for e in found])
         return Resolution("split", found, [], hops, None, None, candidates, bodies, changed)
 
-    def all(self, shape: Any) -> list:
-        """The entities the reference names in *shape*: ``ElementRefError`` for a split (unless ``piece``) or a lost one."""
-        resolved = self.resolve(shape)
-        if resolved.status in ("ok", "merged"):
-            return list(resolved.entities)
-        if resolved.status == "split" and self.piece is not None:
-            if self.piece < len(resolved.candidates):
-                return [resolved.candidates[self.piece].entity]
-        raise ElementRefError(resolved)
+    def all(self, shape: Any, *, policy: ResolutionPolicy = DEFAULT_POLICY) -> list:
+        """Require the referenced entities. Use ``ResolutionPolicy(split="all")`` to accept all fragments."""
+        return check_policy(policy).select(self.resolve(shape), piece=self.piece)
 
-    def one(self, shape: Any) -> Any:
-        """The one entity the reference names in *shape*, or ``ElementRefError``."""
-        found = self.all(shape)
-        if len(found) != 1:  # follow="derived" can reach several
-            candidates = [_er._candidate(entity, "") for entity in found]
-            raise ElementRefError(Resolution("split", found, [], [], None, None, _er._geometric_order(candidates), []))
+    def one(self, shape: Any, *, policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
+        """Require a single entity. Even a policy accepting all fragments must produce exactly one here."""
+        resolved = self.resolve(shape)
+        found = check_policy(policy).select(resolved, piece=self.piece)
+        if len(found) != 1:
+            raise ElementRefError(resolved, "expected_one")
         return found[0]
+
+    def support_plane(self, shape: Any, *, tolerance: float = 1e-7, policy: ResolutionPolicy = PLANE_POLICY) -> SupportPlane:
+        """Return the common oriented plane of the surviving faces, checking distances in mm.
+
+        Coplanar fragments and merges are allowed by default. The normal comes from the evaluated
+        faces. The result leaves the in-plane origin and axis to the caller.
+        """
+        if self.kind != "face":
+            raise ValueError("support_plane requires a face reference")
+        resolved = self.resolve(shape)
+        faces = check_policy(policy).select(resolved, piece=self.piece)
+        return common_plane(resolved, faces, tolerance)
 
     def choose(self, choice: int, shape: Any) -> "ElementRef":
         """The reference with the person's choice written in: a piece of a split, or a look-alike of a lost one.
@@ -455,9 +472,9 @@ class ElementRef:
             return dataclasses.replace(self, piece=choice)
         return of(resolved.candidates[choice].entity, shape, follow=self.follow)
 
-    def query(self) -> Any:
+    def query(self, *, policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
         """``ql.<kind>s().where(ql.ref(self))``: the reference as a selector."""
-        return _selector(self.kind, [self])
+        return _selector(self.kind, [self], policy)
 
 
 def _guard_code(guard: Guard) -> str:
@@ -738,14 +755,15 @@ def _flatten(refs: Sequence[Any]) -> list[ElementRef]:
     return out
 
 
-def predicate(reference: Union[ElementRef, Mapping[str, Any], str]) -> Any:
+def predicate(reference: Union[ElementRef, Mapping[str, Any], str], *, policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
     """A stable reference as a ``ql`` predicate (``scad.ql.ref``): keeps the entities it names in the scope.
 
-    The reference is resolved through the recorded history of the shape the selector is resolved against, once per
-    query run; a split reference (without ``piece``) or a lost one raises ``ElementRefError`` there, it never
-    matches nothing silently.  The predicate stores the reference as data, so the selector serialises and replays.
+    The query resolves each reference once against its input shape. A lost reference raises ``ElementRefError``.
+    By default a split needs an explicit piece and a merge is accepted. The predicate preserves both the
+    reference and any alternative policy on replay.
 
     Args:
+        policy: The consuming query's split and merge rules, preserved on replay.
         reference: An :class:`ElementRef`, its record (``to_dict()``) or its code (``'scad.ref.face(...)'``).
 
     Returns:
@@ -755,52 +773,58 @@ def predicate(reference: Union[ElementRef, Mapping[str, Any], str]) -> Any:
         >>> top = scad.ref.face("base", "make_box_rsolid", role="box.top")
         >>> scad.ql.faces().where(scad.ql.ref(top)).exactly(1).resolve(part)
     """
-    return _ql._ref(coerce(reference).to_dict())
+    record = coerce(reference).to_dict()
+    if check_policy(policy) != DEFAULT_POLICY:
+        # Acceptance belongs to the consuming query. Keep all default records byte-compatible.
+        record = {"reference": record, "policy": policy.to_dict()}
+    return _ql._ref(record)
 
 
-def _selector(kind: str, refs: Sequence[ElementRef]) -> Any:
+def _selector(kind: str, refs: Sequence[ElementRef], policy: ResolutionPolicy) -> Any:
     if not refs:
         raise ValueError(f"name at least one {kind}")
     wrong = [r for r in refs if r.kind != kind]
     if wrong:
         raise ValueError(f"{kind}s(...) takes {kind} references; {wrong[0].code()} is a {wrong[0].kind}")
     factory = {"face": _ql.faces, "edge": _ql.edges, "vertex": _ql.vertices, "solid": _ql.solids}[kind]
-    predicates = [predicate(r) for r in refs]
+    predicates = [predicate(r, policy=policy) for r in refs]
     return factory().where(predicates[0] if len(predicates) == 1 else _ql.or_(*predicates))
 
 
-def faces(*refs: Union[ElementRef, Sequence[ElementRef]]) -> Any:
+def faces(*refs: Union[ElementRef, Sequence[ElementRef]], policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
     """The selection of the faces the references name: ``ql.faces().where(ql.ref(r1) | ql.ref(r2) ...)``.
 
-    Pass it where an operation takes faces (``shell_rsolid(faces_to_remove=...)``, ``apply_tag_rselection``): the
-    operation resolves it in the shape it receives, and each reference raises ``ElementRefError`` there if it is split
-    (without ``piece``) or lost.
+    Pass it where an operation takes faces, for example ``shell_rsolid(faces_to_remove=...)`` or
+    ``apply_tag_rselection``. The operation resolves each reference against its input. A lost reference
+    or a policy rejection raises ``ElementRefError``. The default accepts merges and requires a choice
+    for splits. To take all fragments of a contact while refusing merges, pass
+    ``policy=scad.ResolutionPolicy(split="all", merge="reject")``.
 
     Examples:
         >>> opening = scad.ref.faces(scad.ref.face("base", "make_box_rsolid", role="box.top"))
         >>> cup = scad.shell_rsolid(base, faces_to_remove=opening, thickness=1.0)
     """
-    return _selector("face", _flatten(refs))
+    return _selector("face", _flatten(refs), policy)
 
 
-def edges(*refs: Union[ElementRef, Sequence[ElementRef]]) -> Any:
+def edges(*refs: Union[ElementRef, Sequence[ElementRef]], policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
     """The selection of the edges the references name (see :func:`faces`).
 
     Examples:
         >>> rims = scad.ref.edges(scad.ref.edge("base", "make_box_rsolid", topo="edge_1", guard=("LINE", (-20, 0, 10), 20)))
         >>> rounded = scad.fillet_rsolid(base, rims, 1.0)
     """
-    return _selector("edge", _flatten(refs))
+    return _selector("edge", _flatten(refs), policy)
 
 
-def vertices(*refs: Union[ElementRef, Sequence[ElementRef]]) -> Any:
+def vertices(*refs: Union[ElementRef, Sequence[ElementRef]], policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
     """The selection of the vertices the references name (see :func:`faces`)."""
-    return _selector("vertex", _flatten(refs))
+    return _selector("vertex", _flatten(refs), policy)
 
 
-def solids(*refs: Union[ElementRef, Sequence[ElementRef]]) -> Any:
+def solids(*refs: Union[ElementRef, Sequence[ElementRef]], policy: ResolutionPolicy = DEFAULT_POLICY) -> Any:
     """The selection of the solids the references name (see :func:`faces`)."""
-    return _selector("solid", _flatten(refs))
+    return _selector("solid", _flatten(refs), policy)
 
 
 # ---- reading the spelling back --------------------------------------------------------------------------------------
@@ -887,14 +911,18 @@ IN_PIECES: contextvars.ContextVar[bool] = contextvars.ContextVar("scad_ref_in_pi
 
 
 def _resolve_record(scope: Any, record: Mapping[str, Any]) -> list:
+    policy = DEFAULT_POLICY
+    if "policy" in record or "reference" in record:
+        if set(record) != {"reference", "policy"} or not isinstance(record["reference"], Mapping):
+            raise ValueError("invalid reference query record")
+        policy = ResolutionPolicy.from_dict(record["policy"])
+        record = record["reference"]
     reference = ElementRef.from_dict(record)
-    if IN_PIECES.get():
-        resolved = reference.resolve(scope)
-        if resolved.status == "lost" and resolved.reason in ("other_output", "not_in_target"):
-            # Alive in another piece of the split body this scope is one piece of: nothing of it here.  The operation
-            # over the pieces checks what the selection found on all of them together.
-            return []
-    return reference.all(scope)
+    resolved = reference.resolve(scope)
+    if IN_PIECES.get() and resolved.status == "lost" and resolved.reason in ("other_output", "not_in_target"):
+        # The selector's cardinality is checked across the split body by the pieces adapter.
+        return []
+    return policy.select(resolved, piece=reference.piece)
 
 
 _ql._set_reference_resolver(_resolve_record)
@@ -908,6 +936,9 @@ __all__ = [
     "Guard",
     "Kind",
     "Resolution",
+    "ResolutionPolicy",
+    "SupportPlane",
+    "TopologyLineage",
     "coerce",
     "edge",
     "edges",

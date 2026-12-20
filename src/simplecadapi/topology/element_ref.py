@@ -20,7 +20,7 @@ went:
 
 :func:`require` is what a feature uses: it returns the entities for ``ok`` / ``merged`` and raises
 :class:`ElementRefError` (carrying the candidates) for ``split`` unless the caller picked a piece, and for ``lost``.
-Nothing is ever chosen silently.  See ``design-docs/stable-refs-design.md``.
+The policy on a consuming query can change acceptance. See ``design-docs/operation-anchored-references.md``.
 
 The public face is :mod:`simplecadapi.ref` (``scad.ref.of`` / ``scad.ref.face(...)`` / ``ql.ref``); this module
 works on anchor dicts.
@@ -42,6 +42,7 @@ __all__ = [
     "ElementRefError",
     "Resolution",
     "ResolvedRef",
+    "TopologyLineage",
     "anchor_of",
     "anchors_for_role",
     "guard_of",
@@ -75,6 +76,19 @@ class Candidate:
 
 
 @dataclass(frozen=True)
+class TopologyLineage:
+    """View of the recorded steps and targets reached during this resolution, including branches."""
+
+    hops: Sequence[Dict[str, Any]]
+    targets: Sequence[Dict[str, Any]]
+
+    @property
+    def merged(self) -> bool:
+        """Whether a step absorbed same-kind topology from outside the reference."""
+        return any(hop.get("merged", False) for hop in self.hops)
+
+
+@dataclass(frozen=True)
 class Resolution:
     """How a reference resolved in a shape: ``ok`` / ``split`` / ``merged`` / ``lost``, the entities, and why.
 
@@ -95,6 +109,11 @@ class Resolution:
     # The reference was made under another naming version (NAMING_VERSION): check it against its guard.
     version_changed: bool = False
 
+    @property
+    def lineage(self) -> TopologyLineage:
+        """The topology history behind this answer, independent of tag propagation and acceptance."""
+        return TopologyLineage(self.hops, self.targets)
+
     def describe(self) -> Dict[str, Any]:
         """The editor-facing form: status, where it was lost and why, and the candidates to choose from."""
 
@@ -112,16 +131,20 @@ ResolvedRef = Resolution  # the spike's name
 
 
 class ElementRefError(ValueError):
-    """A reference that does not name exactly one entity: ``split`` (choose a piece) or ``lost``.
+    """A lost reference, unchosen split or rejection by a consumer.
 
-    ``status`` and ``candidates`` say which and what to choose from; ``resolved`` is the whole :class:`Resolution`.
+    ``status`` and ``candidates`` describe the topology. ``resolved`` is the whole :class:`Resolution`.
+    ``rejection`` gives any additional reason, such as ``merge_rejected`` or ``non_coplanar``.
     """
 
-    def __init__(self, resolved: Resolution):
+    def __init__(self, resolved: Resolution, rejection: Optional[str] = None):
+        self.rejection = rejection
         self.resolved = resolved
         self.status = resolved.status
         self.candidates = resolved.candidates
-        if resolved.status == "split":
+        if rejection:
+            text = f"reference rejected ({rejection}, topology status {resolved.status})"
+        elif resolved.status == "split":
             text = f"the referenced entity was split into {len(resolved.candidates)} pieces: choose one"
         else:
             text = f"the referenced entity is lost ({resolved.reason} at {resolved.lost_at})"
@@ -132,7 +155,7 @@ class ElementRefError(ValueError):
         super().__init__(text)
 
     def __reduce__(self):
-        return (type(self), (self.resolved,))
+        return (type(self), (self.resolved, self.rejection))
 
 
 def _node_of(shape: Any) -> Any:
@@ -344,11 +367,6 @@ def require(
     A split is an error unless *piece* says which of ``candidates`` (geometric order) the person chose.
     """
 
-    resolved = resolve(anchor, shape, follow=follow, guard=guard)
-    if resolved.status in ("ok", "merged"):
-        return resolved.entities
-    if resolved.status == "split" and piece is not None:
-        if not 0 <= piece < len(resolved.candidates):
-            raise ElementRefError(resolved)
-        return [resolved.candidates[piece].entity]
-    raise ElementRefError(resolved)
+    from .resolution_policy import DEFAULT_POLICY
+
+    return DEFAULT_POLICY.select(resolve(anchor, shape, follow=follow, guard=guard), piece=piece)
