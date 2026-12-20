@@ -310,6 +310,9 @@ TEST_CASE("an input-qualified anchor selects a cut contribution and rejects an a
     delta.entries.push_back(wall);
   }
   const auto result = graph.add_node(std::move(cut));
+  const auto walls = resolve_by_history(result, {"tool", 0, Kind::Face, role.ref.topo_id});
+  REQUIRE(walls.hops.size() == 1);
+  CHECK(walls.hops[0].op_id == "inlet.cut");
   StableAnchor query;
   query.node = stable_key_of(result);
   query.from_input = "tool";

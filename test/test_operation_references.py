@@ -170,3 +170,21 @@ def test_legacy_keys_and_explicit_edges_and_solids_coexist():
 def test_partial_or_malformed_keys_are_rejected(extra):
     with pytest.raises(ValueError):
         ref.face(op="make_box_rsolid", role="box.top", **extra)
+
+
+def test_a_position_missing_from_the_actual_output_is_a_lost_reference():
+    with s.GraphSession("positions"):
+        part = s.make_box_rsolid(4, 5, 6, op_id="stock")
+        gone = ref.face(op=part.op_handler, topo="face_999")
+        result = gone.resolve(part)
+        assert (result.status, result.reason, result.lost_at) == ("lost", "target_missing", part.op_handler.node_id)
+        assert result.entities == result.targets == []
+        with pytest.raises(s.ElementRefError, match="target_missing"):
+            gone.query().resolve(part)
+        with pytest.raises(ValueError, match="no face"):
+            history._native._subshapes_by_recorded_id(part, "face", ["face_face_999"])
+        moved = s.translate_shape(part, (1, 2, 3), op_id="move")
+        copy = s.translate_shape(moved, (0, 1, 0))
+        top = ref.face(op=part.op_handler, role="box.top")
+        hops = top.resolve(copy).lineage.hops
+        assert [step.get("op_id") for step in hops] == ["move", None]

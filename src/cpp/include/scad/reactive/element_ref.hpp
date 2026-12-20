@@ -45,6 +45,7 @@ struct RefHop {
   std::vector<TopoRef> to;    // what they became in the node's output
   bool untracked = false;     // the node recorded no history: its output was aliased by topo id
   bool merged = false;        // an output entity also absorbed an entity outside the lineage
+  std::string op_id;          // explicit operation identity, empty for automatic and legacy nodes
 };
 
 struct ResolvedRef {
@@ -72,7 +73,9 @@ ResolvedRef resolve_by_history(const NodePtr& target, const ElementAnchor& ancho
 std::vector<ElementAnchor> anchors_for_role(const NodePtr& node, std::string_view role);
 
 // The sub-shapes of `root` with the recorded topo id ("face_face_5": kind name, '_', the root's own topo id).
-std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids);
+// A reference may outlive a positional id. With allow_missing, return no matches for an incomplete set.
+std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids,
+                                            bool allow_missing = false);
 
 Value to_value(const ResolvedRef& resolved);
 

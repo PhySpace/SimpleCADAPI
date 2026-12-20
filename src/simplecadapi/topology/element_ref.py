@@ -15,7 +15,7 @@ went:
 * ``split``  -- several entities (a cut through a face); ``candidates`` lists them;
 * ``merged`` -- one entity that also absorbed entities outside the lineage (a fuse unifying faces);
 * ``lost``   -- none; ``lost_at`` / ``reason`` say where and why (``deleted``, ``replaced``, ``no_history``,
-  ``not_downstream``, ``anchor_missing``, ``anchor_ambiguous``); with a ``guard`` the ``candidates`` are ranked
+  ``not_downstream``, ``anchor_missing``, ``anchor_ambiguous``, ``target_missing``); with a ``guard`` the ``candidates`` are ranked
   look-alikes.
 
 :func:`require` is what a feature uses: it returns the entities for ``ok`` / ``merged`` and raises
@@ -77,7 +77,11 @@ class Candidate:
 
 @dataclass(frozen=True)
 class TopologyLineage:
-    """View of the recorded steps and targets reached during this resolution, including branches."""
+    """Recorded steps and targets reached during this resolution, including branches.
+
+    Each hop includes a runtime ``node_id`` and its operation type ``op``. A named step also
+    reports its explicit ``op_id``. The ``from`` and ``to`` lists hold local topology addresses.
+    """
 
     hops: Sequence[Dict[str, Any]]
     targets: Sequence[Dict[str, Any]]
@@ -330,7 +334,13 @@ def resolve(
         by_kind.setdefault(str(target["kind"]).lower(), []).append(target["topo_id"])
     candidates: List[Candidate] = []
     for kind, ids in by_kind.items():
-        found = list(_native._subshapes_by_recorded_id(shape, kind, ids))
+        found = list(_native._subshapes_by_recorded_id(shape, kind, ids, allow_missing=True))
+        if len(found) != len(ids):
+            # Positional anchors can outlive their local topology. A partial set would quietly
+            # change the meaning of a split and could let a single-face consumer accept it.
+            return Resolution("lost", [], [], list(data["hops"]), node.node_id, "target_missing",
+                              _ranked_lookalikes(shape, guard, str(raw["kind"]).lower()) if guard else [],
+                              version_changed="op" in anchor and anchor.get("naming", "") != NAMING_VERSION)
         entities.extend(found)
         candidates.extend(_candidate(entity, topo_id) for entity, topo_id in zip(found, ids))
     status = data["status"]

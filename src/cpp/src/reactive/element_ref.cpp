@@ -34,6 +34,10 @@ std::string_view to_string(RefStatus status) noexcept {
 
 namespace {
 
+bool has_explicit_id(const OperationNode& node) {
+  return !node.op_id.empty() && !node.op_id.starts_with("auto:") && !node.op_id.starts_with("node:");
+}
+
 // Graph ids are left out: a restored cell's nodes and the live ones name one entity by node and topo id.
 std::string member_key(const std::string& node_id, int slot, Kind kind, const std::string& topo_id) {
   return node_id + '\x1f' + std::to_string(slot) + '\x1f' + std::string(kind_name(kind)) + '\x1f' + topo_id;
@@ -188,6 +192,8 @@ ResolvedRef resolve_by_history(const NodePtr& target, const ElementAnchor& ancho
     RefHop hop;
     hop.node_id = node.node_id;
     hop.op = node.op;
+    if (has_explicit_id(node))
+      hop.op_id = node.op_id;
 
     if (!has_history(node)) {
       if (!identity_op(node.op)) {
@@ -359,7 +365,8 @@ std::vector<ElementAnchor> anchors_for_role(const NodePtr& start, std::string_vi
   return out;
 }
 
-std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids) {
+std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids,
+                                            bool allow_missing) {
   std::vector<std::optional<Shape>> found(ids.size());
   TopTools_IndexedMapOfShape map;
   TopExp::MapShapes(root.wrapped(), detail::topabs_of(kind), map);
@@ -374,6 +381,8 @@ std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const 
   }
   std::vector<Shape> out;
   for (std::size_t k = 0; k < ids.size(); ++k) {
+    if (!found[k] && allow_missing)
+      return {};
     if (!found[k])
       throw ValueError("no " + std::string(kind_name(kind)) + " '" + ids[k] + "' in the shape");
     out.push_back(*found[k]);
@@ -393,6 +402,8 @@ Value to_value(const ResolvedRef& resolved) {
     Value item = Value::object();
     item.set("node_id", hop.node_id);
     item.set("op", hop.op);
+    if (!hop.op_id.empty())
+      item.set("op_id", hop.op_id);
     item.set("event", std::string(scad::to_string(hop.event)));
     item.set("derivation", hop.derivation);
     item.set("untracked", hop.untracked);
@@ -446,10 +457,6 @@ std::string params_digest(const OperationNode& node) {
     }
   }
   return sha256_hex(own.dump()).substr(0, 16);
-}
-
-bool has_explicit_id(const OperationNode& node) {
-  return !node.op_id.empty() && !node.op_id.starts_with("auto:") && !node.op_id.starts_with("node:");
 }
 
 int occurrence_of(const NodePtr& node, const std::string& feature) {
