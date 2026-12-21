@@ -76,16 +76,13 @@ around it as shown.
    `scad.explain_tag(face, tag)` shows the binding and what carried it; scope `lineage` is
    the carried part alone, `effective` (default) includes it.
 
-6. **Choose what the feature depends on.** Use `ql.from_op(cut.op_handler)` for a direct
-   output. For a persistent reference give the operation an explicit `op_id` and keep the model's
-   graph id across builds. `scad.ref.of(face, part)` follows the picked entity from its birth.
-   To follow a named cut when its tool changes, use
+6. **Choose the dependency.** `ql.from_op(cut.op_handler)` matches direct outputs. Persist an
+   explicit `op_id` and the model's graph id across builds. `scad.ref.of(face, part)` follows birth.
+   To follow a cut when its tool changes, use
    `scad.ref.face(op=cut.op_handler, from_input="tool", source_role="cylinder.side")`.
-   When several tools share the role, pass `source=` for the intended tool in place of `source_role=`.
-   A downstream selector can use `ql.ref(r)` or `r.query()`. Inspect `r.resolve(part).lineage`
-   for the recorded steps. `ResolutionPolicy` controls acceptance of fragments and merges.
-   `TagPropagationPolicy` controls labels. An ambiguous anchor needs more evidence even when a
-   consumer can take multiple fragments. See the stable reference examples in `ql-recipes.md`.
+   Replace `source_role=` with `source=` to distinguish tools. Query via `ql.ref(r)` or `r.query()`.
+   Inspect `r.resolve(part).lineage` for history. `TagPropagationPolicy` controls labels.
+   `ResolutionPolicy` handles splits and merges. Ambiguous anchors still need evidence. See `ql-recipes.md`.
 
 ## The selection loop (card before cardinality)
 
