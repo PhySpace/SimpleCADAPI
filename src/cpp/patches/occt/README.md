@@ -1,4 +1,4 @@
-# OCCT surfacing-6
+# OCCT surfacing-7
 
 How to modify the kernel systematically (layout, strategy branches, SDK exposure, workflow, pitfalls): [GUIDE.md](GUIDE.md).
 
@@ -36,9 +36,20 @@ result fails, is invalid or self-intersects, the junction strategy replaces it),
 constraints to GeomPlate. The enum value 3 includes C1. Passing it through as the order
 breaks default filling on both planar and cylindrical supports.
 
+The same patch measures the maximum deviation between each new 3D edge and its
+curve on the final spline. The earlier plate error and the discrete samples in
+`SameParameter` can both miss peaks. The fitted edge needs to cover that measured
+distance for OCCT's exact validity check. The change preserves the input trims,
+the fitting controls and the user's sewing tolerance.
+
 `0006-mingw-exceptions.patch` keeps native C++ unwinding on MinGW. The setjmp signal bridge
 can fault when a standard fillet rejects a tangent junction. The first regression is
 `cases =flush-r1`. Other toolchains retain the upstream signal handling.
+
+`0007-sewn-trim-tolerance.patch` rechecks the two incident surfaces when sewing proposes
+an edge tolerance smaller than one of its inputs. This prevents sampled distances from
+losing an extremum on the second side. The sewing limit still applies to the measured
+result. The three-cylinder corner test checks the patch and the sewn shell separately.
 
 The overlay adds the following classes through `occt_patches.install_overlay`.
 

@@ -1,4 +1,5 @@
 // make_solid_from_shell_rsolid, free_boundaries_rwirelist, fill_holes_rshell.
+#include <algorithm>
 #include <cmath>
 
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -119,10 +120,15 @@ Shell fill_holes_rshell(const Shell& shell, const FillHolesOptions& options) {
                                {"Use free_boundaries_rwirelist() to inspect valid boundary indices before filling."}};
   return operator_scope(kSpec, [&] {
     require_positive_finite(options.tolerance, "tolerance");
-    const SurfaceFillingSettings settings = options.settings.value_or(SurfaceFillingSettings{});
+    SurfaceFillingSettings settings = options.settings.value_or(SurfaceFillingSettings{});
     settings.validate();
+    // A looser position target can leave a cap outside the sewing tolerance.
+    // Only the 3D criterion has the same units as the gap between the faces.
+    settings.tolerance_3d = std::min(settings.tolerance_3d, options.tolerance);
     const TopoDS_Shell sewn =
         fill_shell_holes(TopoDS::Shell(shell.wrapped()), options.hole_indices, options.tolerance, settings);
+    if (!BRepCheck_Analyzer(sewn).IsValid())
+      throw ValueError("hole filling produced an invalid shell");
 
     Value params = Value::object();
     Value indices;

@@ -2,7 +2,7 @@
 
 This is the working method for SimpleCADAPI's modifications of OpenCASCADE (OCCT): where files go, how a geometric
 special case becomes a strategy branch, how it is exposed to the SDK, and how it is verified and shipped. It comes from
-the `surfacing-6` patch set (Y transition, pinch corner, graph patch); the reasons behind each decision are in
+the `surfacing-7` patch set (Y transition, pinch corner, graph patch and trim checks). See
 `design-docs/y-patch-and-graph-patch.md`.
 
 ## 1. Principles

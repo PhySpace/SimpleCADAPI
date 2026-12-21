@@ -47,8 +47,10 @@ user-facing notes live in [`docs/updates/`](docs/updates/) (English and
 - `tools/render/zebra.py`: zebra (reflection-line) renderings of BREP files, side by side, to judge surface continuity.
 
 ### Changed
-- All SDK builds now require the patched OCCT 8.0.2 kernel (`surfacing-6`). Rebuild local extensions
+- All SDK builds now require the patched OCCT 8.0.2 kernel (`surfacing-7`). Rebuild local extensions
   and regenerate older `.scadbrep` snapshots from STEP with new digests.
+- Fitted and sewn edges now account for deviations on the final surface. `fill_holes_rshell`
+  caps the 3D fitting target at the requested sewing tolerance and checks the resulting shell.
 - `shape.wrapped` defaults to the SDK's own OCCT shape. Both drawing modes run on that kernel.
   External OCP 8 verification needs Python 3.11+ and `simplecadapi[verify]`. Use `verify.to_ocp(shape)`
   or explicitly request `SCA_WRAPPED=ocp` in verifier scripts.

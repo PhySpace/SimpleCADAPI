@@ -4,6 +4,7 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Cut.hxx>
 #include <BRepAlgoAPI_Defeaturing.hxx>
+#include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
 #include <BRepGProp.hxx>
@@ -13,6 +14,7 @@
 #include <BRep_Tool.hxx>
 #include <GProp_GProps.hxx>
 #include <TopoDS_Wire.hxx>
+#include <gp_Cylinder.hxx>
 
 #include <cmath>
 #include <stdexcept>
@@ -39,6 +41,52 @@ TopoDS_Wire hole(const TopoDS_Face& face)
     if (!ex.Current().IsSame(outer))
       return TopoDS::Wire(ex.Current());
   throw std::runtime_error("fixture has no inner wire");
+}
+
+// Three cylinder rims like the trims left after removing a rolling-ball corner.
+// The plate can meet its constraints while the final spline deviates between
+// SameParameter samples. Check the actual trims and keep the supports unchanged.
+void corner_fill()
+{
+  BRepOffsetAPI_MakeFilling fill(4, 25, 1, false, 1e-7, 1e-7, 1e-5, 0.1, 14, 64);
+  const gp_Dir axes[] = {gp::DX(), gp::DY(), gp::DZ()};
+  BRepBuilderAPI_Sewing sewing(1e-5);
+  sewing.SetMaxTolerance(1e-5);
+  TopoDS_Edge original[3];
+  double tolerances[3];
+  for (int i = 0; i < 3; ++i)
+  {
+    const gp_Ax2 frame(gp::Origin(), axes[i], axes[(i + 1) % 3]);
+    const gp_Cylinder cylinder(gp_Ax3(frame), 14.);
+    const TopoDS_Face side = BRepBuilderAPI_MakeFace(cylinder, 0., std::acos(0.), -20., 0.);
+    for (TopExp_Explorer ex(side, TopAbs_EDGE); ex.More(); ex.Next())
+    {
+      const auto edge = TopoDS::Edge(ex.Current());
+      const BRepAdaptor_Curve curve(edge);
+      if (curve.GetType() == GeomAbs_Circle && curve.Circle().Location().Distance(gp::Origin()) < 1e-9)
+      {
+        original[i] = edge;
+        tolerances[i] = BRep_Tool::Tolerance(edge);
+        fill.Add(edge, side, GeomAbs_G1);
+        sewing.Add(side);
+        break;
+      }
+    }
+    check(!original[i].IsNull(), "missing corner arc");
+  }
+  fill.Build();
+  check(fill.IsDone() && valid(fill.Shape()), "corner filling failed");
+  check(BRepCheck_Analyzer(fill.Shape(), true, false, true).IsValid(), "invalid corner trim");
+  for (int i = 0; i < 3; ++i)
+    check(BRep_Tool::Tolerance(original[i]) == tolerances[i], "changed a support edge tolerance");
+  for (TopExp_Explorer ex(fill.Shape(), TopAbs_EDGE); ex.More(); ex.Next())
+    check(BRep_Tool::Tolerance(TopoDS::Edge(ex.Current())) < 1e-5, "excessive corner edge tolerance");
+  sewing.Add(fill.Shape());
+  sewing.Perform();
+  const auto& sewn = sewing.SewedShape();
+  check(!sewn.IsNull() && sewn.ShapeType() == TopAbs_SHELL && count(sewn, TopAbs_FACE) == 4,
+        "corner and its supports did not sew");
+  check(BRepCheck_Analyzer(sewn, true, false, true).IsValid(), "invalid sewn corner trim");
 }
 
 // Compare a newly fitted patch with a trim of the original, still available carrier.
@@ -83,6 +131,7 @@ void window(const TopoDS_Shape& body, GeomAbs_SurfaceType type, double expected)
       fill.Add(it.Current(), support, order);
     fill.Build();
     check(fill.IsDone() && valid(fill.Shape()), "plate filling failed");
+    check(BRepCheck_Analyzer(fill.Shape(), true, false, true).IsValid(), "invalid plate trim");
     const double fitted = area(fill.Shape());
     check(std::abs(fitted - expected) < (type == GeomAbs_Plane ? 1e-5 : expected * .01),
           "plate filling produced the wrong region");
@@ -127,6 +176,7 @@ int main()
   try
   {
     remove_round();
+    corner_fill();
     const auto plate = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(40, 40, 5).Shape(),
                                        BRepPrimAPI_MakeBox(gp_Pnt(15, 15, -1), 10, 10, 7).Shape()).Shape();
     window(plate, GeomAbs_Plane, 100);

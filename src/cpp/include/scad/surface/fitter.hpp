@@ -45,7 +45,7 @@ struct FillingProblem {
   std::vector<FillingBoundary> boundaries;
   std::vector<Vec3> points;  // extra points the surface must pass through (global frame)
   SurfaceFillingSettings settings;
-  // Graph patch (kernel patch set surfacing-6, BRepOffsetAPI_GraphPatch): the boundaries
+  // Graph patch (BRepOffsetAPI_GraphPatch): the boundaries
   // are one ordered closed loop, each edge an edge of its support face; a degree-8 variational
   // patch meets every support in its order 0/1/2 (C0/G1/G2) and is trimmed by the projected
   // boundary: exactly where a degree-8 graph can, otherwise (curved supports) within the

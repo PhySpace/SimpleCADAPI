@@ -147,6 +147,8 @@ TEST_CASE("fill_holes_rshell closes a lofted tube") {
   CHECK(closed.is_closed());
   CHECK(closed.faces().size() == 3);
   CHECK(free_boundaries_rwirelist(closed).empty());
+  CHECK(make_solid_from_shell_rsolid(closed).volume() == doctest::Approx(2.0 * std::acos(-1.0)).epsilon(1e-6));
+  CHECK(free_boundaries_rwirelist(tube).size() == 2);
 
   const Shell one = fill_holes_rshell(tube, {.hole_indices = std::vector<int>{0}});
   CHECK(free_boundaries_rwirelist(one).size() == 1);

@@ -69,7 +69,32 @@ Track `tools/build_backend/scad_build.py` directly. Generating bytecode should
 reuse the installed extension. Changing the backend source must invalidate it.
 The regular CI sequence of `uv sync` followed by `uv run` exercises this path.
 
+## Trim tolerances on fitted and sewn faces
+
+PR #118 exposed a closed enclosure that could fail solidification on Linux. The
+exact OCCT edge check also found invalid curves on surface and inconsistent
+SameParameter flags on both standalone caps in WSL. A boundary with a stored
+tolerance of 0.64e-6 mm deviated from the final spline by 2.26e-6 mm. The plate
+solver reports its error before spline approximation. Sampling a few points
+on the final edge missed the peak.
+
+In `surfacing-7` the kernel measures each new regular trim on the final spline,
+using the numerical margin from BRepLib_ValidateEdge. A second check is needed
+when sewing would reduce the tolerance of an input edge. The new corner test
+uses three cylindrical supports and failed on the sewn trim even when the
+individual cap passed. Remeasure both sides before applying the sewing limit.
+The support edges remain unchanged. The operator still rejects excessive gaps.
+
+The reference for the lofted tube recorded closed but invalid shells. With the
+correct sewing limit, the default plate target of 1e-4 mm could produce a
+7.29e-6 mm gap for a 1e-6 mm join. Cap the 3D fitting target at the requested
+sewing tolerance and keep stricter settings. Preserve the original geometry
+and topology comparison and require both the partial and complete fill to
+pass the exact check. The filled unit cylinder of height two must solidify
+with volume 2π.
+
 ## Commits
 
 - DECISION: Make patched OCCT 8.0.2 the only SimpleCADAPI modelling kernel
 - DECISION: Track the build backend source without invalidating the extension on import
+- DECISION: Measure fitted trims before accepting a sewn surface

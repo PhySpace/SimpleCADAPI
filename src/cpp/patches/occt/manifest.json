@@ -2,14 +2,15 @@
   "tag": "V8_0_2",
   "commit": "83f9abe9477af36e4ca218e1468068aed052779f",
   "archive_sha256": "4b3ecaa559cd4f772a8a763668ca692bf79a36b05c41e8871139eb8d4625de9c",
-  "patchset": "surfacing-6",
+  "patchset": "surfacing-7",
   "patches": [
     "0001-tangent-end.patch",
     "0002-root-solid-orientation.patch",
     "0003-tangent-corner-boundaries.patch",
     "0004-fillet-y-patch.patch",
     "0005-filling-continuity.patch",
-    "0006-mingw-exceptions.patch"
+    "0006-mingw-exceptions.patch",
+    "0007-sewn-trim-tolerance.patch"
   ],
   "files": {
     "src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx": {
@@ -38,11 +39,15 @@
     },
     "src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx": {
       "before": "6adbb5b69130776d7f00bd47ee5a63d150ba1be7b2b093b31b4226dd437a7c0c",
-      "after": "f355ea2715b3d39f9b1969880bd8d3f7a41b6529aed7b8efd9633b6c055a7da4"
+      "after": "a6bb4742b475318e44d24457336dad36cbe95816d65727e02c23377d9da47a50"
     },
     "src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx": {
       "before": "9b9445cd3f808ea1d177442f4c5e2600bd81a2cb8fa92b42c6f26689439c2c81",
       "after": "e10793fabdfcd9d2974b9de999c95f56c10a1232d6eb10b1c2e56d323948ce04"
+    },
+    "src/ModelingAlgorithms/TKTopAlgo/BRepBuilderAPI/BRepBuilderAPI_Sewing.cxx": {
+      "before": "c1c012468138924becaaf5778f6a38b1be9fcf30cc3059cdf6bb72b3a68525c7",
+      "after": "126ffd37d4f620d997770f84c1409bd5bc5f28db6adfc787acafe19dfa1f7d28"
     }
   }
 }

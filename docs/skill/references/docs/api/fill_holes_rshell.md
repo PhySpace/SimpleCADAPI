@@ -38,7 +38,7 @@ Use make_patch_from_hole_rface to restore an inner loop on its exact carrier.
 ### settings
 
 - **Type**: `SurfaceFillingSettings | None`
-- **Description**: Optional plate solver controls for each fill.
+- **Description**: Optional plate solver controls for each fill. The effective 3D tolerance is the smaller of tolerance_3d and the sewing tolerance.
 
 ### tag_prefix
 
@@ -52,7 +52,7 @@ Use make_patch_from_hole_rface to restore an inner loop on its exact carrier.
 
 ## Returns
 
-Sewn Shell. Other openings may remain when filling only selected loops.
+Valid sewn Shell. Other openings may remain when filling only selected loops.
 
 ## Raises
 
