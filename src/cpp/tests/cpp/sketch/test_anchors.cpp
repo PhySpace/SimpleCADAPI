@@ -1,5 +1,7 @@
 // insert_spline_anchor_rsketch, remove_spline_anchor_rsketch and convert_spline_to_anchors_rsketch: the curve stays
 // where it was, the anchors and handles keep their ids, the refusals name the ids.
+#include <NCollection_Array1.hxx>
+#include <gp_Pnt2d.hxx>
 #include "doctest.h"
 
 #include <cmath>
@@ -8,9 +10,6 @@
 #include <vector>
 
 #include <Geom2d_BSplineCurve.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColgp_Array1OfPnt2d.hxx>
 
 #include "scad/core/error.hpp"
 #include "scad/sketch/operators.hpp"
@@ -39,18 +38,18 @@ std::vector<std::string> pole_ids(const Sketch& s) {
 // Points along the spline s1 of the sketch (its own seeds, which an edit leaves solved).
 std::vector<gp_Pnt2d> samples(const Sketch& s, int count = 40) {
   const SketchBSpline spline = s.entities().at("s1").bspline();
-  TColgp_Array1OfPnt2d poles(1, static_cast<int>(spline.poles.size()));
+  NCollection_Array1<gp_Pnt2d> poles(1, static_cast<int>(spline.poles.size()));
   for (std::size_t i = 0; i < spline.poles.size(); ++i) {
     const SketchEntity& point = s.entities().at(spline.poles[i].point_id);
     poles.SetValue(static_cast<int>(i) + 1, gp_Pnt2d(point.number("x"), point.number("y")));
   }
-  TColStd_Array1OfReal knots(1, static_cast<int>(spline.knots.size()));
-  TColStd_Array1OfInteger mults(1, static_cast<int>(spline.knots.size()));
+  NCollection_Array1<double> knots(1, static_cast<int>(spline.knots.size()));
+  NCollection_Array1<int> mults(1, static_cast<int>(spline.knots.size()));
   for (std::size_t i = 0; i < spline.knots.size(); ++i) {
     knots.SetValue(static_cast<int>(i) + 1, spline.knots[i]);
     mults.SetValue(static_cast<int>(i) + 1, spline.multiplicities[i]);
   }
-  const opencascade::handle<Geom2d_BSplineCurve> curve = new Geom2d_BSplineCurve(poles, knots, mults, spline.degree);
+  const occ::handle<Geom2d_BSplineCurve> curve = new Geom2d_BSplineCurve(poles, knots, mults, spline.degree);
   std::vector<gp_Pnt2d> out;
   for (int i = 0; i <= count; ++i)
     out.push_back(

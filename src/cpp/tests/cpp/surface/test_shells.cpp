@@ -1,5 +1,7 @@
 // Shell operators: loft, sew, solid from shell, free boundaries, hole filling, and the
 // Gordon cube that closes only when shared edges are exact.
+#include <NCollection_HArray1.hxx>
+#include <gp_Pnt.hxx>
 #include "doctest.h"
 
 #include <cmath>
@@ -9,7 +11,6 @@
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <GC_MakeSegment.hxx>
 #include <GeomAPI_Interpolate.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 
 #include "scad/core/error.hpp"
 #include "scad/surface/fitter.hpp"
@@ -146,6 +147,8 @@ TEST_CASE("fill_holes_rshell closes a lofted tube") {
   CHECK(closed.is_closed());
   CHECK(closed.faces().size() == 3);
   CHECK(free_boundaries_rwirelist(closed).empty());
+  CHECK(make_solid_from_shell_rsolid(closed).volume() == doctest::Approx(2.0 * std::acos(-1.0)).epsilon(1e-6));
+  CHECK(free_boundaries_rwirelist(tube).size() == 2);
 
   const Shell one = fill_holes_rshell(tube, {.hole_indices = std::vector<int>{0}});
   CHECK(free_boundaries_rwirelist(one).size() == 1);
@@ -217,7 +220,7 @@ Vec3 point_on(const std::string& face, double u, double v) {
 }
 
 Edge spline(const std::vector<Vec3>& points) {
-  Handle(TColgp_HArray1OfPnt) array = new TColgp_HArray1OfPnt(1, static_cast<int>(points.size()));
+  occ::handle<NCollection_HArray1<gp_Pnt>> array = new NCollection_HArray1<gp_Pnt>(1, static_cast<int>(points.size()));
   for (std::size_t i = 0; i < points.size(); ++i)
     array->SetValue(static_cast<int>(i) + 1, gp_Pnt(points[i].x, points[i].y, points[i].z));
   GeomAPI_Interpolate interpolation(array, false, 1e-5);

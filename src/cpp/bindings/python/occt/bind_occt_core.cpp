@@ -1,4 +1,7 @@
 // gp_*, the topology enums, TopLoc_Location, TopoDS_*, TopExp, TopTools_*, Precision, BRep_Tool, BRep_Builder.
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
@@ -16,9 +19,6 @@
 #include <TopExp_Explorer.hxx>
 #include <TopLoc_Location.hxx>
 #include <TopTools_FormatVersion.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Builder.hxx>
 #include <TopoDS_CompSolid.hxx>
@@ -111,8 +111,7 @@ void sub_shape(py::module_& m, const char* name) {
 }  // namespace
 
 void bind_core(py::module_& m) {
-  m.attr("OCC_VERSION_COMPLETE") =
-      OCC_VERSION_COMPLETE;  // "7.9.3": what OCP calls its version, minus its own build number
+  m.attr("OCC_VERSION_COMPLETE") = OCC_VERSION_COMPLETE;  // version of the statically linked modelling kernel
   // ---- enums -------------------------------------------------------------------------------------------------
   py::enum_<TopAbs_ShapeEnum>(m, "TopAbs_ShapeEnum")
       .value("TopAbs_COMPOUND", TopAbs_COMPOUND)
@@ -369,40 +368,50 @@ void bind_core(py::module_& m) {
            [](const TopoDS_Builder& b, TopoDS_Shape& whole, const TopoDS_Shape& part) { b.Remove(whole, part); });
 
   // ---- TopExp / TopTools -------------------------------------------------------------------------------------
-  py::class_<TopTools_ListOfShape>(m, "TopTools_ListOfShape")
+  py::class_<NCollection_List<TopoDS_Shape>>(m, "TopTools_ListOfShape")
       .def(py::init<>())
-      .def("Append", [](TopTools_ListOfShape& l, const TopoDS_Shape& s) { l.Append(s); })
-      .def("Prepend", [](TopTools_ListOfShape& l, const TopoDS_Shape& s) { l.Prepend(s); })
-      .def("Extent", [](const TopTools_ListOfShape& l) { return l.Extent(); })
-      .def("Size", [](const TopTools_ListOfShape& l) { return l.Size(); })
-      .def("IsEmpty", [](const TopTools_ListOfShape& l) { return l.IsEmpty(); })
-      .def("Clear", [](TopTools_ListOfShape& l) { l.Clear(); })
-      .def("First", [](const TopTools_ListOfShape& l) { return l.First(); })
-      .def("Last", [](const TopTools_ListOfShape& l) { return l.Last(); })
-      .def("__len__", [](const TopTools_ListOfShape& l) { return l.Extent(); })
-      .def("__iter__", [](const TopTools_ListOfShape& l) {
+      .def("Append", [](NCollection_List<TopoDS_Shape>& l, const TopoDS_Shape& s) { l.Append(s); })
+      .def("Prepend", [](NCollection_List<TopoDS_Shape>& l, const TopoDS_Shape& s) { l.Prepend(s); })
+      .def("Extent", [](const NCollection_List<TopoDS_Shape>& l) { return l.Extent(); })
+      .def("Size", [](const NCollection_List<TopoDS_Shape>& l) { return l.Size(); })
+      .def("IsEmpty", [](const NCollection_List<TopoDS_Shape>& l) { return l.IsEmpty(); })
+      .def("Clear", [](NCollection_List<TopoDS_Shape>& l) { l.Clear(); })
+      .def("First", [](const NCollection_List<TopoDS_Shape>& l) { return l.First(); })
+      .def("Last", [](const NCollection_List<TopoDS_Shape>& l) { return l.Last(); })
+      .def("__len__", [](const NCollection_List<TopoDS_Shape>& l) { return l.Extent(); })
+      .def("__iter__", [](const NCollection_List<TopoDS_Shape>& l) {
         py::list items;
-        for (TopTools_ListIteratorOfListOfShape it(l); it.More(); it.Next())
+        for (NCollection_List<TopoDS_Shape>::Iterator it(l); it.More(); it.Next())
           items.append(it.Value());
         return py::iter(items);
       });
 
-  py::class_<TopTools_IndexedMapOfShape>(m, "TopTools_IndexedMapOfShape")
+  py::class_<NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>>(m, "TopTools_IndexedMapOfShape")
       .def(py::init<>())
-      .def("Add", [](TopTools_IndexedMapOfShape& map, const TopoDS_Shape& s) { return map.Add(s); })
-      .def("Contains", [](const TopTools_IndexedMapOfShape& map, const TopoDS_Shape& s) { return map.Contains(s); })
-      .def("FindIndex", [](const TopTools_IndexedMapOfShape& map, const TopoDS_Shape& s) { return map.FindIndex(s); })
-      .def("FindKey", [](const TopTools_IndexedMapOfShape& map, int i) { return map.FindKey(i); })
-      .def("Extent", [](const TopTools_IndexedMapOfShape& map) { return map.Extent(); })
-      .def("Size", [](const TopTools_IndexedMapOfShape& map) { return map.Size(); })
-      .def("Clear", [](TopTools_IndexedMapOfShape& map) { map.Clear(); })
-      .def("__len__", [](const TopTools_IndexedMapOfShape& map) { return map.Extent(); });
+      .def("Add", [](NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map,
+                     const TopoDS_Shape& s) { return map.Add(s); })
+      .def("Contains", [](const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map,
+                          const TopoDS_Shape& s) { return map.Contains(s); })
+      .def("FindIndex", [](const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map,
+                           const TopoDS_Shape& s) { return map.FindIndex(s); })
+      .def("FindKey", [](const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map,
+                         int i) { return map.FindKey(i); })
+      .def("Extent",
+           [](const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map) { return map.Extent(); })
+      .def("Size", [](const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map) { return map.Size(); })
+      .def("Clear", [](NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map) { map.Clear(); })
+      .def("__len__",
+           [](const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map) { return map.Extent(); });
 
   py::class_<TopExp>(m, "TopExp")
-      .def_static("MapShapes_s", [](const TopoDS_Shape& s, TopAbs_ShapeEnum t,
-                                    TopTools_IndexedMapOfShape& map) { TopExp::MapShapes(s, t, map); })
+      .def_static(
+          "MapShapes_s",
+          [](const TopoDS_Shape& s, TopAbs_ShapeEnum t,
+             NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map) { TopExp::MapShapes(s, t, map); })
       .def_static("MapShapes_s",
-                  [](const TopoDS_Shape& s, TopTools_IndexedMapOfShape& map) { TopExp::MapShapes(s, map); })
+                  [](const TopoDS_Shape& s, NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& map) {
+                    TopExp::MapShapes(s, map);
+                  })
       .def_static(
           "FirstVertex_s", [](const TopoDS_Edge& e, bool cumOri) { return TopExp::FirstVertex(e, cumOri); },
           py::arg("E"), py::arg("CumOri") = false)

@@ -31,7 +31,7 @@ public:
      * @param splines_vector Curves to be interpolated.
      * @param continuousIfClosed Make a C2 continuous surface at the start/end junction if the first and last curve are the same
      */
-    explicit CurvesToSurface(const std::vector<Handle(Geom_Curve) >& splines_vector,
+    explicit CurvesToSurface(const std::vector<occ::handle<Geom_Curve> >& splines_vector,
                                               bool continuousIfClosed = false);
 
     /**
@@ -44,7 +44,7 @@ public:
      * @param parameters Parameters of v-direction at which the resulting surface should interpolate the input curves.
      * @param continuousIfClosed Make a C2 continuous surface at the start/end junction if the first and last curve are the same
      */
-    explicit CurvesToSurface(const std::vector<Handle(Geom_Curve) >& splines_vector,
+    explicit CurvesToSurface(const std::vector<occ::handle<Geom_Curve> >& splines_vector,
                                               const std::vector<double>& parameters,
                                               bool continuousIfClosed = false);
     /**
@@ -65,7 +65,7 @@ public:
     /**
       * @brief returns the skinned surface
       */
-    Handle(Geom_BSplineSurface) Surface() {
+    occ::handle<Geom_BSplineSurface> Surface() {
         if ( !_hasPerformed ) {
             Perform();
         }
@@ -73,14 +73,14 @@ public:
     }
 
 private:
-    void CalculateParameters(std::vector<Handle(Geom_BSplineCurve)> const& splines_vector);
+    void CalculateParameters(std::vector<occ::handle<Geom_BSplineCurve>> const& splines_vector);
     void Perform();
     void Invalidate() { _hasPerformed = false; }
 
-    Handle(Geom_BSplineSurface) _skinnedSurface = nullptr;
+    occ::handle<Geom_BSplineSurface> _skinnedSurface = nullptr;
 
-    std::vector<Handle(Geom_BSplineCurve) > _inputCurves;
-    std::vector<Handle(Geom_BSplineCurve) > _compatibleSplines;
+    std::vector<occ::handle<Geom_BSplineCurve> > _inputCurves;
+    std::vector<occ::handle<Geom_BSplineCurve> > _compatibleSplines;
     std::vector<double> _parameters;
     bool _continuousIfClosed = false;
     bool _hasPerformed = false;

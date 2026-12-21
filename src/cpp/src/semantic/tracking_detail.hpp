@@ -12,6 +12,9 @@
 // between those steps; the key order of the Values built from it matches them.
 #pragma once
 
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -20,8 +23,6 @@
 #include <BRepBuilderAPI_MakeShape.hxx>
 #include <BRepTools_History.hxx>
 #include <TopAbs_ShapeEnum.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS_Shape.hxx>
 
 #include "scad/kernel/membership.hpp"
@@ -83,8 +84,8 @@ class HistorySource {
   virtual bool is_deleted(const TopoDS_Shape& shape) = 0;
   // The lists are valid until the next call on this source (builders reuse one
   // buffer for Modified and Generated), so callers copy what they keep.
-  virtual const TopTools_ListOfShape& modified(const TopoDS_Shape& shape) = 0;
-  virtual const TopTools_ListOfShape& generated(const TopoDS_Shape& shape) = 0;
+  virtual const NCollection_List<TopoDS_Shape>& modified(const TopoDS_Shape& shape) = 0;
+  virtual const NCollection_List<TopoDS_Shape>& generated(const TopoDS_Shape& shape) = 0;
 };
 
 // A finished BRepBuilderAPI_MakeShape (prism, fillet, transform, ...).
@@ -92,8 +93,8 @@ class BuilderHistory final : public HistorySource {
  public:
   explicit BuilderHistory(BRepBuilderAPI_MakeShape& builder) noexcept : builder_(builder) {}
   bool is_deleted(const TopoDS_Shape& s) override { return builder_.IsDeleted(s); }
-  const TopTools_ListOfShape& modified(const TopoDS_Shape& s) override { return builder_.Modified(s); }
-  const TopTools_ListOfShape& generated(const TopoDS_Shape& s) override { return builder_.Generated(s); }
+  const NCollection_List<TopoDS_Shape>& modified(const TopoDS_Shape& s) override { return builder_.Modified(s); }
+  const NCollection_List<TopoDS_Shape>& generated(const TopoDS_Shape& s) override { return builder_.Generated(s); }
 
  private:
   BRepBuilderAPI_MakeShape& builder_;
@@ -104,8 +105,8 @@ class RetainedHistory final : public HistorySource {
  public:
   explicit RetainedHistory(const BRepTools_History& history) noexcept : history_(history) {}
   bool is_deleted(const TopoDS_Shape& s) override { return history_.IsRemoved(s); }
-  const TopTools_ListOfShape& modified(const TopoDS_Shape& s) override { return history_.Modified(s); }
-  const TopTools_ListOfShape& generated(const TopoDS_Shape& s) override { return history_.Generated(s); }
+  const NCollection_List<TopoDS_Shape>& modified(const TopoDS_Shape& s) override { return history_.Modified(s); }
+  const NCollection_List<TopoDS_Shape>& generated(const TopoDS_Shape& s) override { return history_.Generated(s); }
 
  private:
   const BRepTools_History& history_;
@@ -133,8 +134,8 @@ struct QuerySpec {
 bool history_wanted() noexcept;
 
 // What became of each of `inputs` (distinct shapes, in the order given).
-void query_history(HistorySource& history, const TopTools_IndexedMapOfShape& inputs, const QuerySpec& spec,
-                   std::vector<Witness>& out);
+void query_history(HistorySource& history, const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& inputs,
+                   const QuerySpec& spec, std::vector<Witness>& out);
 // The same for every sub-shape of `type` in `input` (_query_history).
 void query_sub_shape_history(HistorySource& history, const TopoDS_Shape& input, TopAbs_ShapeEnum type,
                              const QuerySpec& spec, std::vector<Witness>& out);

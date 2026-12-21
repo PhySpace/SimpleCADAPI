@@ -1,9 +1,10 @@
 // scale_rsolid, transform_rsolid (operators/transform.py).
+#include <NCollection_List.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <BRepBuilderAPI_GTransform.hxx>
 #include <BRepBuilderAPI_Transform.hxx>
 #include <BRepTools_History.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <gp_GTrsf.hxx>
 #include <gp_Trsf.hxx>
 
@@ -66,8 +67,8 @@ struct Transformed {
   BRepTools_History history;
 };
 
-TopTools_ListOfShape arguments(const TopoDS_Shape& shape) {
-  TopTools_ListOfShape out;
+NCollection_List<TopoDS_Shape> arguments(const TopoDS_Shape& shape) {
+  NCollection_List<TopoDS_Shape> out;
   out.Append(shape);
   return out;
 }

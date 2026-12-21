@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Surface Lab · SimpleCAD 曲面实验室</title>
+<style><!--CSS--></style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <svg viewBox="0 0 38 38" width="35" height="35" fill="none" aria-hidden="true"><g stroke="currentColor" stroke-width="2.65" stroke-linecap="round">
+      <path d="M3 15C16 15 12 5 26 5H34M3 21C19 21 13 11 34 11M3 27C24 27 18 17 34 17M3 33H11C25 33 21 23 34 23"/>
+    </g></svg>
+    <div>SimpleCAD<span>Surface Lab</span></div>
+  </div>
+  <nav id="cases" aria-label="曲面案例"></nav>
+  <button class="outline" id="allCode"><b>&lt;/&gt;</b> 完整脚本</button>
+</header>
+<main>
+  <section class="lab">
+    <div id="stage">
+      <canvas id="model" aria-label="三维模型，拖动旋转，滚轮缩放，右键平移"></canvas>
+      <div class="caption">
+        <div class="eyebrow" id="kicker"></div><h1 id="title"></h1>
+      </div>
+      <div class="actions">
+        <button class="outline" id="compare" title="保持当前视角切换到编辑前的几何">编辑前</button>
+        <button class="outline" id="focus" title="放大造型区域">局部</button>
+        <button class="outline" id="home" title="复位视角" aria-label="复位视角"><svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 7V2H7M13 2H18V7M18 13V18H13M7 18H2V13"/><circle cx="10" cy="10" r="3.5"/></svg></button>
+      </div>
+      <div id="status" role="status">正在载入曲面…</div>
+      <div class="move"><svg viewBox="0 0 16 20" width="14" height="16" fill="none" stroke="currentColor" stroke-width="1.35"><rect x="2" y="1" width="12" height="18" rx="6"/><path d="M8 5V9"/></svg>拖动旋转　滚轮缩放</div>
+      <div id="engine">OCCT 8.0.2 &nbsp; / &nbsp; mm</div>
+    </div>
+    <div id="lightbar">
+      <div class="modes switch">
+        <button id="zebra" class="active">斑马纹</button>
+        <button id="solid">金属</button>
+      </div>
+      <label>方向<input type="range" min="0" max="180" id="direction" aria-label="条纹方向"><output id="degrees"></output></label>
+      <label>密度<input type="range" min="3" max="30" id="density" aria-label="条纹密度"></label>
+      <button id="sweep" title="让反射光带扫过模型" class="quiet">▷ 扫光</button>
+      <button id="mark" class="quiet" title="标记本步选中的边界"><i></i>标记边</button>
+    </div>
+    <section class="process">
+      <div class="section-head"><span>建模过程</span><small id="progress"></small>
+        <div class="arrows"><button id="prev" aria-label="上一步">←</button><button id="next" aria-label="下一步">→</button></div>
+      </div>
+      <div id="steps" aria-label="建模步骤"></div>
+    </section>
+  </section>
+  <aside>
+    <div class="inspect">
+      <div class="eyebrow" id="stepid"></div>
+      <h2 id="stepName"></h2>
+      <p id="description"></p>
+      <div id="sections"></div>
+      <div id="readings">
+        <div class="section-head">接缝实测 <small id="sampleCount"></small></div>
+        <div id="metrics"></div>
+        <div class="chart">
+          <div class="chartHead"><select id="join" aria-label="测量接缝"></select><output id="chartValue"></output></div>
+          <canvas id="plot" aria-label="沿所选接缝的采样值"></canvas>
+          <div class="axis"><span>起点</span><span>边界参数</span><span>终点</span></div>
+        </div>
+      </div>
+      <div id="facts"></div>
+    </div>
+    <div class="source">
+      <div class="section-head"><span><b>Py</b> 本步代码</span><button id="expand" class="quiet">展开 ↗</button></div>
+      <pre id="snippet"></pre>
+    </div>
+  </aside>
+</main>
+<dialog id="modal">
+  <div class="section-head"><span id="filename"></span><button class="quiet" id="copy">复制</button><button class="quiet" id="save">下载 .py</button><button id="close" aria-label="关闭">×</button></div>
+  <pre id="source"></pre>
+</dialog>
+<script type="application/json" id="data"><!--DATA--></script>
+<script><!--THREE--></script>
+<script><!--ORBIT--></script>
+<script><!--VIEW--></script>
+<script><!--APP--></script>
+</body>
+</html>

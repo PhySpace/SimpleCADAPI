@@ -1,19 +1,117 @@
-# Task Domain: Editing Curves and Surfaces (control points, weights, knots, degree)
+# Editing curves and surfaces
 
-Change an existing curve or surface the way a NURBS editor does (drag a pole, weight it, add a knot for local control,
-raise the degree), as ordinary recorded operations. Each one returns a NEW Edge or Face; the input is never changed.
+**Read when:** you need to remove faces, rebuild a transition, measure a seam or reshape a spline.
+Each modelling operation returns a new shape and keeps its inputs intact.
 
-**Read when:** an existing Edge or Face must be reshaped by its control points, weights, knots or degree, refitted
-(`rebuild_*`), or sampled for a curvature comb / isocurves; or a freeform face built with `make_bezier_surface_rface`,
-`fit_point_grid_rface`, `trim_surface_rface`, Gordon or a patch must be adjusted after it was built.
+## Choose the result you need
 
-## Use when
+| Goal | Operation | Check |
+| --- | --- | --- |
+| Leave an opening | [open_shell_rshell](../docs/api/open_shell_rshell.md) | The retained faces form one connected skin. No thickness is added. |
+| Remove a round or pocket and close the solid | [defeature_rsolid](../docs/api/defeature_rsolid.md) | Select the complete feature. The neighbours must extend far enough to meet. |
+| Vary a round from one end to the other | [fillet_rsolid](../docs/api/fillet_rsolid.md) with `end_radius` | Use independent open edges. The underlying curve parameter sets the direction. |
+| Recover a cutout on a single surface | [make_patch_from_hole_rface](../docs/api/make_patch_from_hole_rface.md) | One rim edge identifies the whole inner loop. The patch reuses the carrier and trims. |
+| Span two open edges | [make_face_blend_rface](../docs/api/make_face_blend_rface.md) | Check which ends pair up. Adjust tension independently on each side. |
+| Close a gap between several faces | [make_surface_patch_rface](../docs/api/make_surface_patch_rface.md) | Set a constraint on each edge. For simple position-only fills see [fill_holes_rshell](../docs/api/fill_holes_rshell.md). |
+
+Use [SurfaceBoundary](../docs/api/SurfaceBoundary.md) to specify what must match on one edge.
+G0 fixes position. G1 also matches the tangent plane. G2 adds curvature matching. G1 and G2 require
+the actual owning face. On a shared edge, choose the face you intend to continue into the gap.
+
+## Rebuild an intersecting fillet
+
+This box has a long front round and two three-way corners. Remove those three faces, bridge the
+remaining top and front edges at G2, then cap the two triangular gaps at G1. The coordinate tests
+below depend on this box's dimensions. For a family of models, select by operation, role or tag
+where possible. Keep distinct `op_id` values for the steps you want to reference later.
+
+```python
+import simplecadapi as s
+
+faces, edges = s.ql.faces().resolve, s.ql.edges().resolve
+stock = s.make_box_rsolid(100, 60, 44, op_id="blank")
+rounded = s.fillet_rsolid(stock, [e for e in edges(stock) if e.get_center().z > 1],
+                          14, op_id="round")
+remove = [f for f in faces(rounded) if f.get_center().y < -16 and f.get_center().z > 30]
+assert len(remove) == 3
+skin = s.open_shell_rshell(rounded, remove, op_id="open")
+
+front = min(faces(skin), key=lambda f: f.get_center().y)
+top = max(faces(skin), key=lambda f: f.get_center().z)
+rails = [s.SurfaceBoundary(max(edges(front), key=lambda e: e.get_center().z), "G2", front),
+         s.SurfaceBoundary(min(edges(top), key=lambda e: e.get_center().y), "G2", top)]
+band = s.make_face_blend_rface(*rails, tension=(1.15, 1.15), op_id="bridge")
+assert len(s.free_boundaries_rwirelist(s.sew_faces_rshell([skin, band]))) == 2
+
+settings = s.SurfaceFillingSettings(
+    degree=4, points_per_curve=25, iterations=1, tolerance_3d=1e-7,
+    tolerance_2d=1e-7, angular_tolerance=1e-5, max_degree=14, max_segments=64,
+)
+caps, cap_edges = [], []
+for side in (-1, 1):
+    loop = []
+    for face in [*faces(skin), band]:
+        for edge in edges(face):
+            x, y, z = edge.get_center()
+            if side * x > 35.99 and y < -15.99 and z > 29.99:
+                loop.append(s.SurfaceBoundary(edge, "G1", face))
+    assert len(loop) == 3
+    cap_edges.extend(loop)
+    caps.append(s.make_surface_patch_rface(loop, settings=settings, op_id=f"cap.{side}"))
+
+closed = s.sew_faces_rshell([skin, band, *caps], tolerance=1e-5)
+assert not s.free_boundaries_rwirelist(closed)
+result = s.make_solid_from_shell_rsolid(closed, op_id="finish")
+```
+
+## Check the seams
+
+1. Before sewing, call [inspect_surface_join_rcontinuity](../docs/api/inspect_surface_join_rcontinuity.md)
+   on each support edge and its new face. Use `target_edge` if the opposite trim is ambiguous. Check
+   `max_gap` in model units. For G1 and G2 check `max_angle_deg` in degrees. For G2 also check
+   `max_curvature_jump` in inverse model units. The blend's `angular_tolerance` is in **radians**.
+2. Sweep reflected stripes across each join from several directions. A jump can reveal a normal change.
+   A change in stripe direction or spacing can reveal a curvature change. Check the corresponding
+   samples on the analytic faces, since coarse display meshes can introduce apparent breaks.
+3. [Sew the faces](../docs/api/sew_faces_rshell.md) at a tolerance consistent with the measured gaps.
+   Check [free boundaries](../docs/api/free_boundaries_rwirelist.md) and
+   [make a solid](../docs/api/make_solid_from_shell_rsolid.md) when the part should enclose a volume.
+   Sewing may change the trims. Repeat the measurements on the shared edges of the final body.
+
+The following check continues the example above. The limits are specific to this part in millimetres.
+The two rails have a G2 target. The other six joins have a G1 target.
+
+```python
+from math import dist
+
+def measured_join(boundary):
+    near = [e for e in edges(result)
+            if dist(e.get_center(), boundary.edge.get_center()) < 1e-4]
+    assert len(near) == 1
+    edge = near[0]
+    first, second = edge.get_incident_faces()
+    return s.inspect_surface_join_rcontinuity(first, edge, second, edge, samples=101)
+
+for boundary in [*rails, *cap_edges]:
+    report = measured_join(boundary)
+    assert report["max_gap"] < 1e-5
+    assert report["max_angle_deg"] < 0.002
+    if boundary.continuity == "G2":
+        assert report["max_curvature_jump"] < 1e-6
+```
+
+A finite set of samples can miss a local defect. Increase the density around suspect regions.
+Check the interior of the face under moving stripes too. Boundary continuity alone cannot establish
+the fairness of the entire surface. Adjust the [plate settings](../docs/api/SurfaceFillingSettings.md)
+or the two blend tensions and repeat the checks when needed.
+
+## When to edit control points
 
 - A freeform face or spline edge is close but must be adjusted locally ("lift this corner", "flatten this edge").
 - A surface needs more control in one region: insert a knot there, then move the new poles.
 - An analytic face or edge (plane, cylinder, line, arc) must become freeform so it can be bent.
 
-## Do not use
+## When to rebuild the construction
 
 - The shape is better rebuilt from its inputs: change the profile / point grid / curve network of the constructor
   instead (parametric intent stays in the constructor's arguments).
@@ -52,9 +150,9 @@ where they are in (u, v), and the 3D boundary edges are recomputed on the edited
 surface as it bends. `rebuild_surface_rface` keeps the parametrisation for the same reason. An edit that makes the
 boundary invalid (folds the surface over itself) fails with the operation's error; nothing is returned half-built.
 
-## Tags and references
+## Tags and references for control point edits
 
-Every edit records its history: the face and its boundary edges are `modified` (continuation). A tag assigned with
+A control point edit records the face and its boundary edges as `modified` (continuation). A tag assigned with
 `apply_tag_rselection` on the face or on one of its edges, and a stable reference (`scad.ref`), follow the
 entity through any chain of edits (with or without a `GraphSession`), and `ql.tag(...)` finds it on the result.
 `tag_prefix=` only names the result of the operation it is passed to (`<prefix>.face` / `<prefix>.edge`), as for every

@@ -34,7 +34,7 @@ namespace {
 
 using sketch_detail::finalize_sketch_object;
 using sketch_detail::Spline2;
-using SplineHandle = opencascade::handle<Geom2d_BSplineCurve>;
+using SplineHandle = occ::handle<Geom2d_BSplineCurve>;
 using Pt = SketchPoint2;
 
 // Two positions closer than this (sketch units) are the same place.

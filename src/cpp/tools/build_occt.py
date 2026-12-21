@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build OpenCASCADE from source as static libraries, the same way on every platform.
 
-    python tools/build_occt.py --prefix /opt/occt [--tag V7_9_3] [--jobs N] [--work DIR]
+    python tools/build_occt.py --prefix /opt/occt [--tag V8_0_2] [--jobs N] [--work DIR]
 
 The result is what `-DSCAD_OCCT_PREFIX=<prefix>` expects (it holds lib/cmake/opencascade).
-Only the modules scad uses are built; visualization/Draw are off. Release wheels use this so
+Only the toolkits scad uses and their dependencies are built. Release wheels use this so
 the kernel version is identical on Windows, macOS and Linux (x86_64 and aarch64), and so the
 extension carries its own OCCT instead of depending on a system install.
 
@@ -24,7 +24,7 @@ import urllib.request
 from pathlib import Path
 import occt_patches as patches
 
-DEFAULT_TAG = "V7_9_3"
+DEFAULT_TAG = patches.manifest()["tag"]
 URL = "https://github.com/Open-Cascade-SAS/OCCT/archive/refs/tags/{tag}.tar.gz"
 
 
@@ -66,7 +66,7 @@ def main() -> int:
     marker = prefix / "lib" / "cmake" / "opencascade"
     signature = patches.recipe()
     stamp = prefix / 'share' / 'simplecadapi' / 'occt-recipe.sha256'
-    if args.tag != patches.manifest()['tag']:
+    if args.tag != DEFAULT_TAG:
         ap.error('the kernel patch set requires ' + DEFAULT_TAG)
     if marker.exists() and not args.force:
         if stamp.is_file() and stamp.read_text().strip() == signature:
@@ -101,14 +101,6 @@ def main() -> int:
         "CMAKE_INSTALL_PREFIX": str(prefix),
         "CMAKE_POSITION_INDEPENDENT_CODE": "ON",
         "BUILD_LIBRARY_TYPE": "Static",
-        "BUILD_MODULE_FoundationClasses": "ON",
-        "BUILD_MODULE_ModelingData": "ON",
-        "BUILD_MODULE_ModelingAlgorithms": "ON",
-        "BUILD_MODULE_DataExchange": "ON",
-        "BUILD_MODULE_ApplicationFramework": "ON",
-        # TKXCAF (STEP assemblies) links TKService/TKV3d; the viewer back-ends are not needed.
-        "BUILD_MODULE_Visualization": "ON",
-        "BUILD_MODULE_Draw": "OFF",
         "BUILD_DOC_Overview": "OFF",
         "USE_OPENGL": "OFF",
         "USE_GLES2": "OFF",
@@ -130,6 +122,7 @@ def main() -> int:
         "INSTALL_DIR_LAYOUT": "Unix",
     }
     cmd = ["cmake", "-S", str(src), "-B", str(build)]
+    # Select individual toolkits, including the visualization libraries required by XCAF.
     for module in (src / 'adm/MODULES').read_text().splitlines():
         options['BUILD_MODULE_' + module.split()[0]] = 'OFF'
     options['BUILD_ADDITIONAL_TOOLKITS'] = ' '.join(patches.toolkits())
@@ -147,6 +140,8 @@ def main() -> int:
     build_cmd = ["cmake", "--build", str(build), "--target", "install", "--parallel", str(args.jobs)]
     if not ninja:  # a multi-config generator (Visual Studio) takes the configuration at build time
         build_cmd += ["--config", "Release"]
+    # An interrupted installation must never be reused as a complete kernel.
+    stamp.unlink(missing_ok=True)
     run(build_cmd)
     stamp.parent.mkdir(parents=True, exist_ok=True)
     stamp.write_text(signature + '\n', encoding='ascii')

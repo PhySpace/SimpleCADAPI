@@ -4,8 +4,11 @@
 // file's), BRepTools_WireExplorer, BRepCheck_*.
 //
 // Conventions (see docs/OCCT_BINDINGS.md): out-parameters are mutated in place, `Foo::Bar` static is `Bar_s`,
-// reference-counted classes travel as opencascade::handle.  Where OCP returns a tuple for a C++ out-parameter
+// reference-counted classes travel as occ::handle.  Where OCP returns a tuple for a C++ out-parameter
 // (Geom_Surface.Bounds, BRepTools.UVBounds_s, ParOnFaceS1, ...) a tuple is returned here too.
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepBndLib.hxx>
@@ -57,12 +60,6 @@
 #include <Standard_Failure.hxx>
 #include <Standard_NullObject.hxx>
 #include <Standard_OutOfRange.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColStd_Array2OfReal.hxx>
-#include <TColgp_Array1OfPnt.hxx>
-#include <TColgp_Array2OfPnt.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopAbs_State.hxx>
 #include <TopoDS_Edge.hxx>
@@ -99,7 +96,7 @@ namespace scad::pybind::occt {
 namespace {
 
 template <class T>
-using H = opencascade::handle<T>;
+using H = occ::handle<T>;
 
 [[noreturn]] void out_of_range(const char* what) {
   throw Standard_OutOfRange(what);
@@ -239,7 +236,7 @@ void curve_evaluators(Cls& cls) {
 }  // namespace
 
 void bind_query(py::module_& m) {
-  // ---- Standard_Failure: OCCT's exceptions are not std::exception, so give Python a real exception type ----------
+  // ---- Standard_Failure: preserve the OCCT type at the raw Python boundary ----------
   {
     static PyObject* failure_type =
         PyErr_NewException("simplecadapi._cpp._native._occt.Standard_Failure", PyExc_Exception, nullptr);
@@ -249,8 +246,8 @@ void bind_query(py::module_& m) {
       try {
         std::rethrow_exception(p);
       } catch (const Standard_Failure& e) {
-        const char* msg = e.GetMessageString();
-        std::string text = e.DynamicType()->Name();
+        const char* msg = e.what();
+        std::string text = e.ExceptionType();
         if (msg != nullptr && *msg != '\0')
           text += std::string(": ") + msg;
         PyErr_SetString(failure_type, text.c_str());
@@ -402,60 +399,60 @@ void bind_query(py::module_& m) {
       .def("YAxis", [](const gp_Cylinder& c) { return c.YAxis(); });
 
   // ---- arrays -------------------------------------------------------------------------------------------------
-  bind_array1<TColgp_Array1OfPnt, gp_Pnt>(m, "TColgp_Array1OfPnt");
-  bind_array1<TColStd_Array1OfReal, double>(m, "TColStd_Array1OfReal");
-  bind_array1<TColStd_Array1OfInteger, int>(m, "TColStd_Array1OfInteger");
-  bind_array2<TColgp_Array2OfPnt, gp_Pnt>(m, "TColgp_Array2OfPnt");
-  bind_array2<TColStd_Array2OfReal, double>(m, "TColStd_Array2OfReal");
+  bind_array1<NCollection_Array1<gp_Pnt>, gp_Pnt>(m, "TColgp_Array1OfPnt");
+  bind_array1<NCollection_Array1<double>, double>(m, "TColStd_Array1OfReal");
+  bind_array1<NCollection_Array1<int>, int>(m, "TColStd_Array1OfInteger");
+  bind_array2<NCollection_Array2<gp_Pnt>, gp_Pnt>(m, "TColgp_Array2OfPnt");
+  bind_array2<NCollection_Array2<double>, double>(m, "TColStd_Array2OfReal");
 
   // HArray1 is a Standard_Transient that is also an Array1: bound on its own, with the same members.
-  py::class_<TColgp_HArray1OfPnt, H<TColgp_HArray1OfPnt>>(m, "TColgp_HArray1OfPnt")
+  py::class_<NCollection_HArray1<gp_Pnt>, H<NCollection_HArray1<gp_Pnt>>>(m, "TColgp_HArray1OfPnt")
       .def(py::init([](int lo, int hi) {
              if (hi < lo - 1)
                out_of_range("upper bound below lower bound");
-             return new TColgp_HArray1OfPnt(lo, hi);
+             return new NCollection_HArray1<gp_Pnt>(lo, hi);
            }),
            py::arg("theLower"), py::arg("theUpper"))
-      .def(py::init([](int lo, int hi, const gp_Pnt& v) { return new TColgp_HArray1OfPnt(lo, hi, v); }),
+      .def(py::init([](int lo, int hi, const gp_Pnt& v) { return new NCollection_HArray1<gp_Pnt>(lo, hi, v); }),
            py::arg("theLower"), py::arg("theUpper"), py::arg("theValue"))
-      .def(py::init([](const TColgp_Array1OfPnt& other) { return new TColgp_HArray1OfPnt(other); }),
+      .def(py::init([](const NCollection_Array1<gp_Pnt>& other) { return new NCollection_HArray1<gp_Pnt>(other); }),
            py::arg("theOther"))
-      .def("Array1", [](const TColgp_HArray1OfPnt& a) { return TColgp_Array1OfPnt(a.Array1()); })
+      .def("Array1", [](const NCollection_HArray1<gp_Pnt>& a) { return NCollection_Array1<gp_Pnt>(a.Array1()); })
       .def(
-          "Init", [](TColgp_HArray1OfPnt& a, const gp_Pnt& v) { a.Init(v); }, py::arg("theValue"))
-      .def("Size", [](const TColgp_HArray1OfPnt& a) { return a.Size(); })
-      .def("Length", [](const TColgp_HArray1OfPnt& a) { return a.Length(); })
-      .def("IsEmpty", [](const TColgp_HArray1OfPnt& a) { return a.IsEmpty(); })
-      .def("Lower", [](const TColgp_HArray1OfPnt& a) { return a.Lower(); })
-      .def("Upper", [](const TColgp_HArray1OfPnt& a) { return a.Upper(); })
+          "Init", [](NCollection_HArray1<gp_Pnt>& a, const gp_Pnt& v) { a.Init(v); }, py::arg("theValue"))
+      .def("Size", [](const NCollection_HArray1<gp_Pnt>& a) { return a.Size(); })
+      .def("Length", [](const NCollection_HArray1<gp_Pnt>& a) { return a.Length(); })
+      .def("IsEmpty", [](const NCollection_HArray1<gp_Pnt>& a) { return a.IsEmpty(); })
+      .def("Lower", [](const NCollection_HArray1<gp_Pnt>& a) { return a.Lower(); })
+      .def("Upper", [](const NCollection_HArray1<gp_Pnt>& a) { return a.Upper(); })
       .def("First",
-           [](const TColgp_HArray1OfPnt& a) {
+           [](const NCollection_HArray1<gp_Pnt>& a) {
              if (a.IsEmpty())
                out_of_range("empty array");
              return a.First();
            })
       .def("Last",
-           [](const TColgp_HArray1OfPnt& a) {
+           [](const NCollection_HArray1<gp_Pnt>& a) {
              if (a.IsEmpty())
                out_of_range("empty array");
              return a.Last();
            })
       .def(
           "Value",
-          [](const TColgp_HArray1OfPnt& a, int i) {
+          [](const NCollection_HArray1<gp_Pnt>& a, int i) {
             check_index(i, a.Lower(), a.Upper());
             return a.Value(i);
           },
           py::arg("theIndex"))
       .def(
           "SetValue",
-          [](TColgp_HArray1OfPnt& a, int i, const gp_Pnt& v) {
+          [](NCollection_HArray1<gp_Pnt>& a, int i, const gp_Pnt& v) {
             check_index(i, a.Lower(), a.Upper());
             a.SetValue(i, v);
           },
           py::arg("theIndex"), py::arg("theItem"))
-      .def("__len__", [](const TColgp_HArray1OfPnt& a) { return a.Length(); })
-      .def("__iter__", [](const TColgp_HArray1OfPnt& a) {
+      .def("__len__", [](const NCollection_HArray1<gp_Pnt>& a) { return a.Length(); })
+      .def("__iter__", [](const NCollection_HArray1<gp_Pnt>& a) {
         py::list items;
         for (int i = a.Lower(); i <= a.Upper(); ++i)
           items.append(py::cast(a.Value(i)));
@@ -499,15 +496,16 @@ void bind_query(py::module_& m) {
       .def("EndPoint", [](const Geom_BoundedCurve& c) { return c.EndPoint(); });
 
   py::class_<Geom_BSplineCurve, H<Geom_BSplineCurve>, Geom_BoundedCurve>(m, "Geom_BSplineCurve")
-      .def(py::init([](const TColgp_Array1OfPnt& poles, const TColStd_Array1OfReal& knots,
-                       const TColStd_Array1OfInteger& mults, int degree,
+      .def(py::init([](const NCollection_Array1<gp_Pnt>& poles, const NCollection_Array1<double>& knots,
+                       const NCollection_Array1<int>& mults, int degree,
                        bool periodic) { return new Geom_BSplineCurve(poles, knots, mults, degree, periodic); }),
            py::arg("Poles"), py::arg("Knots"), py::arg("Multiplicities"), py::arg("Degree"),
            py::arg("Periodic") = false)
-      .def(py::init(
-               [](const TColgp_Array1OfPnt& poles, const TColStd_Array1OfReal& weights,
-                  const TColStd_Array1OfReal& knots, const TColStd_Array1OfInteger& mults, int degree, bool periodic,
-                  bool check) { return new Geom_BSplineCurve(poles, weights, knots, mults, degree, periodic, check); }),
+      .def(py::init([](const NCollection_Array1<gp_Pnt>& poles, const NCollection_Array1<double>& weights,
+                       const NCollection_Array1<double>& knots, const NCollection_Array1<int>& mults, int degree,
+                       bool periodic, bool check) {
+             return new Geom_BSplineCurve(poles, weights, knots, mults, degree, periodic, check);
+           }),
            py::arg("Poles"), py::arg("Weights"), py::arg("Knots"), py::arg("Multiplicities"), py::arg("Degree"),
            py::arg("Periodic") = false, py::arg("CheckRational") = true)
       .def(
@@ -540,7 +538,7 @@ void bind_query(py::module_& m) {
           "SetKnot", [](Geom_BSplineCurve& c, int i, double k, int mult) { c.SetKnot(i, k, mult); }, py::arg("Index"),
           py::arg("K"), py::arg("M"))
       .def(
-          "SetKnots", [](Geom_BSplineCurve& c, const TColStd_Array1OfReal& k) { c.SetKnots(k); }, py::arg("K"))
+          "SetKnots", [](Geom_BSplineCurve& c, const NCollection_Array1<double>& k) { c.SetKnots(k); }, py::arg("K"))
       .def("SetPeriodic", [](Geom_BSplineCurve& c) { c.SetPeriodic(); })
       .def("SetNotPeriodic", [](Geom_BSplineCurve& c) { c.SetNotPeriodic(); })
       .def(
@@ -572,7 +570,7 @@ void bind_query(py::module_& m) {
           },
           py::arg("Index"))
       .def(
-          "Knots", [](const Geom_BSplineCurve& c, TColStd_Array1OfReal& k) { c.Knots(k); }, py::arg("K"))
+          "Knots", [](const Geom_BSplineCurve& c, NCollection_Array1<double>& k) { c.Knots(k); }, py::arg("K"))
       .def("Knots", [](const Geom_BSplineCurve& c) { return copy_of(c.Knots()); })
       .def("KnotSequence", [](const Geom_BSplineCurve& c) { return copy_of(c.KnotSequence()); })
       .def(
@@ -583,7 +581,7 @@ void bind_query(py::module_& m) {
           },
           py::arg("Index"))
       .def(
-          "Multiplicities", [](const Geom_BSplineCurve& c, TColStd_Array1OfInteger& mm) { c.Multiplicities(mm); },
+          "Multiplicities", [](const Geom_BSplineCurve& c, NCollection_Array1<int>& mm) { c.Multiplicities(mm); },
           py::arg("M"))
       .def("Multiplicities", [](const Geom_BSplineCurve& c) { return copy_of(c.Multiplicities()); })
       .def("NbKnots", [](const Geom_BSplineCurve& c) { return c.NbKnots(); })
@@ -596,7 +594,7 @@ void bind_query(py::module_& m) {
           },
           py::arg("Index"))
       .def(
-          "Poles", [](const Geom_BSplineCurve& c, TColgp_Array1OfPnt& p) { c.Poles(p); }, py::arg("P"))
+          "Poles", [](const Geom_BSplineCurve& c, NCollection_Array1<gp_Pnt>& p) { c.Poles(p); }, py::arg("P"))
       .def("Poles", [](const Geom_BSplineCurve& c) { return copy_of(c.Poles()); })
       .def(
           "Weight",
@@ -606,17 +604,18 @@ void bind_query(py::module_& m) {
           },
           py::arg("Index"))
       .def(
-          "Weights", [](const Geom_BSplineCurve& c, TColStd_Array1OfReal& w) { c.Weights(w); }, py::arg("W"))
+          "Weights", [](const Geom_BSplineCurve& c, NCollection_Array1<double>& w) { c.Weights(w); }, py::arg("W"))
       .def("Weights",
            [](const Geom_BSplineCurve& c) -> py::object {
-             const TColStd_Array1OfReal* w = c.Weights();  // null for a non-rational curve: OCP hands back None
-             return w == nullptr ? py::none() : py::cast(TColStd_Array1OfReal(*w));
+             const NCollection_Array1<double>* w = c.Weights();  // null for a non-rational curve: OCP hands back None
+             return w == nullptr ? py::none() : py::cast(NCollection_Array1<double>(*w));
            })
       .def_static("MaxDegree_s", []() { return Geom_BSplineCurve::MaxDegree(); });
 
   py::class_<Geom_BezierCurve, H<Geom_BezierCurve>, Geom_BoundedCurve>(m, "Geom_BezierCurve")
-      .def(py::init([](const TColgp_Array1OfPnt& poles) { return new Geom_BezierCurve(poles); }), py::arg("CurvePoles"))
-      .def(py::init([](const TColgp_Array1OfPnt& poles, const TColStd_Array1OfReal& w) {
+      .def(py::init([](const NCollection_Array1<gp_Pnt>& poles) { return new Geom_BezierCurve(poles); }),
+           py::arg("CurvePoles"))
+      .def(py::init([](const NCollection_Array1<gp_Pnt>& poles, const NCollection_Array1<double>& w) {
              return new Geom_BezierCurve(poles, w);
            }),
            py::arg("CurvePoles"), py::arg("PoleWeights"))
@@ -659,7 +658,7 @@ void bind_query(py::module_& m) {
           },
           py::arg("Index"))
       .def(
-          "Poles", [](const Geom_BezierCurve& c, TColgp_Array1OfPnt& p) { c.Poles(p); }, py::arg("P"))
+          "Poles", [](const Geom_BezierCurve& c, NCollection_Array1<gp_Pnt>& p) { c.Poles(p); }, py::arg("P"))
       .def("Poles", [](const Geom_BezierCurve& c) { return copy_of(c.Poles()); })
       .def(
           "Weight",
@@ -669,11 +668,11 @@ void bind_query(py::module_& m) {
           },
           py::arg("Index"))
       .def(
-          "Weights", [](const Geom_BezierCurve& c, TColStd_Array1OfReal& w) { c.Weights(w); }, py::arg("W"))
+          "Weights", [](const Geom_BezierCurve& c, NCollection_Array1<double>& w) { c.Weights(w); }, py::arg("W"))
       .def("Weights",
            [](const Geom_BezierCurve& c) -> py::object {
-             const TColStd_Array1OfReal* w = c.Weights();  // null for a non-rational curve: OCP hands back None
-             return w == nullptr ? py::none() : py::cast(TColStd_Array1OfReal(*w));
+             const NCollection_Array1<double>* w = c.Weights();  // null for a non-rational curve: OCP hands back None
+             return w == nullptr ? py::none() : py::cast(NCollection_Array1<double>(*w));
            })
       .def_static("MaxDegree_s", []() { return Geom_BezierCurve::MaxDegree(); });
 
@@ -816,14 +815,15 @@ void bind_query(py::module_& m) {
   py::class_<Geom_BoundedSurface, H<Geom_BoundedSurface>, Geom_Surface>(m, "Geom_BoundedSurface");
 
   py::class_<Geom_BSplineSurface, H<Geom_BSplineSurface>, Geom_BoundedSurface>(m, "Geom_BSplineSurface")
-      .def(py::init([](const TColgp_Array2OfPnt& poles, const TColStd_Array1OfReal& uk, const TColStd_Array1OfReal& vk,
-                       const TColStd_Array1OfInteger& um, const TColStd_Array1OfInteger& vm, int ud, int vd, bool up,
+      .def(py::init([](const NCollection_Array2<gp_Pnt>& poles, const NCollection_Array1<double>& uk,
+                       const NCollection_Array1<double>& vk, const NCollection_Array1<int>& um,
+                       const NCollection_Array1<int>& vm, int ud, int vd, bool up,
                        bool vp) { return new Geom_BSplineSurface(poles, uk, vk, um, vm, ud, vd, up, vp); }),
            py::arg("Poles"), py::arg("UKnots"), py::arg("VKnots"), py::arg("UMults"), py::arg("VMults"),
            py::arg("UDegree"), py::arg("VDegree"), py::arg("UPeriodic") = false, py::arg("VPeriodic") = false)
-      .def(py::init([](const TColgp_Array2OfPnt& poles, const TColStd_Array2OfReal& w, const TColStd_Array1OfReal& uk,
-                       const TColStd_Array1OfReal& vk, const TColStd_Array1OfInteger& um,
-                       const TColStd_Array1OfInteger& vm, int ud, int vd, bool up,
+      .def(py::init([](const NCollection_Array2<gp_Pnt>& poles, const NCollection_Array2<double>& w,
+                       const NCollection_Array1<double>& uk, const NCollection_Array1<double>& vk,
+                       const NCollection_Array1<int>& um, const NCollection_Array1<int>& vm, int ud, int vd, bool up,
                        bool vp) { return new Geom_BSplineSurface(poles, w, uk, vk, um, vm, ud, vd, up, vp); }),
            py::arg("Poles"), py::arg("Weights"), py::arg("UKnots"), py::arg("VKnots"), py::arg("UMults"),
            py::arg("VMults"), py::arg("UDegree"), py::arg("VDegree"), py::arg("UPeriodic") = false,
@@ -901,7 +901,7 @@ void bind_query(py::module_& m) {
           },
           py::arg("UIndex"), py::arg("VIndex"))
       .def(
-          "Poles", [](const Geom_BSplineSurface& s, TColgp_Array2OfPnt& p) { s.Poles(p); }, py::arg("P"))
+          "Poles", [](const Geom_BSplineSurface& s, NCollection_Array2<gp_Pnt>& p) { s.Poles(p); }, py::arg("P"))
       .def("Poles", [](const Geom_BSplineSurface& s) { return copy_of(s.Poles()); })
       .def(
           "Weight",
@@ -912,18 +912,18 @@ void bind_query(py::module_& m) {
           },
           py::arg("UIndex"), py::arg("VIndex"))
       .def(
-          "Weights", [](const Geom_BSplineSurface& s, TColStd_Array2OfReal& w) { s.Weights(w); }, py::arg("W"))
+          "Weights", [](const Geom_BSplineSurface& s, NCollection_Array2<double>& w) { s.Weights(w); }, py::arg("W"))
       .def("Weights",
            [](const Geom_BSplineSurface& s) -> py::object {
-             const TColStd_Array2OfReal* w = s.Weights();  // null for a non-rational surface: OCP hands back None
-             return w == nullptr ? py::none() : py::cast(TColStd_Array2OfReal(*w));
+             const NCollection_Array2<double>* w = s.Weights();  // null for a non-rational surface: OCP hands back None
+             return w == nullptr ? py::none() : py::cast(NCollection_Array2<double>(*w));
            })
       .def_static("MaxDegree_s", []() { return Geom_BSplineSurface::MaxDegree(); });
 
   py::class_<Geom_BezierSurface, H<Geom_BezierSurface>, Geom_BoundedSurface>(m, "Geom_BezierSurface")
-      .def(py::init([](const TColgp_Array2OfPnt& poles) { return new Geom_BezierSurface(poles); }),
+      .def(py::init([](const NCollection_Array2<gp_Pnt>& poles) { return new Geom_BezierSurface(poles); }),
            py::arg("SurfacePoles"))
-      .def(py::init([](const TColgp_Array2OfPnt& poles, const TColStd_Array2OfReal& w) {
+      .def(py::init([](const NCollection_Array2<gp_Pnt>& poles, const NCollection_Array2<double>& w) {
              return new Geom_BezierSurface(poles, w);
            }),
            py::arg("SurfacePoles"), py::arg("PoleWeights"))
@@ -959,7 +959,7 @@ void bind_query(py::module_& m) {
           },
           py::arg("UIndex"), py::arg("VIndex"))
       .def(
-          "Poles", [](const Geom_BezierSurface& s, TColgp_Array2OfPnt& p) { s.Poles(p); }, py::arg("P"))
+          "Poles", [](const Geom_BezierSurface& s, NCollection_Array2<gp_Pnt>& p) { s.Poles(p); }, py::arg("P"))
       .def("Poles", [](const Geom_BezierSurface& s) { return copy_of(s.Poles()); })
       .def(
           "Weight",
@@ -970,11 +970,11 @@ void bind_query(py::module_& m) {
           },
           py::arg("UIndex"), py::arg("VIndex"))
       .def(
-          "Weights", [](const Geom_BezierSurface& s, TColStd_Array2OfReal& w) { s.Weights(w); }, py::arg("W"))
+          "Weights", [](const Geom_BezierSurface& s, NCollection_Array2<double>& w) { s.Weights(w); }, py::arg("W"))
       .def("Weights",
            [](const Geom_BezierSurface& s) -> py::object {
-             const TColStd_Array2OfReal* w = s.Weights();  // null for a non-rational surface: OCP hands back None
-             return w == nullptr ? py::none() : py::cast(TColStd_Array2OfReal(*w));
+             const NCollection_Array2<double>* w = s.Weights();  // null for a non-rational surface: OCP hands back None
+             return w == nullptr ? py::none() : py::cast(NCollection_Array2<double>(*w));
            })
       .def_static("MaxDegree_s", []() { return Geom_BezierSurface::MaxDegree(); });
 
@@ -1567,7 +1567,7 @@ void bind_query(py::module_& m) {
   // ---- GeomAPI_Interpolate / GeomAPI_ProjectPointOnSurf / GeomConvert
   // ------------------------------------------------
   py::class_<GeomAPI_Interpolate>(m, "GeomAPI_Interpolate")
-      .def(py::init([](const H<TColgp_HArray1OfPnt>& pts, bool periodic, double tol) {
+      .def(py::init([](const H<NCollection_HArray1<gp_Pnt>>& pts, bool periodic, double tol) {
              return new GeomAPI_Interpolate(pts, periodic, tol);
            }),
            py::arg("Points").none(false), py::arg("PeriodicFlag"), py::arg("Tolerance"))

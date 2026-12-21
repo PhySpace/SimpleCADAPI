@@ -3,6 +3,8 @@
 // Port of trim_surface_face and its helpers in kernel/ocp_surfaces.py.  The checks are
 // ordered and worded like the Python ones; their messages are what callers (and tests)
 // match on.
+#include <NCollection_List.hxx>
+#include <TopoDS_Shape.hxx>
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -28,7 +30,6 @@
 #include <Geom_CylindricalSurface.hxx>
 #include <ShapeFix_Edge.hxx>
 #include <ShapeFix_Wire.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 
 #include "finalize.hpp"
@@ -66,12 +67,13 @@ bool fits_parameter_bounds(const std::vector<double>& values, double lower, doub
 
 // ---- sampling -----------------------------------------------------------------------------------
 // By arc length, densely enough to preserve periodic winding.
-std::vector<double> curve_sample_parameters(const BRepAdaptor_Curve& adaptor, const Handle(Geom_Surface) & surface) {
+std::vector<double> curve_sample_parameters(const BRepAdaptor_Curve& adaptor,
+                                            const occ::handle<Geom_Surface>& surface) {
   int sample_count = 65;
   const GeomAbs_CurveType type = adaptor.GetType();
   if (type == GeomAbs_BSplineCurve || type == GeomAbs_BezierCurve)
     sample_count = std::max(sample_count, 8 * adaptor.NbPoles() + 1);
-  if (const Handle(Geom_CylindricalSurface) cylinder = Handle(Geom_CylindricalSurface)::DownCast(surface)) {
+  if (const occ::handle<Geom_CylindricalSurface> cylinder = occ::handle<Geom_CylindricalSurface>::DownCast(surface)) {
     const double length = GCPnts_AbscissaPoint::Length(adaptor);
     const double quarter_period = cylinder->Radius() * kPi / 2.0;
     if (std::isfinite(length) && quarter_period > 0.0)
@@ -99,7 +101,7 @@ double wire_uv_area(const TopoDS_Wire& wire, const TopoDS_Face& support) {
   for (BRepTools_WireExplorer explorer(wire, support); explorer.More(); explorer.Next()) {
     const TopoDS_Edge edge = explorer.Current();
     double first = 0.0, last = 0.0;
-    const Handle(Geom2d_Curve) pcurve = BRep_Tool::CurveOnSurface(edge, support, first, last);
+    const occ::handle<Geom2d_Curve> pcurve = BRep_Tool::CurveOnSurface(edge, support, first, last);
     if (pcurve.IsNull())
       throw ValueError("trim wire edge has no pcurve on the carrier");
     std::vector<double> parameters;
@@ -128,7 +130,7 @@ void validate_closed_trim_wire(const TopoDS_Wire& wire, const std::string& descr
 }
 
 void validate_trim_wire_domain(const TopoDS_Wire& wire, const TopoDS_Face& carrier, double tolerance) {
-  const Handle(Geom_Surface) surface = BRep_Tool::Surface(carrier);
+  const occ::handle<Geom_Surface> surface = BRep_Tool::Surface(carrier);
   double u_min = 0, u_max = 0, v_min = 0, v_max = 0;
   BRepTools::UVBounds(carrier, u_min, u_max, v_min, v_max);
 
@@ -158,7 +160,7 @@ void validate_trim_wire_domain(const TopoDS_Wire& wire, const TopoDS_Face& carri
   const std::optional<double> u_period = surface->IsUPeriodic() ? std::optional(surface->UPeriod()) : std::nullopt;
   const std::optional<double> v_period = surface->IsVPeriodic() ? std::optional(surface->VPeriod()) : std::nullopt;
   double u_tolerance = tolerance;
-  if (const Handle(Geom_CylindricalSurface) cylinder = Handle(Geom_CylindricalSurface)::DownCast(surface))
+  if (const occ::handle<Geom_CylindricalSurface> cylinder = occ::handle<Geom_CylindricalSurface>::DownCast(surface))
     u_tolerance = tolerance / cylinder->Radius();
   const bool u_outside = u_period && !fits_parameter_bounds(u_values, u_min, u_max, u_tolerance, u_period);
   const bool v_outside = v_period && !fits_parameter_bounds(v_values, v_min, v_max, tolerance, v_period);
@@ -180,7 +182,7 @@ TopoDS_Wire project_trim_wire(const TopoDS_Wire& wire, const TopoDS_Face& suppor
     const std::string index = std::to_string(edge_count);
     edge_fix.FixAddPCurve(edge, support, false, tolerance);
     double first = 0.0, last = 0.0;
-    const Handle(Geom2d_Curve) pcurve = BRep_Tool::CurveOnSurface(edge, support, first, last);
+    const occ::handle<Geom2d_Curve> pcurve = BRep_Tool::CurveOnSurface(edge, support, first, last);
     if (pcurve.IsNull())
       throw ValueError("trim edge " + index + " could not be projected");
 
@@ -225,7 +227,7 @@ TopoDS_Face single_trimmed_face(const TopoDS_Shape& shape, const std::string& de
 // occt_guard: the caller trim_surface_rface runs this inside operator_scope (which is guarded + occt_guard).
 TopoDS_Face trim_surface_face(const TopoDS_Face& carrier, const TopoDS_Wire& outer,
                               const std::vector<TopoDS_Wire>& holes, double tolerance) {
-  const Handle(Geom_Surface) surface = BRep_Tool::Surface(carrier);
+  const occ::handle<Geom_Surface> surface = BRep_Tool::Surface(carrier);
   if ((surface->IsUPeriodic() || surface->IsVPeriodic()) && !holes.empty())
     throw ValueError("periodic carrier trimming with holes is not supported");
   validate_closed_trim_wire(outer, "outer");
@@ -261,7 +263,7 @@ TopoDS_Face trim_surface_face(const TopoDS_Face& carrier, const TopoDS_Wire& out
     throw ValueError("OCP could not build the trimmed surface face");
   const TopoDS_Face requested_face = face_builder.Face();
 
-  TopTools_ListOfShape arguments, tools;
+  NCollection_List<TopoDS_Shape> arguments, tools;
   arguments.Append(carrier);
   tools.Append(requested_face);
   BRepAlgoAPI_Common common;

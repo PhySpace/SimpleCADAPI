@@ -6,6 +6,7 @@
 *                with Merlin Pelz   <Merlin.Pelz@dlr.de>
 */
 
+#include <NCollection_HArray1.hxx>
 #include "InterpolateCurveNetwork.h"
 
 #include "internal/Error.h"
@@ -15,7 +16,6 @@
 #include "GordonSurfaceBuilder.h"
 
 #include <math_Matrix.hxx>
-#include <TColStd_HArray1OfReal.hxx>
 #include <GeomConvert.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Precision.hxx>
@@ -35,7 +35,7 @@ namespace occ_gordon_internal
 // curve whose intersection parameters already equal the target parameters needs no
 // refit.  Without it every straight edge of a network is re-approximated, so shared
 // boundary edges of neighbouring patches no longer coincide exactly.
-inline bool SkipReparametrize(const Handle(Geom_BSplineCurve)& curve,
+inline bool SkipReparametrize(const occ::handle<Geom_BSplineCurve>& curve,
                               const std::vector<double>& oldParameters,
                               const std::vector<double>& newParameters)
 {
@@ -60,16 +60,16 @@ T Clamp(T val, T min, T max)
     return std::max(min, std::min(val, max));
 }
 
-InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<Handle(Geom_Curve)>& profiles,
-                                                 const std::vector<Handle(Geom_Curve)>& guides,
+InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                                                 const std::vector<occ::handle<Geom_Curve>>& guides,
                                                  double spatialTol)
     : InterpolateCurveNetwork(BSplineAlgorithms::toBSplines(profiles),
                               BSplineAlgorithms::toBSplines(guides), spatialTol)
 {
 }
 
-InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<Handle(Geom_BSplineCurve)>& profiles,
-                                                            const std::vector<Handle(Geom_BSplineCurve)>& guides,
+InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<occ::handle<Geom_BSplineCurve>>& profiles,
+                                                            const std::vector<occ::handle<Geom_BSplineCurve>>& guides,
                                                             double spatialTol)
     : m_hasPerformed(false)
     , m_spatialTol(spatialTol)
@@ -89,9 +89,9 @@ InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<Handle(Geom_B
     // it should be enough, since surface closed in both U and V not supported by algorithm
     // if profiles or guides are closed curves, we will add the first curve at the end later
     // after sorting the intersection matrix
-    std::vector<Handle(Geom_BSplineCurve)> uniqueProfiles;
+    std::vector<occ::handle<Geom_BSplineCurve>> uniqueProfiles;
     for (const auto& profile : profiles) {
-        const bool isUnique = std::none_of(uniqueProfiles.begin(), uniqueProfiles.end(), [&](const Handle(Geom_BSplineCurve) & curve) {
+        const bool isUnique = std::none_of(uniqueProfiles.begin(), uniqueProfiles.end(), [&](const occ::handle<Geom_BSplineCurve> & curve) {
             return profile->IsEqual(curve, Precision::PConfusion());  // scad patch P3: was Confusion
         });
 
@@ -100,9 +100,9 @@ InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<Handle(Geom_B
         }
     }
 
-    std::vector<Handle(Geom_BSplineCurve)> uniqueGuides;
+    std::vector<occ::handle<Geom_BSplineCurve>> uniqueGuides;
     for (const auto& guide : guides) {
-        const bool isUnique = std::none_of(uniqueGuides.begin(), uniqueGuides.end(), [&](const Handle(Geom_BSplineCurve) & curve) {
+        const bool isUnique = std::none_of(uniqueGuides.begin(), uniqueGuides.end(), [&](const occ::handle<Geom_BSplineCurve> & curve) {
             return guide->IsEqual(curve, Precision::PConfusion());  // scad patch P3: was Confusion
         });
 
@@ -139,8 +139,8 @@ InterpolateCurveNetwork::InterpolateCurveNetwork(const std::vector<Handle(Geom_B
 void InterpolateCurveNetwork::ComputeIntersections(math_Matrix& intersection_params_u,
     math_Matrix& intersection_params_v) const
 {
-    const std::vector<Handle(Geom_BSplineCurve)>& profiles = m_profiles;
-    const std::vector<Handle(Geom_BSplineCurve)>& guides = m_guides;
+    const std::vector<occ::handle<Geom_BSplineCurve>>& profiles = m_profiles;
+    const std::vector<occ::handle<Geom_BSplineCurve>>& guides = m_guides;
 
     for (int spline_u_idx = 0; spline_u_idx < static_cast<int>(profiles.size()); ++spline_u_idx) {
         for (int spline_v_idx = 0; spline_v_idx < static_cast<int>(guides.size()); ++spline_v_idx) {
@@ -176,8 +176,8 @@ void InterpolateCurveNetwork::ComputeIntersections(math_Matrix& intersection_par
 
 void InterpolateCurveNetwork::SortCurves(math_Matrix& intersection_params_u, math_Matrix& intersection_params_v)
 {
-    CurveNetworkSorter sorterObj(std::vector<Handle(Geom_Curve)>(m_profiles.begin(), m_profiles.end()),
-                                      std::vector<Handle(Geom_Curve)>(m_guides.begin(), m_guides.end()),
+    CurveNetworkSorter sorterObj(std::vector<occ::handle<Geom_Curve>>(m_profiles.begin(), m_profiles.end()),
+                                      std::vector<occ::handle<Geom_Curve>>(m_guides.begin(), m_guides.end()),
                                       intersection_params_u,
                                       intersection_params_v);
     sorterObj.Perform();
@@ -188,8 +188,8 @@ void InterpolateCurveNetwork::SortCurves(math_Matrix& intersection_params_u, mat
 
     // copy sorted curves back into our curve arrays
     struct Caster {
-        Handle(Geom_BSplineCurve) operator()(const Handle(Geom_Curve)& curve) {
-            return Handle(Geom_BSplineCurve)::DownCast(curve);
+        occ::handle<Geom_BSplineCurve> operator()(const occ::handle<Geom_Curve>& curve) {
+            return occ::handle<Geom_BSplineCurve>::DownCast(curve);
         }
     } caster;
 
@@ -362,13 +362,13 @@ void InterpolateCurveNetwork::MakeCurvesCompatible()
             newParametersProfiles.back() = 1;
         }
 
-        Handle(Geom_BSplineCurve)& profile = m_profiles[static_cast<size_t>(spline_u_idx)];
+        occ::handle<Geom_BSplineCurve>& profile = m_profiles[static_cast<size_t>(spline_u_idx)];
         try {
             profile = BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(profile, oldParametersProfile, newParametersProfiles, max_cp_u).curve;
         }
         catch (const Standard_Failure& err) {
             std::ostringstream oss;
-            const Standard_CString msg = err.GetMessageString();
+            const char* msg = err.what();
             oss << "Profile reparametrization failed at profile index " << spline_u_idx
                 << " (OCCT Standard_Failure): " << (msg ? msg : "<empty>");
             throw error(oss.str());
@@ -417,13 +417,13 @@ void InterpolateCurveNetwork::MakeCurvesCompatible()
             newParametersGuides.back() = 1;
         }
 
-        Handle(Geom_BSplineCurve)& guide = m_guides[static_cast<size_t>(spline_v_idx)];
+        occ::handle<Geom_BSplineCurve>& guide = m_guides[static_cast<size_t>(spline_v_idx)];
         try {
             guide = BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(guide, oldParameterGuide, newParametersGuides, max_cp_v).curve;
         }
         catch (const Standard_Failure& err) {
             std::ostringstream oss;
-            const Standard_CString msg = err.GetMessageString();
+            const char* msg = err.what();
             oss << "Guide reparametrization failed at guide index " << spline_v_idx
                 << " (OCCT Standard_Failure): " << (msg ? msg : "<empty>");
             throw error(oss.str());
@@ -447,17 +447,17 @@ void InterpolateCurveNetwork::MakeCurvesCompatible()
     m_intersectionParamsV = newParametersGuides;
 }
 
-void InterpolateCurveNetwork::EliminateInaccuraciesNetworkIntersections(const std::vector<Handle(Geom_BSplineCurve)> & sortedProfiles,
-                                                                             const std::vector<Handle(Geom_BSplineCurve)> & sortedGuides,
+void InterpolateCurveNetwork::EliminateInaccuraciesNetworkIntersections(const std::vector<occ::handle<Geom_BSplineCurve>> & sortedProfiles,
+                                                                             const std::vector<occ::handle<Geom_BSplineCurve>> & sortedGuides,
                                                                              math_Matrix & intersection_params_u,
                                                                              math_Matrix & intersection_params_v) const
 {
-    Standard_Integer nProfiles = static_cast<Standard_Integer>(sortedProfiles.size());
-    Standard_Integer nGuides = static_cast<Standard_Integer>(sortedGuides.size());
+    int nProfiles = static_cast<int>(sortedProfiles.size());
+    int nGuides = static_cast<int>(sortedGuides.size());
     // eliminate small inaccuracies of the intersection parameters:
 
     // first intersection
-    for (Standard_Integer spline_u_idx = 0; spline_u_idx < nProfiles; ++spline_u_idx) {
+    for (int spline_u_idx = 0; spline_u_idx < nProfiles; ++spline_u_idx) {
         if (std::abs(intersection_params_u(spline_u_idx, 0) - sortedProfiles[0]->Knot(1)) < 0.001) {
             if (std::abs(sortedProfiles[0]->Knot(1)) < 1e-10) {
                 intersection_params_u(spline_u_idx, 0) = 0;
@@ -468,7 +468,7 @@ void InterpolateCurveNetwork::EliminateInaccuraciesNetworkIntersections(const st
         }
     }
 
-    for (Standard_Integer spline_v_idx = 0; spline_v_idx < nGuides; ++spline_v_idx) {
+    for (int spline_v_idx = 0; spline_v_idx < nGuides; ++spline_v_idx) {
         if (std::abs(intersection_params_v(0, spline_v_idx) - sortedGuides[0]->Knot(1)) < 0.001) {
             if (std::abs(sortedGuides[0]->Knot(1)) < 1e-10) {
                 intersection_params_v(0, spline_v_idx) = 0;
@@ -480,13 +480,13 @@ void InterpolateCurveNetwork::EliminateInaccuraciesNetworkIntersections(const st
     }
 
     // last intersection
-    for (Standard_Integer spline_u_idx = 0; spline_u_idx < nProfiles; ++spline_u_idx) {
+    for (int spline_u_idx = 0; spline_u_idx < nProfiles; ++spline_u_idx) {
         if (std::abs(intersection_params_u(spline_u_idx, nGuides - 1) - sortedProfiles[0]->Knot(sortedProfiles[0]->NbKnots())) < 0.001) {
             intersection_params_u(spline_u_idx, nGuides - 1) = sortedProfiles[0]->Knot(sortedProfiles[0]->NbKnots());
         }
     }
 
-    for (Standard_Integer spline_v_idx = 0; spline_v_idx < nGuides; ++spline_v_idx) {
+    for (int spline_v_idx = 0; spline_v_idx < nGuides; ++spline_v_idx) {
         if (std::abs(intersection_params_v(nProfiles - 1, spline_v_idx) - sortedGuides[0]->Knot(sortedGuides[0]->NbKnots())) < 0.001) {
             intersection_params_v(nProfiles - 1, spline_v_idx) = sortedGuides[0]->Knot(sortedGuides[0]->NbKnots());
         }
@@ -523,33 +523,33 @@ void occ_gordon_internal::InterpolateCurveNetwork::EnsureC2()
 }
 
 
-Handle(Geom_BSplineSurface) InterpolateCurveNetwork::Surface()
+occ::handle<Geom_BSplineSurface> InterpolateCurveNetwork::Surface()
 {
     Perform();
 
     return m_gordonSurf;
 }
 
-InterpolateCurveNetwork::operator Handle(Geom_BSplineSurface) ()
+InterpolateCurveNetwork::operator occ::handle<Geom_BSplineSurface> ()
 {
     return Surface();
 }
 
-Handle(Geom_BSplineSurface) InterpolateCurveNetwork::SurfaceProfiles()
+occ::handle<Geom_BSplineSurface> InterpolateCurveNetwork::SurfaceProfiles()
 {
     Perform();
 
     return m_skinningSurfProfiles;
 }
 
-Handle(Geom_BSplineSurface) InterpolateCurveNetwork::SurfaceGuides()
+occ::handle<Geom_BSplineSurface> InterpolateCurveNetwork::SurfaceGuides()
 {
     Perform();
 
     return m_skinningSurfGuides;
 }
 
-Handle(Geom_BSplineSurface) InterpolateCurveNetwork::SurfaceIntersections()
+occ::handle<Geom_BSplineSurface> InterpolateCurveNetwork::SurfaceIntersections()
 {
     Perform();
 
@@ -591,12 +591,12 @@ void InterpolateCurveNetwork::Perform()
     m_hasPerformed = true;
 }
 
-Handle(Geom_BSplineSurface) curveNetworkToSurface(const std::vector<Handle (Geom_BSplineCurve)> &profiles, const std::vector<Handle (Geom_BSplineCurve)> &guides, double tol)
+occ::handle<Geom_BSplineSurface> curveNetworkToSurface(const std::vector<Handle (Geom_BSplineCurve)> &profiles, const std::vector<Handle (Geom_BSplineCurve)> &guides, double tol)
 {
     return InterpolateCurveNetwork(profiles, guides, tol).Surface();
 }
 
-Handle(Geom_BSplineSurface) curveNetworkToSurface(const std::vector<Handle(Geom_Curve)>& profiles, const std::vector<Handle(Geom_Curve)>& guides, double tol)
+occ::handle<Geom_BSplineSurface> curveNetworkToSurface(const std::vector<occ::handle<Geom_Curve>>& profiles, const std::vector<occ::handle<Geom_Curve>>& guides, double tol)
 {
     return InterpolateCurveNetwork(profiles, guides, tol).Surface();
 }

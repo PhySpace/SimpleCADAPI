@@ -158,24 +158,21 @@ targeted check:
 
 ## OCCT measurements on an SDK shape
 
-When the checks need more than the SDK exposes (point-in-solid, minimum distance between shapes, Boolean overlap
-volume, centroids and inertia), write them with OCP exactly as OCCT references and CadQuery do. With OCP installed (the
-`verify` extra), `shape.wrapped` **is an OCP shape** of the class of its kind (`TopoDS_Solid`, `TopoDS_Face`,
-`TopoDS_Edge`, ...), so this runs as written:
+The default `shape.wrapped` is the SDK’s native OCCT 8.0.2 view. To measure an
+independent copy with OCP 8, install `simplecadapi[verify]` on Python 3.11 or newer.
 
 ```python
 from OCP.BRepGProp import BRepGProp
 from OCP.GProp import GProp_GProps
+from simplecadapi.verify import to_ocp
 
 props = GProp_GProps()
-BRepGProp.VolumeProperties_s(solid.wrapped, props)
+BRepGProp.VolumeProperties_s(to_ocp(solid), props)
 volume = props.Mass()
 ```
 
-`wrapped` is a copy made through OpenCASCADE's binary format (milliseconds for a part); changing it does not change the
-SDK shape, and a shape you build in OCP comes back into the SDK with `simplecadapi._glue.bridge.from_occt`. Without OCP
-installed `wrapped` is the SDK's own OCCT shape, which OCP functions reject: install the extra for verifier scripts.
-`SCA_WRAPPED=native` or `SCA_WRAPPED=ocp` forces one view.
+Use `simplecadapi.verify.from_ocp` to bring a result back. The optional
+`SCA_WRAPPED=ocp` setting requests a new verifier copy on every `.wrapped` access.
 
 ## Visual review converts to deterministic checks
 

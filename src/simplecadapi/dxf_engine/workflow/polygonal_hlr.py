@@ -1,28 +1,21 @@
-"""OCCT polygonal HLR for spline-heavy review drawings."""
+"""Polygonal hidden-line removal on the SDK's own OCCT kernel."""
 
-from io import BytesIO
 import math
+
+from simplecadapi._cpp._native._occt import _polygonal_hlr
+from simplecadapi._cpp.occt.BRepAdaptor import BRepAdaptor_Curve
+from simplecadapi._cpp.occt.BRepBuilderAPI import BRepBuilderAPI_Copy
+from simplecadapi._cpp.occt.BRepMesh import BRepMesh_IncrementalMesh
+from simplecadapi._cpp.occt.HLRAlgo import HLRAlgo_Projector
+from simplecadapi._cpp.occt.TopAbs import TopAbs_EDGE
+from simplecadapi._cpp.occt.TopExp import TopExp_Explorer
+from simplecadapi._cpp.occt.TopoDS import TopoDS
+from simplecadapi._cpp.occt.gp import gp_Ax2, gp_Dir, gp_Pnt
 
 
 def mesh_shape(shape, deflection):
-    try:
-        from OCP.BRep import BRep_Builder
-        from OCP.BRepMesh import BRepMesh_IncrementalMesh
-        from OCP.BRepTools import BRepTools
-        from OCP.TopoDS import TopoDS_Shape
-    except ImportError as exc:
-        raise RuntimeError(
-            "Polygonal projection requires the SimpleCADAPI verify extra: pip install simplecadapi[drawing,verify]"
-        ) from exc
-    from simplecadapi._cpp.occt.BRepTools import BRepTools as SourceBRepTools
-
-    stream = BytesIO()
-    SourceBRepTools.Write_s(shape, stream)
-    stream.seek(0)
-    mesh = TopoDS_Shape()
-    BRepTools.Read_s(mesh, stream, BRep_Builder())
-    if mesh.IsNull():
-        raise RuntimeError("Polygonal projection could not read the source solid")
+    # Meshing attaches triangulations to faces. Keep them off the caller's shape.
+    mesh = BRepBuilderAPI_Copy(shape, True, False).Shape()
     build = BRepMesh_IncrementalMesh(mesh, deflection, False, 0.16, False)
     if not build.IsDone():
         raise RuntimeError("Polygonal projection could not mesh the source solid")
@@ -30,30 +23,10 @@ def mesh_shape(shape, deflection):
 
 
 def projected_segments(mesh, frame):
-    from OCP.BRepAdaptor import BRepAdaptor_Curve
-    from OCP.HLRAlgo import HLRAlgo_Projector
-    from OCP.HLRBRep import HLRBRep_PolyAlgo, HLRBRep_PolyHLRToShape
-    from OCP.TopAbs import TopAbs_EDGE
-    from OCP.TopExp import TopExp_Explorer
-    from OCP.TopoDS import TopoDS
-    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-
     right, _, normal = frame
-    algo = HLRBRep_PolyAlgo()
-    algo.Load(mesh)
-    algo.Projector(
-        HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*normal), gp_Dir(*right)))
-    )
-    algo.Update()
-    output = HLRBRep_PolyHLRToShape()
-    output.Update(algo)
+    projector = HLRAlgo_Projector(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(*normal), gp_Dir(*right)))
     seen = set()
-    for compound, visible in [
-        (output.VCompound(), True),
-        (output.OutLineVCompound(), True),
-        (output.HCompound(), False),
-        (output.OutLineHCompound(), False),
-    ]:
+    for compound, visible in zip(_polygonal_hlr(mesh, projector), (True, True, False, False), strict=True):
         explorer = TopExp_Explorer(compound, TopAbs_EDGE)
         while explorer.More():
             edge = BRepAdaptor_Curve(TopoDS.Edge_s(explorer.Current()))

@@ -37,13 +37,13 @@ T finish(const T& source, const std::string& op, Value params, const TagPrefix& 
 }  // namespace
 
 Edge finish_edge(const Edge& source, const std::string& op, Value params, const TagPrefix& tag_prefix,
-                 const Handle(Geom_Curve) & curve, const TopLoc_Location& location) {
+                 const occ::handle<Geom_Curve>& curve, const TopLoc_Location& location) {
   const Swapped swapped = swap_edge_curve(TopoDS::Edge(source.wrapped()), curve, location);
   return finish(source, op, std::move(params), tag_prefix, swapped.shape, swapped.history, TopAbs_EDGE, "edge");
 }
 
 Face finish_face(const Face& source, const std::string& op, Value params, const TagPrefix& tag_prefix,
-                 const Handle(Geom_Surface) & surface, const TopLoc_Location& location) {
+                 const occ::handle<Geom_Surface>& surface, const TopLoc_Location& location) {
   const Swapped swapped = swap_face_surface(TopoDS::Face(source.wrapped()), surface, location);
   return finish(source, op, std::move(params), tag_prefix, swapped.shape, swapped.history, TopAbs_FACE, "face");
 }

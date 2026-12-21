@@ -1,10 +1,12 @@
 // B-rep edge polylines without OCP: BRepAdaptor_Curve + GCPnts, the same sampling as render.py _sample_edge.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 
@@ -31,7 +33,7 @@ Polylines edge_polylines(const TopoDS_Shape& shape, double deflection, int sampl
   Polylines out;
   out.starts.push_back(0);
   occt_guard([&] {
-    TopTools_IndexedMapOfShape edges;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
     TopExp::MapShapes(shape, TopAbs_EDGE, edges);
     for (int i = 1; i <= edges.Extent(); ++i) {
       const TopoDS_Edge edge = TopoDS::Edge(edges.FindKey(i));

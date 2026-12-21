@@ -21,7 +21,7 @@
 namespace occ_gordon
 {
 
-Handle(Geom_BSplineSurface) interpolate_curve_network(const std::vector<Handle (Geom_Curve)>& ucurves,
+occ::handle<Geom_BSplineSurface> interpolate_curve_network(const std::vector<Handle (Geom_Curve)>& ucurves,
                                                       const std::vector<Handle (Geom_Curve)>& vcurves,
                                                       double tolerance)
 {
@@ -34,7 +34,7 @@ Handle(Geom_BSplineSurface) interpolate_curve_network(const std::vector<Handle (
     }
 }
 
-Handle(Geom_BSplineSurface) interpolate_curve_network(const std::vector<Handle (Geom_BSplineCurve)> &ucurves,
+occ::handle<Geom_BSplineSurface> interpolate_curve_network(const std::vector<Handle (Geom_BSplineCurve)> &ucurves,
                                                       const std::vector<Handle (Geom_BSplineCurve)> &vcurves,
                                                       double tolerance)
 {

@@ -1,5 +1,9 @@
 // tracked_fillet / tracked_chamfer / tracked_shell: features that rewrite faces
 // of one solid in place.
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepFilletAPI_LocalOperation.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -8,19 +12,10 @@
 #include <GeomAbs_JoinType.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 
 #include <cmath>
 #include <unordered_set>
-
-// The patched kernel installs BRepFilletAPI_YPatch.hxx together with MakeFillet::SetYPatch.
-#if __has_include(<BRepFilletAPI_YPatch.hxx>)
-#define SCAD_KERNEL_Y_PATCH 1
-#else
-#define SCAD_KERNEL_Y_PATCH 0
-#endif
 
 #include "scad/core/error.hpp"
 #include "scad/kernel/cast.hpp"
@@ -84,23 +79,32 @@ TrackedResult track_blend(BRepFilletAPI_LocalOperation& op, const Solid& solid, 
 }  // namespace
 
 bool kernel_has_y_patch() {
-  return SCAD_KERNEL_Y_PATCH != 0;
+  return true;
 }
 
-TrackedResult tracked_fillet(const Solid& solid, const std::vector<Edge>& edges, double radius, bool auto_y_patch) {
+TrackedResult tracked_fillet(const Solid& solid, const std::vector<Edge>& edges, double radius, bool auto_y_patch,
+                             std::optional<double> end_radius) {
   return occt_guard([&] {
     BRepFilletAPI_MakeFillet fillet(solid.wrapped());
     if (auto_y_patch) {
-#if SCAD_KERNEL_Y_PATCH
-      fillet.SetYPatch(Standard_True);
-#else
-      throw ValueError(
-          "strategy_auto_y_patch needs an OpenCASCADE kernel built with the SimpleCADAPI patch set "
-          "fillet-robustness-4 (src/cpp/patches/occt); this build links one without it");
-#endif
+      fillet.SetYPatch(true);
     }
-    for (const Edge& edge : edges)
-      fillet.Add(radius, TopoDS::Edge(edge.wrapped()));
+    for (const Edge& edge : edges) {
+      const auto& rail = TopoDS::Edge(edge.wrapped());
+      if (!end_radius) {
+        fillet.Add(radius, rail);
+        continue;
+      }
+      if (fillet.Contour(rail) > 0)
+        throw ValueError("end_radius needs distinct edges");
+      fillet.Add(rail);
+      const int contour = fillet.Contour(rail);
+      if (contour <= 0 || fillet.NbEdges(contour) != 1 || fillet.Closed(contour))
+        throw ValueError("end_radius requires independent open edges without tangent chains");
+      // The contour can be oriented against the edge's increasing 3D curve parameter.
+      const bool forward = fillet.FirstVertex(contour).IsSame(TopExp::FirstVertex(rail));
+      fillet.SetRadius(forward ? radius : *end_radius, forward ? *end_radius : radius, contour, 1);
+    }
     fillet.Build();
     if (!fillet.IsDone())
       throw ValueError("Fillet failed: OCC build did not complete");
@@ -138,7 +142,7 @@ TrackedResult tracked_chamfer(const Solid& solid, const std::vector<Edge>& edges
 TrackedResult tracked_shell(const Solid& solid, const std::vector<Face>& faces_to_remove, double thickness,
                             double tol) {
   return occt_guard([&] {
-    TopTools_ListOfShape closing;
+    NCollection_List<TopoDS_Shape> closing;
     std::vector<TopoDS_Shape> selected;
     selected.reserve(faces_to_remove.size());
     for (const Face& face : faces_to_remove) {
@@ -161,10 +165,10 @@ TrackedResult tracked_shell(const Solid& solid, const std::vector<Face>& faces_t
       kernel::SubShapeIndex in_result(result.wrapped());
 
       // Faces that stay: every face of the solid except those removed.
-      TopTools_IndexedMapOfShape removed;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> removed;
       for (const TopoDS_Shape& face : selected)
         removed.Add(face);
-      TopTools_IndexedMapOfShape all_faces;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> all_faces;
       TopExp::MapShapes(solid.wrapped(), TopAbs_FACE, all_faces);
       std::vector<TopoDS_Shape> remaining;
       for (int i = 1; i <= all_faces.Extent(); ++i) {
@@ -192,7 +196,7 @@ TrackedResult tracked_shell(const Solid& solid, const std::vector<Face>& faces_t
 
       std::vector<TopoDS_Shape> boundary;
       for (const TopoDS_Shape& face : selected) {
-        TopTools_IndexedMapOfShape edges;
+        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
         TopExp::MapShapes(face, TopAbs_EDGE, edges);
         for (int i = 1; i <= edges.Extent(); ++i)
           boundary.push_back(edges.FindKey(i));

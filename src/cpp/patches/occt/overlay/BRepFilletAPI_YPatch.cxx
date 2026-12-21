@@ -1,4 +1,10 @@
 // SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+#include <NCollection_DataMap.hxx>
+#include <NCollection_DynamicArray.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepFilletAPI_YPatch.hxx>
 
 #include <BRepAdaptor_Curve.hxx>
@@ -10,8 +16,6 @@
 #include <ShapeAnalysis_Surface.hxx>
 #include <Standard_Failure.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <math_Gauss.hxx>
 #include <math_Matrix.hxx>
@@ -29,7 +33,7 @@ namespace YPatch
 
 Support::Support(const TopoDS_Face& f)
     : face(f),
-      s(f, Standard_False),
+      s(f, false),
       sign(f.Orientation() == TopAbs_REVERSED ? -1. : 1.),
       proj(new ShapeAnalysis_Surface(BRep_Tool::Surface(f)))
 {
@@ -197,18 +201,18 @@ double angle(const gp_Vec& a, const gp_Vec& b)
 
 using namespace YPatch;
 
-NCollection_Vector<BRepFilletAPI_YPatch::Junction> BRepFilletAPI_YPatch::Detect(
+NCollection_DynamicArray<BRepFilletAPI_YPatch::Junction> BRepFilletAPI_YPatch::Detect(
   const TopoDS_Shape&               theShape,
-  const TopTools_DataMapOfShapeReal& theRadii)
+  const NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>& theRadii)
 {
-  NCollection_Vector<Junction>              out;
-  TopTools_IndexedDataMapOfShapeListOfShape ef, ve;
+  NCollection_DynamicArray<Junction>              out;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef, ve;
   TopExp::MapShapesAndAncestors(theShape, TopAbs_EDGE, TopAbs_FACE, ef);
   TopExp::MapShapesAndAncestors(theShape, TopAbs_VERTEX, TopAbs_EDGE, ve);
   auto faces = [&](const TopoDS_Edge& e, TopoDS_Face& f1, TopoDS_Face& f2) {
     if (!ef.Contains(e))
       return false;
-    const TopTools_ListOfShape& l = ef.FindFromKey(e);
+    const NCollection_List<TopoDS_Shape>& l = ef.FindFromKey(e);
     if (l.Extent() != 2)
       return false;
     f1 = TopoDS::Face(l.First());
@@ -219,7 +223,7 @@ NCollection_Vector<BRepFilletAPI_YPatch::Junction> BRepFilletAPI_YPatch::Detect(
   {
     const TopoDS_Vertex v = TopoDS::Vertex(ve.FindKey(iv));
     std::vector<TopoDS_Edge> concave, convex;
-    for (TopTools_ListOfShape::Iterator it(ve(iv)); it.More(); it.Next())
+    for (NCollection_List<TopoDS_Shape>::Iterator it(ve(iv)); it.More(); it.Next())
     {
       const TopoDS_Edge e = TopoDS::Edge(it.Value());
       if (!theRadii.IsBound(e) || BRep_Tool::Degenerated(e))
@@ -227,7 +231,7 @@ NCollection_Vector<BRepFilletAPI_YPatch::Junction> BRepFilletAPI_YPatch::Detect(
       TopoDS_Face f1, f2;
       if (!faces(e, f1, f2))
         continue;
-      const ChFiDS_TypeOfConcavity k = ChFi3d::DefineConnectType(e, f1, f2, 1.e-5, Standard_True);
+      const ChFiDS_TypeOfConcavity k = ChFi3d::DefineConnectType(e, f1, f2, 1.e-5, true);
       auto& bucket = k == ChFiDS_Concave ? concave : convex;
       if (k != ChFiDS_Concave && k != ChFiDS_Convex)
         continue;
@@ -260,7 +264,7 @@ NCollection_Vector<BRepFilletAPI_YPatch::Junction> BRepFilletAPI_YPatch::Detect(
           continue;
         // A and B must meet at V along an unselected edge.
         bool adjacent = false;
-        for (TopTools_ListOfShape::Iterator it(ve(iv)); it.More() && !adjacent; it.Next())
+        for (NCollection_List<TopoDS_Shape>::Iterator it(ve(iv)); it.More() && !adjacent; it.Next())
         {
           const TopoDS_Edge es = TopoDS::Edge(it.Value());
           TopoDS_Face       f1, f2;

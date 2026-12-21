@@ -1,11 +1,13 @@
 // operators/selection.py and _support._apply_tag_rselection.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/semantic/selection.hpp"
 
 #include <cctype>
 
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include <algorithm>
 #include <map>
@@ -236,7 +238,7 @@ class ViewTargets {
   explicit ViewTargets(const Shape& view) : view_(view) {}
 
   Shape resolve(const Shape& target) {
-    const TopTools_IndexedMapOfShape& members = members_of(target.kind());
+    const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& members = members_of(target.kind());
     if (members.Contains(target.wrapped()))
       return view_.sub(target.wrapped());
     if (target.kind() == Kind::Wire) {
@@ -254,10 +256,10 @@ class ViewTargets {
   }
 
  private:
-  const TopTools_IndexedMapOfShape& members_of(Kind kind) {
+  const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& members_of(Kind kind) {
     auto it = members_.find(kind);
     if (it == members_.end()) {
-      TopTools_IndexedMapOfShape map;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
       TopExp::MapShapes(view_.wrapped(), to_topabs_kind(kind), map);
       it = members_.emplace(kind, std::move(map)).first;
     }
@@ -285,7 +287,7 @@ class ViewTargets {
   }
 
   static bool same_edges(const TopoDS_Shape& a, const TopoDS_Shape& b) {
-    TopTools_IndexedMapOfShape left, right;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> left, right;
     TopExp::MapShapes(a, TopAbs_EDGE, left);
     TopExp::MapShapes(b, TopAbs_EDGE, right);
     if (left.Extent() != right.Extent())
@@ -297,7 +299,7 @@ class ViewTargets {
   }
 
   const Shape& view_;
-  std::map<Kind, TopTools_IndexedMapOfShape> members_;
+  std::map<Kind, NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>> members_;
 };
 
 }  // namespace

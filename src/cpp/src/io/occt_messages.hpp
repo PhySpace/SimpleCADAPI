@@ -20,14 +20,14 @@ namespace scad::io::detail {
 class MessageCapture {
  public:
   MessageCapture() : messenger_(Message::DefaultMessenger()), printer_(new Printer) {
-    for (const Handle(Message_Printer) & existing : messenger_->Printers())
+    for (const occ::handle<Message_Printer>& existing : messenger_->Printers())
       saved_.push_back(existing);
     messenger_->ChangePrinters().Clear();
     messenger_->AddPrinter(printer_);
   }
   ~MessageCapture() {
     messenger_->ChangePrinters().Clear();
-    for (const Handle(Message_Printer) & existing : saved_)
+    for (const occ::handle<Message_Printer>& existing : saved_)
       messenger_->AddPrinter(existing);
   }
   MessageCapture(const MessageCapture&) = delete;
@@ -55,9 +55,9 @@ class MessageCapture {
     }
   };
 
-  Handle(Message_Messenger) messenger_;
-  Handle(Printer) printer_;
-  std::vector<Handle(Message_Printer)> saved_;
+  occ::handle<Message_Messenger> messenger_;
+  occ::handle<Printer> printer_;
+  std::vector<occ::handle<Message_Printer>> saved_;
 };
 
 }  // namespace scad::io::detail

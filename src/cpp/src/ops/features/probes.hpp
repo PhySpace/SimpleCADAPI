@@ -6,12 +6,14 @@
 // src/ops/features.
 #pragma once
 
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shape.hxx>
@@ -44,7 +46,7 @@ class EdgeFaceAdjacency {
   const std::vector<TopoDS_Face>* faces_of(const TopoDS_Shape& edge) const;
 
  private:
-  TopTools_IndexedDataMapOfShapeListOfShape map_;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> map_;
   std::vector<std::vector<TopoDS_Face>> faces_;
 };
 

@@ -1,10 +1,12 @@
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/io/serialize.hpp"
 
 #include <array>
 #include <optional>
 
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include "bytes.hpp"
 #include "scad/core/error.hpp"
@@ -68,7 +70,7 @@ Value stored_runtime(const Value& runtime) {
 Value capture_entities(const Shape& root) {
   Value entities = Value::array();
   for (const Kind kind : kAllKinds) {
-    TopTools_IndexedMapOfShape map;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
     TopExp::MapShapes(root.wrapped(), topabs_of(kind), map);
     for (int index = 1; index <= map.Extent(); ++index) {
       const Shape entity = root.sub(map.FindKey(index));
@@ -108,7 +110,7 @@ const Value& required(const Value& object, std::string_view key) {
 }
 
 void restore_entities(const Shape& root, const Value& entities) {
-  std::array<std::optional<TopTools_IndexedMapOfShape>, 7> maps;
+  std::array<std::optional<NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>>, 7> maps;
   for (const Value& record : entities.as_array()) {
     const Kind kind = kind_from_name(required(record, "kind").as_string());
     auto& map = maps[static_cast<std::size_t>(kind)];

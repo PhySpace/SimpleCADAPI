@@ -5,6 +5,12 @@
 * Created: 2017-05-24 Merlin Pelz <Merlin.Pelz@dlr.de>
 */
 
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
+#include <NCollection_HArray2.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
 #include "IntersectBSplines.h"
 #include "BSplineAlgorithms.h"
 #include "CurvesToSurface.h"
@@ -12,7 +18,6 @@
 #include "BSplineApproxInterp.h"
 #include "PointsToBSplineInterpolation.h"
 
-#include "occ_gordon_internal.h"
 #include "occ_std_adapters.h"
 
 #include <Standard_Version.hxx>
@@ -23,13 +28,6 @@
 #include <GeomConvert.hxx>
 #include <Geom2dAPI_Interpolate.hxx>
 #include <GeomAPI_ExtremaCurveCurve.hxx>
-#include <TColStd_Array2OfReal.hxx>
-#include <TColStd_HArray1OfReal.hxx>
-#include <TColStd_HArray1OfInteger.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
-#include <TColgp_HArray1OfPnt2d.hxx>
-#include <TColgp_Array1OfPnt2d.hxx>
-#include <TColgp_HArray2OfPnt.hxx>
 #include <BSplCLib.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
 #include <BRepTools.hxx>
@@ -122,7 +120,7 @@ namespace
     class SurfAdapterView
     {
     public:
-        SurfAdapterView(Handle(Geom_BSplineSurface) surf, SurfAdapterDir dir)
+        SurfAdapterView(occ::handle<Geom_BSplineSurface> surf, SurfAdapterDir dir)
             : _surf(surf), _dir(dir)
         {
         }
@@ -182,19 +180,19 @@ namespace
             _dir = dir;
         }
 
-        operator const Handle(Geom_BSplineSurface)&() const
+        operator const occ::handle<Geom_BSplineSurface>&() const
         {
             return _surf;
         }
     private:
-        Handle(Geom_BSplineSurface) _surf;
+        occ::handle<Geom_BSplineSurface> _surf;
         SurfAdapterDir _dir;
     };
     
     class CurveAdapterView
     {
     public:
-        CurveAdapterView(Handle(Geom_BSplineCurve) curve)
+        CurveAdapterView(occ::handle<Geom_BSplineCurve> curve)
             : _curve(curve)
         {
         }
@@ -224,13 +222,13 @@ namespace
             return _curve->Degree();
         }
 
-        operator const Handle(Geom_BSplineCurve)&() const
+        operator const occ::handle<Geom_BSplineCurve>&() const
         {
             return _curve;
         }
  
     private:
-        Handle(Geom_BSplineCurve) _curve;
+        occ::handle<Geom_BSplineCurve> _curve;
     };
 
     template <class SplineAdapter>
@@ -342,14 +340,14 @@ namespace
         return rowVector;
     }
 
-    Handle(TColgp_HArray1OfPnt) pntArray2GetColumn(const TColgp_Array2OfPnt& matrix, int colIndex)
+    occ::handle<NCollection_HArray1<gp_Pnt>> pntArray2GetColumn(const NCollection_Array2<gp_Pnt>& matrix, int colIndex)
     {
-        return array2GetColumn<TColgp_Array2OfPnt, TColgp_HArray1OfPnt, Handle(TColgp_HArray1OfPnt)>(matrix, colIndex);
+        return array2GetColumn<NCollection_Array2<gp_Pnt>, NCollection_HArray1<gp_Pnt>, occ::handle<NCollection_HArray1<gp_Pnt>>>(matrix, colIndex);
     }
 
-    Handle(TColgp_HArray1OfPnt) pntArray2GetRow(const TColgp_Array2OfPnt& matrix, int rowIndex)
+    occ::handle<NCollection_HArray1<gp_Pnt>> pntArray2GetRow(const NCollection_Array2<gp_Pnt>& matrix, int rowIndex)
     {
-        return array2GetRow<TColgp_Array2OfPnt, TColgp_HArray1OfPnt, Handle(TColgp_HArray1OfPnt)>(matrix, rowIndex);
+        return array2GetRow<NCollection_Array2<gp_Pnt>, NCollection_HArray1<gp_Pnt>, occ::handle<NCollection_HArray1<gp_Pnt>>>(matrix, rowIndex);
     }
     		
 } // namespace
@@ -361,7 +359,7 @@ namespace occ_gordon_internal
 const double BSplineAlgorithms::REL_TOL_CLOSED = 1e-8;
 const double BSplineAlgorithms::PAR_CHECK_TOL = 1e-5;
 
-bool BSplineAlgorithms::isUDirClosed(const TColgp_Array2OfPnt& points, double tolerance)
+bool BSplineAlgorithms::isUDirClosed(const NCollection_Array2<gp_Pnt>& points, double tolerance)
 {
     bool uDirClosed = true;
     int ulo = points.LowerRow();
@@ -375,7 +373,7 @@ bool BSplineAlgorithms::isUDirClosed(const TColgp_Array2OfPnt& points, double to
     return uDirClosed;
 }
 
-bool BSplineAlgorithms::isVDirClosed(const TColgp_Array2OfPnt& points, double tolerance)
+bool BSplineAlgorithms::isVDirClosed(const NCollection_Array2<gp_Pnt>& points, double tolerance)
 {
     bool vDirClosed = true;
     int vlo = points.LowerCol();
@@ -475,9 +473,9 @@ std::vector<double> BSplineAlgorithms::knotsFromCurveParameters(std::vector<doub
     return knots;
 }
 
-std::vector<Handle(Geom_BSplineCurve)> BSplineAlgorithms::toBSplines(const std::vector<Handle(Geom_Curve)>& curves)
+std::vector<occ::handle<Geom_BSplineCurve>> BSplineAlgorithms::toBSplines(const std::vector<occ::handle<Geom_Curve>>& curves)
 {
-    std::vector<Handle(Geom_BSplineCurve)> result;
+    std::vector<occ::handle<Geom_BSplineCurve>> result;
 
     std::transform(curves.begin(), curves.end(), std::back_inserter(result), [](const auto& curve) {
         return  GeomConvert::CurveToBSplineCurve(curve);
@@ -486,7 +484,7 @@ std::vector<Handle(Geom_BSplineCurve)> BSplineAlgorithms::toBSplines(const std::
     return result;
 }
 
-double BSplineAlgorithms::scale(const TColgp_Array2OfPnt& points)
+double BSplineAlgorithms::scale(const NCollection_Array2<gp_Pnt>& points)
 {
     double theScale = 0.;
     for (int uidx = points.LowerRow(); uidx <= points.UpperRow(); ++uidx) {
@@ -499,7 +497,7 @@ double BSplineAlgorithms::scale(const TColgp_Array2OfPnt& points)
     return theScale;
 }
 
-double BSplineAlgorithms::scale(const TColgp_Array1OfPnt& points)
+double BSplineAlgorithms::scale(const NCollection_Array1<gp_Pnt>& points)
 {
     double theScale = 0.;
 
@@ -512,12 +510,12 @@ double BSplineAlgorithms::scale(const TColgp_Array1OfPnt& points)
     return theScale;
 }
 
-std::vector<double> BSplineAlgorithms::computeParamsBSplineCurve(const Handle(TColgp_HArray1OfPnt)& points, const double alpha)
+std::vector<double> BSplineAlgorithms::computeParamsBSplineCurve(const occ::handle<NCollection_HArray1<gp_Pnt>>& points, const double alpha)
 {
     return computeParamsBSplineCurve(points, 0., 1., alpha);
 }
 
-std::vector<double> BSplineAlgorithms::computeParamsBSplineCurve(const Handle(TColgp_HArray1OfPnt)& points, double umin, double umax, const double alpha)
+std::vector<double> BSplineAlgorithms::computeParamsBSplineCurve(const occ::handle<NCollection_HArray1<gp_Pnt>>& points, double umin, double umax, const double alpha)
 {
     if ( umax <= umin ) {
         throw error("The specified start parameter is larger than the specified end parameter");
@@ -551,7 +549,7 @@ std::vector<double> BSplineAlgorithms::computeParamsBSplineCurve(const Handle(TC
 }
 
 std::pair<std::vector<double>, std::vector<double> >
-BSplineAlgorithms::computeParamsBSplineSurf(const TColgp_Array2OfPnt& points, double alpha)
+BSplineAlgorithms::computeParamsBSplineSurf(const NCollection_Array2<gp_Pnt>& points, double alpha)
 {
     // first for parameters in u-direction:
     std::vector<double> paramsU(static_cast<size_t>(points.ColLength()), 0.);
@@ -582,7 +580,7 @@ BSplineAlgorithms::computeParamsBSplineSurf(const TColgp_Array2OfPnt& points, do
 }
 
 
-std::vector<Handle(Geom_BSplineCurve)> BSplineAlgorithms::createCommonKnotsVectorCurve(const std::vector<Handle(Geom_BSplineCurve)>& splines_vector, double tol)
+std::vector<occ::handle<Geom_BSplineCurve>> BSplineAlgorithms::createCommonKnotsVectorCurve(const std::vector<occ::handle<Geom_BSplineCurve>>& splines_vector, double tol)
 {
     // Match parameter range
     matchParameterRange(splines_vector, tol);
@@ -590,20 +588,20 @@ std::vector<Handle(Geom_BSplineCurve)> BSplineAlgorithms::createCommonKnotsVecto
     // Create a copy that we can modify
     std::vector<CurveAdapterView> splines_adapter;
     for (size_t i = 0; i < splines_vector.size(); ++i) {
-        splines_adapter.push_back(Handle(Geom_BSplineCurve)::DownCast(splines_vector[i]->Copy()));
+        splines_adapter.push_back(occ::handle<Geom_BSplineCurve>::DownCast(splines_vector[i]->Copy()));
     }
 
     makeGeometryCompatibleImpl(splines_adapter, tol);
 
-    return std::vector<Handle(Geom_BSplineCurve)>(splines_adapter.begin(), splines_adapter.end());
+    return std::vector<occ::handle<Geom_BSplineCurve>>(splines_adapter.begin(), splines_adapter.end());
 }
 
-std::vector<Handle(Geom_BSplineSurface) > BSplineAlgorithms::createCommonKnotsVectorSurface(const std::vector<Handle(Geom_BSplineSurface) >& old_surfaces_vector, SurfaceDirection dir)
+std::vector<occ::handle<Geom_BSplineSurface> > BSplineAlgorithms::createCommonKnotsVectorSurface(const std::vector<occ::handle<Geom_BSplineSurface> >& old_surfaces_vector, SurfaceDirection dir)
 {
     // Create a copy that we can modify
     std::vector<SurfAdapterView> adapterSplines;
     for (size_t i = 0; i < old_surfaces_vector.size(); ++i) {
-        adapterSplines.push_back(SurfAdapterView(Handle(Geom_BSplineSurface)::DownCast(old_surfaces_vector[i]->Copy()), udir));
+        adapterSplines.push_back(SurfAdapterView(occ::handle<Geom_BSplineSurface>::DownCast(old_surfaces_vector[i]->Copy()), udir));
     }
 
     if (dir == SurfaceDirection::u || dir == SurfaceDirection::both) {
@@ -617,15 +615,15 @@ std::vector<Handle(Geom_BSplineSurface) > BSplineAlgorithms::createCommonKnotsVe
         makeGeometryCompatibleImpl(adapterSplines, 1e-14);
     }
 
-    return std::vector<Handle(Geom_BSplineSurface)>(adapterSplines.begin(), adapterSplines.end());
+    return std::vector<occ::handle<Geom_BSplineSurface>>(adapterSplines.begin(), adapterSplines.end());
 }
 
-void BSplineAlgorithms::matchParameterRange(std::vector<Handle(Geom_BSplineCurve)> const& bsplines, double tolerance)
+void BSplineAlgorithms::matchParameterRange(std::vector<occ::handle<Geom_BSplineCurve>> const& bsplines, double tolerance)
 {
-    Standard_Real umin = bsplines[0]->FirstParameter();
-    Standard_Real umax = bsplines[0]->LastParameter();
+    double umin = bsplines[0]->FirstParameter();
+    double umax = bsplines[0]->LastParameter();
     for (unsigned iP=1; iP<bsplines.size(); ++iP) {
-        Handle(Geom_BSplineCurve) bspl = bsplines[iP];
+        occ::handle<Geom_BSplineCurve> bspl = bsplines[iP];
         if (fabs(bspl->FirstParameter() - umin) > tolerance ||
             fabs(bspl->LastParameter() - umax) > tolerance ) {
             reparametrizeBSpline(*bspl, umin, umax, tolerance);
@@ -633,17 +631,17 @@ void BSplineAlgorithms::matchParameterRange(std::vector<Handle(Geom_BSplineCurve
     }
 }
 
-void BSplineAlgorithms::matchDegree(const std::vector<Handle(Geom_BSplineCurve) >& bsplines)
+void BSplineAlgorithms::matchDegree(const std::vector<occ::handle<Geom_BSplineCurve> >& bsplines)
 {
     int maxDegree = 0;
-    for (std::vector<Handle(Geom_BSplineCurve) >::const_iterator it = bsplines.begin(); it != bsplines.end(); ++it) {
+    for (std::vector<occ::handle<Geom_BSplineCurve> >::const_iterator it = bsplines.begin(); it != bsplines.end(); ++it) {
         int curDegree = (*it)->Degree();
         if (curDegree > maxDegree) {
             maxDegree = curDegree;
         }
     }
 
-    for (std::vector<Handle(Geom_BSplineCurve) >::const_iterator it = bsplines.begin(); it != bsplines.end(); ++it) {
+    for (std::vector<occ::handle<Geom_BSplineCurve> >::const_iterator it = bsplines.begin(); it != bsplines.end(); ++it) {
         int curDegree = (*it)->Degree();
         if (curDegree < maxDegree) {
             (*it)->IncreaseDegree(maxDegree);
@@ -651,7 +649,7 @@ void BSplineAlgorithms::matchDegree(const std::vector<Handle(Geom_BSplineCurve) 
     }
 }
 
-ApproxResult BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(const Handle(Geom_BSplineCurve) spline,
+ApproxResult BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(const occ::handle<Geom_BSplineCurve> spline,
                                                                                  const std::vector<double>& old_parameters,
                                                                                  const std::vector<double>& new_parameters,
                                                                                  size_t n_control_pnts)
@@ -661,7 +659,7 @@ ApproxResult BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(const Han
     }
 
     // create a B-spline as a function for reparametrization
-    Handle(TColgp_HArray1OfPnt2d) old_parameters_pnts = new TColgp_HArray1OfPnt2d(1, static_cast<Standard_Integer>(old_parameters.size()));
+    occ::handle<NCollection_HArray1<gp_Pnt2d>> old_parameters_pnts = new NCollection_HArray1<gp_Pnt2d>(1, static_cast<int>(old_parameters.size()));
     for (size_t parameter_idx = 0; parameter_idx < old_parameters.size(); ++parameter_idx) {
         int occIdx = static_cast<int>(parameter_idx + 1);
         old_parameters_pnts->SetValue(occIdx, gp_Pnt2d(old_parameters[parameter_idx], 0));
@@ -675,7 +673,7 @@ ApproxResult BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(const Han
         throw error("Cannot reparametrize", MATH_ERROR);
     }
 
-    Handle(Geom2d_BSplineCurve) reparametrizing_spline = interpolationObject.Curve();
+    occ::handle<Geom2d_BSplineCurve> reparametrizing_spline = interpolationObject.Curve();
 
     // Create a vector of parameters including the intersection parameters
     std::vector<double> breaks;
@@ -722,10 +720,10 @@ ApproxResult BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(const Han
 
     // Compute points on spline at the new parameters
     // Those will be approximated later on
-    TColgp_Array1OfPnt points(1, static_cast<Standard_Integer>(parameters.size()));
+    NCollection_Array1<gp_Pnt> points(1, static_cast<int>(parameters.size()));
     for (size_t i = 1; i <= parameters.size(); ++i) {
         double oldParameter = reparametrizing_spline->Value(parameters[i-1]).X();
-        points(static_cast<Standard_Integer>(i)) = spline->Value(oldParameter);
+        points(static_cast<int>(i)) = spline->Value(oldParameter);
     }
 
     bool makeContinuous = spline->IsClosed() &&
@@ -762,14 +760,14 @@ ApproxResult BSplineAlgorithms::reparametrizeBSplineContinuouslyApprox(const Han
     return result;
 }
 
-Handle(Geom_BSplineSurface) BSplineAlgorithms::flipSurface(const Handle(Geom_BSplineSurface) surface)
+occ::handle<Geom_BSplineSurface> BSplineAlgorithms::flipSurface(const occ::handle<Geom_BSplineSurface> surface)
 {
-    Handle(Geom_BSplineSurface) result = Handle(Geom_BSplineSurface)::DownCast(surface->Copy());
+    occ::handle<Geom_BSplineSurface> result = occ::handle<Geom_BSplineSurface>::DownCast(surface->Copy());
     result->ExchangeUV();
     return result;
 }
 
-Handle(Geom_BSplineSurface) BSplineAlgorithms::pointsToSurface(const TColgp_Array2OfPnt& points,
+occ::handle<Geom_BSplineSurface> BSplineAlgorithms::pointsToSurface(const NCollection_Array2<gp_Pnt>& points,
                                                                     const std::vector<double>& uParams,
                                                                     const std::vector<double>& vParams,
                                                                     bool uContinuousIfClosed, bool vContinuousIfClosed)
@@ -780,24 +778,24 @@ Handle(Geom_BSplineSurface) BSplineAlgorithms::pointsToSurface(const TColgp_Arra
     bool makeUDirClosed = uContinuousIfClosed & isUDirClosed(points, tolerance);
 
     // first interpolate all points by B-splines in u-direction
-    std::vector<Handle(Geom_Curve)> uSplines;
+    std::vector<occ::handle<Geom_Curve>> uSplines;
     for (int cpVIdx = points.LowerCol(); cpVIdx <= points.UpperCol(); ++cpVIdx) {
-        Handle(TColgp_HArray1OfPnt) points_u = pntArray2GetColumn(points, cpVIdx);
+        occ::handle<NCollection_HArray1<gp_Pnt>> points_u = pntArray2GetColumn(points, cpVIdx);
         PointsToBSplineInterpolation interpolationObject(points_u, uParams, 3, makeUDirClosed);
 
-        Handle(Geom_Curve) curve = interpolationObject.Curve();
+        occ::handle<Geom_Curve> curve = interpolationObject.Curve();
         uSplines.push_back(curve);
     }
 
     // now create a skinned surface with these B-splines which represents the interpolating surface
     CurvesToSurface skinner(uSplines, vParams, makeVDirClosed );
-    Handle(Geom_BSplineSurface) interpolatingSurf = skinner.Surface();
+    occ::handle<Geom_BSplineSurface> interpolatingSurf = skinner.Surface();
 
     return interpolatingSurf;
 }
 
 
-std::vector<std::pair<double, double> > BSplineAlgorithms::intersections(const Handle(Geom_BSplineCurve) spline1, const Handle(Geom_BSplineCurve) spline2, double tolerance) {
+std::vector<std::pair<double, double> > BSplineAlgorithms::intersections(const occ::handle<Geom_BSplineCurve> spline1, const occ::handle<Geom_BSplineCurve> spline2, double tolerance) {
 
     // find out the average scale of the two B-splines in order to being able to handle a more approximate curves and find its intersections
     double splines_scale = (BSplineAlgorithms::scale(spline1) + BSplineAlgorithms::scale(spline2)) / 2.;
@@ -812,17 +810,17 @@ std::vector<std::pair<double, double> > BSplineAlgorithms::intersections(const H
     return intersection_params_vector;
 }
 
-double BSplineAlgorithms::scale(const std::vector<Handle(Geom_BSplineCurve)>& splines_vector)
+double BSplineAlgorithms::scale(const std::vector<occ::handle<Geom_BSplineCurve>>& splines_vector)
 {
     double maxScale = 0.;
-    for (std::vector<Handle(Geom_BSplineCurve)>::const_iterator it = splines_vector.begin(); it != splines_vector.end(); ++it) {
+    for (std::vector<occ::handle<Geom_BSplineCurve>>::const_iterator it = splines_vector.begin(); it != splines_vector.end(); ++it) {
         maxScale = std::max(scale(*it), maxScale);
     }
 
     return maxScale;
 }
 
-double BSplineAlgorithms::scale(const Handle(Geom_BSplineCurve)& spline)
+double BSplineAlgorithms::scale(const occ::handle<Geom_BSplineCurve>& spline)
 {
     double scale = 0.;
     gp_Pnt first_ctrl_pnt = spline->Pole(1);
@@ -838,27 +836,23 @@ double BSplineAlgorithms::scale(const Handle(Geom_BSplineCurve)& spline)
 void BSplineAlgorithms::reparametrizeBSpline(Geom_BSplineCurve& spline, double umin, double umax, double tol)
 {
     if (std::abs(spline.Knot(1) - umin) > tol || std::abs(spline.Knot(spline.NbKnots()) - umax) > tol) {
-        TColStd_Array1OfReal aKnots (1, spline.NbKnots());
+        NCollection_Array1<double> aKnots (1, spline.NbKnots());
         spline.Knots (aKnots);
         BSplCLib::Reparametrize (umin, umax, aKnots);
         spline.SetKnots (aKnots);
     }
 }
 
-math_Matrix BSplineAlgorithms::bsplineBasisMat(int degree, const TColStd_Array1OfReal& knots, const TColStd_Array1OfReal& params, unsigned int derivOrder)
+math_Matrix BSplineAlgorithms::bsplineBasisMat(int degree, const NCollection_Array1<double>& knots, const NCollection_Array1<double>& params, unsigned int derivOrder)
 {
-    Standard_Integer ncp = knots.Length() - degree - 1;
+    int ncp = knots.Length() - degree - 1;
     math_Matrix mx(1, params.Length(), 1, ncp);
     mx.Init(0.);
     math_Matrix bspl_basis(1, derivOrder + 1, 1, degree + 1);
     bspl_basis.Init(0.);
-    for (Standard_Integer iparm = 1; iparm <= params.Length(); ++iparm) {
-        Standard_Integer basis_start_index = 0;
-#if OCC_VERSION_HEX >= VERSION_HEX_CODE(7,1,0)
+    for (int iparm = 1; iparm <= params.Length(); ++iparm) {
+        int basis_start_index = 0;
         BSplCLib::EvalBsplineBasis(derivOrder, degree + 1, knots, params.Value(iparm), basis_start_index, bspl_basis);
-#else
-        BSplCLib::EvalBsplineBasis(1, derivOrder, degree + 1, knots, params.Value(iparm), basis_start_index, bspl_basis);
-#endif
         if(derivOrder > 0) {
             math_Vector help_vector(1, ncp);
             help_vector.Init(0.);
@@ -872,7 +866,7 @@ math_Matrix BSplineAlgorithms::bsplineBasisMat(int degree, const TColStd_Array1O
     return mx;
 }
 
-std::vector<double> BSplineAlgorithms::getKinkParameters(const Handle(Geom_BSplineCurve)& curve)
+std::vector<double> BSplineAlgorithms::getKinkParameters(const occ::handle<Geom_BSplineCurve>& curve)
 {
     if (curve.IsNull()) {
         throw error("Null Pointer curve", NULL_POINTER);
@@ -895,7 +889,7 @@ std::vector<double> BSplineAlgorithms::getKinkParameters(const Handle(Geom_BSpli
     return kinks;
 }
 
-BSplineAlgorithms::SurfaceKinks BSplineAlgorithms::getKinkParameters(const Handle(Geom_BSplineSurface)& surface)
+BSplineAlgorithms::SurfaceKinks BSplineAlgorithms::getKinkParameters(const occ::handle<Geom_BSplineSurface>& surface)
 {
     if (surface.IsNull()) {
         throw error("Null Pointer curve", NULL_POINTER);
@@ -921,9 +915,9 @@ BSplineAlgorithms::SurfaceKinks BSplineAlgorithms::getKinkParameters(const Handl
 }
 
 
-Handle(Geom_BSplineCurve) BSplineAlgorithms::trimCurve(const Handle(Geom_BSplineCurve)& curve, double umin, double umax)
+occ::handle<Geom_BSplineCurve> BSplineAlgorithms::trimCurve(const occ::handle<Geom_BSplineCurve>& curve, double umin, double umax)
 {
-    Handle(Geom_BSplineCurve) copy = Handle(Geom_BSplineCurve)::DownCast(curve->Copy());
+    occ::handle<Geom_BSplineCurve> copy = occ::handle<Geom_BSplineCurve>::DownCast(curve->Copy());
     copy->Segment(umin, umax);
     return copy;
 }

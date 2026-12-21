@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import runpy
 import shutil
 import subprocess
 import sys
@@ -24,7 +25,8 @@ from scikit_build_core import build as _skbuild
 from scikit_build_core.build import *  # noqa: F401,F403
 
 REPO = Path(__file__).resolve().parents[2]
-OCCT_TAG = "V7_9_3"  # tools/build_occt.py's DEFAULT_TAG: the kernel generation the SDK ships
+OCCT_TAG = "V8_0_2"
+_MINGW_PREFIXES = (Path("C:/OCCT-modified/static-8.0.2"),)
 
 
 def _log(msg: str) -> None:
@@ -66,24 +68,31 @@ def _find_occt() -> Path | None:
         if not (Path(explicit) / "lib/cmake/opencascade").is_dir():
             raise RuntimeError(f"SCAD_OCCT_PREFIX does not contain an OCCT installation: {explicit}")
         return Path(explicit)
-    # The local C:/OCCT-modified/static install uses MinGW archives, not MSVC .lib files.
-    candidates = [] if _has_msvc() else ["C:/OCCT-modified/static"]
-    candidates.append(str(_occt_cache_dir()))
-    for c in candidates:
-        if c and (Path(c) / "lib" / "cmake" / "opencascade").is_dir():
-            return Path(c)
+    # Older local builds export the same GraphPatch signature but solve a different
+    # boundary problem. Only explicit overrides may select an unverified kernel.
+    signature = _occt_recipe()
+    candidates = [_occt_cache_dir(signature)]
+    if not _has_msvc():
+        candidates.extend(_MINGW_PREFIXES)
+    for prefix in candidates:
+        if not (prefix / "lib/cmake/opencascade").is_dir():
+            continue
+        stamp = prefix / "share/simplecadapi/occt-recipe.sha256"
+        if stamp.is_file() and stamp.read_bytes().strip() == signature.encode("ascii"):
+            return prefix
+        _log(f"skipping {prefix}: missing or different OCCT recipe")
     return None
 
 
-def _occt_cache_dir() -> Path:
+def _occt_recipe() -> str:
+    # Load the same stdlib-only recipe used by build_occt.py, including in an sdist.
+    return runpy.run_path(str(REPO / "src/cpp/tools/occt_patches.py"))["recipe"]()
+
+
+def _occt_cache_dir(signature: str) -> Path:
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-    import hashlib
-    cpp = REPO / 'src/cpp'
-    files = [cpp/'tools/build_occt.py', cpp/'tools/occt_patches.py', cpp/'cmake/ScadOcct.cmake',
-             *sorted(p for p in (cpp/'patches/occt').rglob('*') if p.is_file())]
-    key = hashlib.sha256(b'\0'.join(p.read_bytes() for p in files)).hexdigest()[:12]
     abi = 'msvc' if _has_msvc() else 'mingw'
-    return Path(base) / "simplecadapi" / f"occt-{OCCT_TAG}-{abi}-{key}"
+    return Path(base) / "simplecadapi" / f"occt-{OCCT_TAG}-{abi}-{signature[:12]}"
 
 
 def _build_occt(prefix: Path) -> None:
@@ -113,7 +122,7 @@ def _prepare_windows_environment() -> None:
     if "SCAD_OCCT_PREFIX" not in cmake_args:
         prefix = _find_occt()
         if prefix is None:
-            prefix = _occt_cache_dir()
+            prefix = _occt_cache_dir(_occt_recipe())
             _build_occt(prefix)
         # OpenCASCADE_DIR too: CMake's package registry may otherwise offer a stale OCCT left in %TEMP% by an old build
         cmake_args += f" -DSCAD_OCCT_PREFIX={prefix.as_posix()} -DOpenCASCADE_DIR={(prefix / 'lib' / 'cmake' / 'opencascade').as_posix()}"

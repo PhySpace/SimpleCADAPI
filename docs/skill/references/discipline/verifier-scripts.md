@@ -24,34 +24,20 @@ facts, `inspect.brep` for validity and shell closure
 the SDK does not expose: point-in-solid classification, minimum distance
 between shapes, Boolean overlap volume, mass-property centroids and inertia.
 
-The SDK itself does not use OCP. Install it for verifier scripts only:
+The SDK runs on its built-in OCCT 8.0.2. For external OCP 8 verification on Python 3.11 or newer, install the optional package.
 
-```bash
-pip install "simplecadapi[verify]"     # OCP 7.9, the OCCT generation the SDK ships
+```sh
+pip install "simplecadapi[verify]"
 ```
 
-## `shape.wrapped` is an OCP shape (with the extra installed)
+## Pass a copy to the verifier
 
-With OCP installed, `shape.wrapped` is an OCP shape of the class of its kind (`TopoDS_Solid`, `TopoDS_Face`, ...), so
-OCP functions take it as written; `to_ocp` is the explicit form and returns the generic `TopoDS_Shape`:
+`shape.wrapped` returns the native SDK view even when OCP is installed.
+Use `to_ocp(solid)` to copy a shape into OCP and `from_ocp(shape)` to bring a result back.
+Tags and tracking history stay on the original SDK shape. A script that requires
+OCP objects on every `.wrapped` access can explicitly set `SCA_WRAPPED=ocp`.
 
-```python
-from simplecadapi.verify import to_ocp
-
-BRepGProp.VolumeProperties_s(solid.wrapped, props)        # works
-BRepGProp.VolumeProperties_s(to_ocp(solid), props)        # works
-```
-
-Either way it is a copy made through OpenCASCADE's binary format (milliseconds for a part): every `.wrapped` access
-makes a new one, so convert once per shape and reuse the result; changes made to it do not reach the SDK shape, and tags
-and tracking history stay on the SDK shape. An OCP shape you built yourself comes back with `from_ocp`. Without OCP
-installed `.wrapped` is the SDK's own binding, which OCP functions reject (`incompatible function arguments`): install
-the extra. `SCA_WRAPPED=native` forces the SDK's own binding.
-
-The SDK's diagnostic functions (`inspect_shape_rbrepinspection`, ...) take an SDK shape's raw shape; they accept
-either an OCP shape or the SDK's own, so a result of OCP code can be passed to them directly.
-
-## Recipes (OCP 7.9)
+## Recipes (OCP 8)
 
 ```python
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
@@ -76,7 +62,7 @@ def volume(shape):
 def bounds(shape):                      # (xmin, ymin, zmin, xmax, ymax, zmax)
     box = Bnd_Box()
     BRepBndLib.Add_s(shape, box)
-    return box.Get()
+    return (*box.CornerMin().Coord(), *box.CornerMax().Coord())
 
 
 def is_valid(shape):
@@ -99,11 +85,8 @@ def overlap_volume(a, b):               # interference between two parts
     return volume(common.Shape())
 ```
 
-- `to_ocp` returns a generic `TopoDS_Shape`. Functions that need the concrete
-  type want a cast: `TopoDS.Solid_s(to_ocp(solid))`.
-- OCP 7.9 casts and static methods end in `_s` (`TopoDS.Solid_s`,
-  `BRepGProp.VolumeProperties_s`). OCP 8 renames them; the `verify` extra pins
-  7.9 so documentation and code agree.
+- `to_ocp` returns a concrete shape. In OCP 8 use `TopoDS.Solid(shape)`
+  to cast a generic solid. Static methods such as `BRepGProp.VolumeProperties_s` keep the suffix.
 - Do not guess OCP names. Open the class in the OCCT reference, or
   `help(OCP.<Module>.<Class>)`, before the first call (a method that is not in
   the documentation does not exist, however plausible it looks).
@@ -134,7 +117,7 @@ check("valid", is_valid(shape))
 check("volume 5151.77 mm3 +-0.1%", math.isclose(volume(shape), 5151.77, rel_tol=1e-3), f"{volume(shape):.2f}")
 x0, y0, z0, x1, y1, z1 = bounds(shape)
 check("height 30 mm", math.isclose(z1 - z0, 30.0, abs_tol=1e-6), f"{z1 - z0:.4f}")
-check("bore is empty", not contains(TopoDS.Solid_s(shape), 0, 0, 15))
+check("bore is empty", not contains(TopoDS.Solid(shape), 0, 0, 15))
 
 sys.exit(0 if all(checks) else 1)
 ```

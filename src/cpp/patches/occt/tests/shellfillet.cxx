@@ -3,6 +3,11 @@
 // Each edge is the two-face edge whose midpoint is nearest to (x y z).  Writes
 // shellfillet-out.brep.  YP_PARAMS="tang tesp t2d tapp3d tolapp2d fleche" sets SetParams;
 // YP_FIX=1 runs ShapeFix_Face on every invalid face of the result first.
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "fixtures.hxx"
 #include <BRep_Builder.hxx>
 #include <BRepFilletAPI_MakeFillet.hxx>
@@ -11,7 +16,6 @@
 #include <ShapeFix_Face.hxx>
 #include <ShapeFix_Wire.hxx>
 #include <TopoDS_Iterator.hxx>
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <cstdio>
 #include <cstdlib>
 
@@ -20,7 +24,7 @@ int main(int argc, char** argv)
   BRep_Builder b;
   TopoDS_Shape s;
   BRepTools::Read(s, argv[1], b);
-  TopTools_IndexedDataMapOfShapeListOfShape ef;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef;
   TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, ef);
   BRepFilletAPI_MakeFillet f(s);
   if (const char* p = std::getenv("YP_PARAMS"))
@@ -68,7 +72,7 @@ int main(int argc, char** argv)
     TopoDS_Shape out = f.Shape();
     if (std::getenv("YP_FIX"))
     {
-      Handle(ShapeBuild_ReShape) rs = new ShapeBuild_ReShape();
+      occ::handle<ShapeBuild_ReShape> rs = new ShapeBuild_ReShape();
       for (TopExp_Explorer ex(out, TopAbs_FACE); ex.More(); ex.Next())
         if (!BRepCheck_Analyzer(ex.Current()).IsValid())
         {
@@ -87,13 +91,13 @@ int main(int argc, char** argv)
     }
     BRepTools::Write(out, "shellfillet-out.brep");
     // the standard algorithm's history on this input
-    TopTools_IndexedMapOfShape outFaces;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> outFaces;
     TopExp::MapShapes(f.Shape(), TopAbs_FACE, outFaces);
     int k = 0;
     for (TopExp_Explorer ex(s, TopAbs_FACE); ex.More(); ex.Next())
     {
       int in = 0;
-      for (TopTools_ListOfShape::Iterator it(f.Modified(ex.Current())); it.More(); it.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator it(f.Modified(ex.Current())); it.More(); it.Next())
         in += outFaces.Contains(it.Value());
       std::printf("face %d: modified %d (in result %d) deleted %d kept %d\n", ++k, f.Modified(ex.Current()).Extent(), in,
                   (int)f.IsDeleted(ex.Current()), (int)outFaces.Contains(ex.Current()));
@@ -104,7 +108,7 @@ int main(int argc, char** argv)
   }
   catch (Standard_Failure& e)
   {
-    std::printf("throw %s\n", e.GetMessageString());
+    std::printf("throw %s\n", e.what());
     return 1;
   }
   return 0;

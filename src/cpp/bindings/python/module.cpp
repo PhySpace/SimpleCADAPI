@@ -3,8 +3,23 @@
 #include "scad/core/error.hpp"
 #include "scad/reactive/tag_view.hpp"
 
+#ifdef _WIN32
+#include <OSD_ThreadPool.hxx>
+#endif
+
 PYBIND11_MODULE(_native, m, py::mod_gil_not_used()) {
   m.doc() = "SimpleCADAPI on OpenCASCADE, implemented in C++ (pybind11).";
+#ifdef _WIN32
+  // Windows stops worker threads before unloading the extension. Join OCCT's
+  // workers at interpreter shutdown while they can still service the wakeup.
+  py::module_::import("atexit").attr("register")(py::cpp_function([] {
+    const auto& pool = OSD_ThreadPool::DefaultPool(1);
+    if (pool->HasThreads() && !pool->IsInUse()) {
+      pool->Init(1);
+      pool->SetNbDefaultThreadsToLaunch(1);
+    }
+  }));
+#endif
   scad::set_error_module_name("simplecadapi._cpp");
   scad::pybind::register_exceptions(m);
   scad::reactive::install_tag_view();  // tags of recorded values are read through their recorded history

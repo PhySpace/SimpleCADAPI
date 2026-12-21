@@ -36,8 +36,8 @@ public:
      * @param ProfileIntersectionParms Intersection parameters on the profiles with the guides
      * @param GuideIntersectionParms   Intersection parameters on the guides with the profiles
      */
-    CurveNetworkSorter(const std::vector<Handle(Geom_Curve)>& profiles,
-                            const std::vector<Handle(Geom_Curve)>& guides,
+    CurveNetworkSorter(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                            const std::vector<occ::handle<Geom_Curve>>& guides,
                             const math_Matrix& ProfileIntersectionParms,
                             const math_Matrix& GuideIntersectionParms);
 
@@ -128,8 +128,8 @@ private:
     void reverseProfile(size_t profileIdx);
     void reverseGuide(size_t guideIdx);
 
-    std::vector<Handle(Geom_Curve)> m_profiles;
-    std::vector<Handle(Geom_Curve)> m_guides;
+    std::vector<occ::handle<Geom_Curve>> m_profiles;
+    std::vector<occ::handle<Geom_Curve>> m_guides;
     math_Matrix m_parmsIntersProfiles;
     math_Matrix m_parmsIntersGuides;
 

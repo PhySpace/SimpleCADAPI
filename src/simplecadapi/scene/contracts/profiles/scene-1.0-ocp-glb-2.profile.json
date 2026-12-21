@@ -1,14 +1,14 @@
 {
   "profile_id": "scene-1.0-ocp-glb-2",
   "profile_kind": "render_asset",
-  "pseudocode_hash": "sha256:8d13fa787d3c705627e9da92d45ed46bd18afc6dbd6daaef6da5fe0e31d5d339",
+  "pseudocode_hash": "sha256:986c8c55e428b046e6264f10d91eb8a86594c71e0ab136691b5ea739cdb1c787",
   "pseudocode_uri": "pseudocode/scene-1.0-ocp-glb-2.md",
   "rules": {
     "implementation_status": {
         "phase": "phase_b_implemented",
         "scene_compiler": "simplecadapi.scene.compiler",
         "grounding_modules": ["simplecadapi.kernel.ocp_mesh", "simplecadapi.scene.glb", "simplecadapi.scene.render_mesh"],
-      "required_ocp_binding": "cadquery-ocp>=7.9.3.1",
+      "required_ocp_binding": "simplecadapi._cpp.occt==8.0.2",
         "target_delta_from_current_helper": "scene compiler uses deterministic serial meshing and tangential edge deflection"
     },
     "toolchain_descriptor": {

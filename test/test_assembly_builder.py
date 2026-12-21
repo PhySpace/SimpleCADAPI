@@ -21,7 +21,7 @@ from simplecadapi.artifacts.feature_graph import (
 
 GENERATOR = {
     "simplecadapi_version": "2.0.4b1",
-    "ocp_version": "7.9.3.1",
+    "ocp_version": "8.0.2",
     "python_abi": "cp313",
     "platform_tag": "darwin-arm64",
     "semantic_registry_version": "simplecad-operations-2.0",

@@ -1,15 +1,8 @@
-"""The ``.wrapped`` view of a native shape.
+"""The SDK exposes its own OCCT 8.0.2 shape through .wrapped by default.
 
-``shape.wrapped`` is the OpenCASCADE shape a native shape stands for, and which OpenCASCADE that is depends on what is
-installed.  With OCP importable (the ``verify`` extra) it is an **OCP** ``TopoDS_Shape``: the object every OCCT reference,
-CadQuery and an agent's habits expect, so ``BRepGProp.VolumeProperties_s(solid.wrapped, props)`` works as written.  It is a
-copy made through OpenCASCADE's binary format (milliseconds for a part): changing it does not change the SDK shape.
-Without OCP it is the OCCT shape of ``simplecadapi._cpp.occt`` (the same OpenCASCADE the SDK computes with, nothing
-copied), which is what the SDK's own Python layers (inspect, drawings, scene meshing) work on: they take
-``shape._native_wrapped``, which is always that one.
-
-``SCA_WRAPPED=native`` or ``SCA_WRAPPED=ocp`` chooses.  The SDK functions that take a raw shape (the ``inspect.brep``
-queries, the STEP export) accept either; ``from_occt`` is the way back for a shape made with either.
+External verification scripts can request an OCP 8 copy with verify.to_ocp
+or SCA_WRAPPED=ocp. The SDK always uses _native_wrapped internally. The
+binary transfer preserves geometry and leaves tracking data on the SDK side.
 """
 
 from __future__ import annotations
@@ -20,30 +13,25 @@ import os
 from typing import Any, Callable
 
 _SHAPE_CLASSES: tuple[Any, ...] = ()
-_ocp_present: bool | None = None
 
 
 def ocp_available() -> bool:
-    """Whether OCP can be imported (looked up once)."""
+    """Return whether the external OCP 8 verifier can be imported."""
+    try:
+        import OCP
+    except ImportError:
+        return False
+    return getattr(OCP, "__version__", "").split(".")[0] == "8"
 
-    global _ocp_present
-    if _ocp_present is None:
-        try:
-            import OCP  # noqa: F401
-        except ImportError:
-            _ocp_present = False
-        else:
-            _ocp_present = True
-    return _ocp_present
+
+def require_ocp() -> None:
+    if not ocp_available():
+        raise ImportError('External verification requires OCP 8 and Python 3.11+. Install "simplecadapi[verify]".')
 
 
 def wrapped_mode() -> str:
-    """``"ocp"`` or ``"native"``: what ``.wrapped`` returns now (``SCA_WRAPPED`` first, else OCP when it is installed)."""
-
-    forced = os.environ.get("SCA_WRAPPED", "").strip().lower()
-    if forced in ("native", "ocp"):
-        return forced
-    return "ocp" if ocp_available() else "native"
+    """Select an external verifier copy only on explicit request."""
+    return "ocp" if os.environ.get("SCA_WRAPPED", "").strip().lower() == "ocp" else "native"
 
 
 def is_ocp_shape(value: Any) -> bool:
@@ -55,6 +43,7 @@ def is_ocp_shape(value: Any) -> bool:
 def ocp_to_native(shape: Any) -> Any:
     """The SDK shape of an OCP shape (a copy, through BinTools)."""
 
+    require_ocp()
     from OCP.BinTools import BinTools
 
     import simplecadapi._cpp as n
@@ -121,6 +110,7 @@ def accepting_ocp(namespace: dict[str, Any], names: Any = None, *, reexported: b
 def native_to_ocp(shape: Any) -> Any:
     """The OCP ``TopoDS_Shape`` of an SDK shape (a copy, through BinTools)."""
 
+    require_ocp()
     from OCP.BinTools import BinTools
     from OCP.TopoDS import TopoDS_Shape
 
@@ -145,14 +135,14 @@ def _concrete(shape: Any) -> Any:
     from OCP.TopoDS import TopoDS
 
     casts = {
-        kind.TopAbs_COMPOUND: TopoDS.Compound_s,
-        kind.TopAbs_COMPSOLID: TopoDS.CompSolid_s,
-        kind.TopAbs_SOLID: TopoDS.Solid_s,
-        kind.TopAbs_SHELL: TopoDS.Shell_s,
-        kind.TopAbs_FACE: TopoDS.Face_s,
-        kind.TopAbs_WIRE: TopoDS.Wire_s,
-        kind.TopAbs_EDGE: TopoDS.Edge_s,
-        kind.TopAbs_VERTEX: TopoDS.Vertex_s,
+        kind.TopAbs_COMPOUND: TopoDS.Compound,
+        kind.TopAbs_COMPSOLID: TopoDS.CompSolid,
+        kind.TopAbs_SOLID: TopoDS.Solid,
+        kind.TopAbs_SHELL: TopoDS.Shell,
+        kind.TopAbs_FACE: TopoDS.Face,
+        kind.TopAbs_WIRE: TopoDS.Wire,
+        kind.TopAbs_EDGE: TopoDS.Edge,
+        kind.TopAbs_VERTEX: TopoDS.Vertex,
     }
     cast = casts.get(shape.ShapeType())
     return cast(shape) if cast is not None else shape
@@ -180,8 +170,7 @@ def install(nat: Any) -> None:
             return _native.fget(self)
 
         wrapped.__doc__ = (
-            "The OpenCASCADE shape of this shape: an OCP ``TopoDS_Shape`` (a copy) when OCP is installed, else the "
-            "OCCT shape of ``simplecadapi._cpp.occt``. See simplecadapi._glue.bridge."
+            "The SDK's native OCCT shape. Set SCA_WRAPPED=ocp to request an external OCP 8 copy."
         )
         cls.wrapped = property(wrapped)
     _SHAPE_CLASSES = tuple(classes)

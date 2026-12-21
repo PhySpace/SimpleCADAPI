@@ -22,10 +22,10 @@
 
 namespace scad::surface::detail {
 
-Handle(Geom_Curve) network_curve_of(const TopoDS_Edge& edge) {
+occ::handle<Geom_Curve> network_curve_of(const TopoDS_Edge& edge) {
   const BRepAdaptor_Curve adaptor(edge);
   double first = 0.0, last = 0.0;
-  Handle(Geom_Curve) curve = BRep_Tool::Curve(edge, first, last);
+  occ::handle<Geom_Curve> curve = BRep_Tool::Curve(edge, first, last);
   if (curve.IsNull())
     throw ValueError("Gordon network edges must carry a 3D curve");
 
@@ -43,10 +43,10 @@ Handle(Geom_Curve) network_curve_of(const TopoDS_Edge& edge) {
 #ifdef SCAD_WITH_GORDON
 namespace {
 
-bool is_conic(const Handle(Geom_Curve) & curve) {
+bool is_conic(const occ::handle<Geom_Curve>& curve) {
   if (curve->IsKind(STANDARD_TYPE(Geom_Conic)))
     return true;
-  if (const Handle(Geom_TrimmedCurve) trimmed = Handle(Geom_TrimmedCurve)::DownCast(curve))
+  if (const occ::handle<Geom_TrimmedCurve> trimmed = occ::handle<Geom_TrimmedCurve>::DownCast(curve))
     return trimmed->BasisCurve()->IsKind(STANDARD_TYPE(Geom_Conic));
   return false;
 }
@@ -54,9 +54,9 @@ bool is_conic(const Handle(Geom_Curve) & curve) {
 // BSplineAlgorithms.to_bsplines of ocp_gordon: B-splines are copied; circles and ellipses are
 // approximated by a C2 non-rational spline (an exact rational one would defeat the exactness
 // guard of the network reparametrization); everything else converts exactly.
-Handle(Geom_BSplineCurve) as_bspline(const Handle(Geom_Curve) & curve) {
-  if (const Handle(Geom_BSplineCurve) spline = Handle(Geom_BSplineCurve)::DownCast(curve))
-    return Handle(Geom_BSplineCurve)::DownCast(spline->Copy());
+occ::handle<Geom_BSplineCurve> as_bspline(const occ::handle<Geom_Curve>& curve) {
+  if (const occ::handle<Geom_BSplineCurve> spline = occ::handle<Geom_BSplineCurve>::DownCast(curve))
+    return occ::handle<Geom_BSplineCurve>::DownCast(spline->Copy());
 
   if (is_conic(curve)) {
     const gp_Pnt start = curve->Value(curve->FirstParameter());
@@ -73,8 +73,8 @@ Handle(Geom_BSplineCurve) as_bspline(const Handle(Geom_Curve) & curve) {
   return GeomConvert::CurveToBSplineCurve(curve);
 }
 
-std::vector<Handle(Geom_BSplineCurve)> as_bsplines(const std::vector<Handle(Geom_Curve)>& curves) {
-  std::vector<Handle(Geom_BSplineCurve)> out;
+std::vector<occ::handle<Geom_BSplineCurve>> as_bsplines(const std::vector<occ::handle<Geom_Curve>>& curves) {
+  std::vector<occ::handle<Geom_BSplineCurve>> out;
   out.reserve(curves.size());
   for (const auto& curve : curves)
     out.push_back(as_bspline(curve));
@@ -83,13 +83,14 @@ std::vector<Handle(Geom_BSplineCurve)> as_bsplines(const std::vector<Handle(Geom
 
 }  // namespace
 
-Handle(Geom_BSplineSurface) interpolate_curve_network(const std::vector<Handle(Geom_Curve)>& profiles,
-                                                      const std::vector<Handle(Geom_Curve)>& guides, double tolerance) {
+occ::handle<Geom_BSplineSurface> interpolate_curve_network(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                                                           const std::vector<occ::handle<Geom_Curve>>& guides,
+                                                           double tolerance) {
   return occ_gordon::interpolate_curve_network(as_bsplines(profiles), as_bsplines(guides), tolerance);
 }
 #else
-Handle(Geom_BSplineSurface)
-    interpolate_curve_network(const std::vector<Handle(Geom_Curve)>&, const std::vector<Handle(Geom_Curve)>&, double) {
+occ::handle<Geom_BSplineSurface> interpolate_curve_network(const std::vector<occ::handle<Geom_Curve>>&,
+                                                           const std::vector<occ::handle<Geom_Curve>>&, double) {
   throw NotImplementedError(
       "this build of simplecadapi._cpp was configured with SCAD_WITH_GORDON=OFF and cannot interpolate curve networks");
 }

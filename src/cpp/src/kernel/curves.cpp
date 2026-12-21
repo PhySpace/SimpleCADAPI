@@ -1,3 +1,5 @@
+#include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
 #include "scad/kernel/curves.hpp"
 
 #include <BRepBuilderAPI_MakeEdge.hxx>
@@ -17,10 +19,6 @@
 #include <Geom2d_Line.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_CylindricalSurface.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColgp_Array1OfPnt.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 #include <gp_Circ.hxx>
@@ -96,22 +94,22 @@ TopoDS_Edge make_bspline_edge(const BSplineSpec& spec) {
     const auto knots_n = static_cast<int>(spec.knots.size());
     const auto mults_n = static_cast<int>(spec.multiplicities.size());
 
-    TColgp_Array1OfPnt poles(1, poles_n);
+    NCollection_Array1<gp_Pnt> poles(1, poles_n);
     for (int i = 0; i < poles_n; ++i)
       poles.SetValue(i + 1, to_pnt(spec.control_points[static_cast<std::size_t>(i)]));
-    TColStd_Array1OfReal knots(1, knots_n);
+    NCollection_Array1<double> knots(1, knots_n);
     for (int i = 0; i < knots_n; ++i)
       knots.SetValue(i + 1, spec.knots[static_cast<std::size_t>(i)]);
-    TColStd_Array1OfInteger mults(1, mults_n);
+    NCollection_Array1<int> mults(1, mults_n);
     for (int i = 0; i < mults_n; ++i)
       mults.SetValue(i + 1, spec.multiplicities[static_cast<std::size_t>(i)]);
 
-    opencascade::handle<Geom_BSplineCurve> curve;
+    occ::handle<Geom_BSplineCurve> curve;
     if (spec.weights.empty()) {
       curve = new Geom_BSplineCurve(poles, knots, mults, spec.degree, spec.periodic);
     } else {
       const auto weights_n = static_cast<int>(spec.weights.size());
-      TColStd_Array1OfReal weights(1, weights_n);
+      NCollection_Array1<double> weights(1, weights_n);
       for (int i = 0; i < weights_n; ++i)
         weights.SetValue(i + 1, spec.weights[static_cast<std::size_t>(i)]);
       curve = new Geom_BSplineCurve(poles, weights, knots, mults, spec.degree, spec.periodic);
@@ -123,7 +121,7 @@ TopoDS_Edge make_bspline_edge(const BSplineSpec& spec) {
 TopoDS_Edge make_interpolated_bspline_edge(const std::vector<Vec3>& points, bool periodic, double tolerance) {
   return occt_guard([&] {
     const auto n = static_cast<int>(points.size());
-    opencascade::handle<TColgp_HArray1OfPnt> through = new TColgp_HArray1OfPnt(1, n);
+    occ::handle<NCollection_HArray1<gp_Pnt>> through = new NCollection_HArray1<gp_Pnt>(1, n);
     for (int i = 0; i < n; ++i)
       through->SetValue(i + 1, to_pnt(points[static_cast<std::size_t>(i)]));
 
@@ -239,13 +237,13 @@ TopoDS_Wire make_helix_wire(double pitch, double height, double radius, const Ve
   if (pitch == 0.0)
     throw ValueError("helix pitch must be non-zero");
   return occt_guard([&] {
-    const opencascade::handle<Geom_Surface> surface =
+    const occ::handle<Geom_Surface> surface =
         new Geom_CylindricalSurface(frame_axes(center, direction, x_direction), radius);
 
     // A right-handed helix advances counter-clockwise (positive u) as it climbs;
     // negating the u component mirrors the winding without changing the ascent.
     const double u_step = handedness == "Right" ? 2.0 * kPi : -2.0 * kPi;
-    const opencascade::handle<Geom2d_Line> line = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(u_step, pitch));
+    const occ::handle<Geom2d_Line> line = new Geom2d_Line(gp_Pnt2d(0.0, 0.0), gp_Dir2d(u_step, pitch));
     const double turns = height / pitch;
     const gp_Pnt2d start = line->Value(0.0);
     const gp_Pnt2d stop = line->Value(turns * std::sqrt((2.0 * kPi) * (2.0 * kPi) + pitch * pitch));

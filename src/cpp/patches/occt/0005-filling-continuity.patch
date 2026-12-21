@@ -1,0 +1,89 @@
+diff --git a/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx b/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx
+--- a/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx
++++ b/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx
+@@ -29,1 +29,2 @@
+ #include <BRepLib.hxx>
++#include <BRepLib_CheckCurveOnSurface.hxx>
+@@ -55,1 +56,2 @@
+ #include <TopExp.hxx>
++#include <TopExp_Explorer.hxx>
+@@ -61,6 +63,14 @@
+ #include <TopoDS_Wire.hxx>
+ #include <Geom_Surface.hxx>
++#include <cmath>
+-
++
++// GeomPlate takes the derivative order. The GeomAbs_G2 enumerator is 3
++// because GeomAbs_C1 comes between G1 and G2.
++static int PlateOrder(const GeomAbs_Shape theOrder)
++{
++  return theOrder == GeomAbs_G2 ? 2 : static_cast<int>(theOrder);
++}
++
+ static gp_Vec MakeFinVec(const TopoDS_Wire& aWire, const TopoDS_Vertex& aVertex)
+ {
+   TopoDS_Vertex          Vfirst, Vlast, Origin;
+@@ -289,7 +299,7 @@
+     new GeomPlate_PointConstraint(U,
+                                   V,
+                                   BRep_Tool::Surface(HSurf->Face()),
+-                                  Order,
++                                  PlateOrder(Order),
+                                   myTol3d,
+                                   myTolAng,
+                                   myTolCurv);
+@@ -305,7 +315,7 @@
+ {
+   TopoDS_Edge   CurEdge;
+   TopoDS_Face   CurFace;
+-  GeomAbs_Shape CurOrder;
++  int         CurOrder;
+-
++
+   occ::handle<GeomPlate_CurveConstraint> Constr;
+   int                                    i;
+@@ -313,11 +323,11 @@
+   {
+     CurEdge  = SeqOfConstraints(i).myEdge;
+     CurFace  = SeqOfConstraints(i).myFace;
+-    CurOrder = SeqOfConstraints(i).myOrder;
++    CurOrder = PlateOrder(SeqOfConstraints(i).myOrder);
+-
++
+     if (CurFace.IsNull())
+     {
+-      if (CurOrder == GeomAbs_C0)
++      if (CurOrder == 0)
+       {
+         occ::handle<BRepAdaptor_Curve> HCurve = new BRepAdaptor_Curve();
+         HCurve->Initialize(CurEdge);
+@@ -777,1 +787,29 @@
+   myFace = BRepLib_MakeFace(Surface, FinalWire);
++
++  // dmax describes the plate before its B-spline approximation. SameParameter
++  // samples the finished trim and can miss a peak between its sample points.
++  // Measure the final curve-on-surface on each new edge. No input edge or
++  // vertex is reused in this face.
++  for (TopExp_Explorer anIt(myFace, TopAbs_EDGE); anIt.More(); anIt.Next())
++  {
++    const TopoDS_Edge& anEdge = TopoDS::Edge(anIt.Current());
++    if (BRep_Tool::Degenerated(anEdge) || !BRep_Tool::SameParameter(anEdge))
++    {
++      continue;
++    }
++    BRepLib_CheckCurveOnSurface aCheck(anEdge, myFace);
++    aCheck.Perform();
++    if (!aCheck.IsDone() || !std::isfinite(aCheck.MaxDistance()))
++    {
++      myFace.Nullify();
++      myIsDone = false;
++      return;
++    }
++    // Use the same numerical margin as BRepLib_ValidateEdge::UpdateTolerance.
++    const double aRequired = aCheck.MaxDistance() * 1.00001;
++    if (aRequired > BRep_Tool::Tolerance(anEdge))
++    {
++      BB.UpdateEdge(anEdge, aRequired);
++    }
++  }
++  BRepLib::UpdateTolerances(myFace);

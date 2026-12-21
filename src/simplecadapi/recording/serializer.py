@@ -498,6 +498,8 @@ PUBLIC_API_COVERAGE: Dict[str, Dict[str, str]] = {
     },
     "fillet_rsolid": {"status": "replayable", "op": "make_fillet_rsolid"},
     "chamfer_rsolid": {"status": "replayable", "op": "make_chamfer_rsolid"},
+    "open_shell_rshell": {"status": "replayable", "op": "open_shell_rshell"},
+    "defeature_rsolid": {"status": "replayable", "op": "defeature_rsolid"},
     "shell_rsolid": {"status": "replayable", "op": "make_shell_rsolid"},
     "make_bezier_surface_rface": {
         "status": "replayable",
@@ -512,6 +514,8 @@ PUBLIC_API_COVERAGE: Dict[str, Dict[str, str]] = {
         "status": "replayable",
         "op": "make_gordon_surface_rface",
     },
+    "make_face_blend_rface": {"status": "replayable", "op": "make_face_blend_rface"},
+    "make_patch_from_hole_rface": {"status": "replayable", "op": "make_patch_from_hole_rface"},
     "make_surface_patch_rface": {
         "status": "replayable",
         "op": "make_surface_patch_rface",
@@ -539,6 +543,10 @@ PUBLIC_API_COVERAGE: Dict[str, Dict[str, str]] = {
     "inspect_curve_rcurvedata": {
         "status": "diagnostic",
         "reason": "Reads the NURBS data of an edge for inspection only; an edit that uses it is the recorded node.",
+    },
+    "inspect_surface_join_rcontinuity": {
+        "status": "diagnostic",
+        "reason": "Samples trimmed boundary geometry on two faces without modifying the model.",
     },
     "inspect_surface_rsurfacedata": {
         "status": "diagnostic",
@@ -716,11 +724,15 @@ CANONICAL_CORE_OP_SET: Tuple[str, ...] = (
     "make_fillet_rsolid",
     "make_chamfer_rsolid",
     "make_shell_rsolid",
+    "open_shell_rshell",
+    "defeature_rsolid",
     "make_bezier_surface_rface",
     "make_cylindrical_surface_rface",
     "fit_point_grid_rface",
     "make_ruled_surface_rface",
     "make_gordon_surface_rface",
+    "make_face_blend_rface",
+    "make_patch_from_hole_rface",
     "make_surface_patch_rface",
     "trim_surface_rface",
     "convert_to_bspline_redge",
@@ -4041,6 +4053,42 @@ def _execute_graph(
                         _store_outputs(node, result)
                         continue
 
+                    if op_name == "make_patch_from_hole_rface":
+                        ordered = _ordered_input_shapes(ctx, graph, outputs, node, params)
+                        if len(ordered) != 2 or not isinstance(ordered[0], Face) or not isinstance(ordered[1], Edge):
+                            ctx.fail(f"Graph node '{node.node_id}' requires a support Face and rim Edge")
+                        result = ops.make_patch_from_hole_rface(*ordered, tag_prefix=params.get("tag_prefix"))
+                        _store_outputs(node, result)
+                        continue
+
+                    if op_name == "make_face_blend_rface":
+                        ctx.require_params(node.node_id, op_name, params, ("first", "second", "tension", "tolerance"))
+                        ordered = _ordered_input_shapes(ctx, graph, outputs, node, params)
+                        sides = []
+                        cursor = 0
+                        for side in ("first", "second"):
+                            item = params[side]
+                            if cursor >= len(ordered) or not isinstance(ordered[cursor], Edge):
+                                ctx.fail(f"Graph node '{node.node_id}' requires an Edge for {side}")
+                            edge = ordered[cursor]
+                            cursor += 1
+                            support = None
+                            if item["has_support"]:
+                                if cursor >= len(ordered) or not isinstance(ordered[cursor], Face):
+                                    ctx.fail(f"Graph node '{node.node_id}' requires a Face for {side}")
+                                support = ordered[cursor]
+                                cursor += 1
+                            sides.append(ops.SurfaceBoundary(edge, item["continuity"], support))
+                        if cursor != len(ordered):
+                            ctx.fail(f"Graph node '{node.node_id}' has unexpected extra blend inputs")
+                        result = ops.make_face_blend_rface(
+                            *sides, tension=params["tension"], reverse=params.get("reverse"),
+                            tolerance=params["tolerance"], angular_tolerance=params.get("angular_tolerance", 1e-4),
+                            curvature_tolerance=params.get("curvature_tolerance", 1e-4), tag_prefix=params.get("tag_prefix")
+                        )
+                        _store_outputs(node, result)
+                        continue
+
                     if op_name == "make_surface_patch_rface":
                         ctx.require_params(
                             node.node_id,
@@ -4113,13 +4161,21 @@ def _execute_graph(
                             ctx.fail(
                                 f"Graph node '{node.node_id}' ({op_name}) settings must be an object"
                             )
+                        # The recorder stores the plate defaults for both strategies.
+                        # GraphPatch owns its fit and rejects explicit plate settings.
+                        graph_patch = params.get("strategy_graph_patch", False)
+                        if not isinstance(graph_patch, bool):
+                            ctx.fail(f"Graph node '{node.node_id}' strategy_graph_patch must be a boolean")
+                        settings = ops.SurfaceFillingSettings(**settings_payload)
+                        if graph_patch and settings.as_dict() != ops.SurfaceFillingSettings().as_dict():
+                            ctx.fail(f"Graph node '{node.node_id}' GraphPatch cannot use custom filling settings")
                         result = ops.make_surface_patch_rface(
                             cast(Sequence[ops.SurfaceBoundary], boundaries),
                             points=cast(Sequence[Sequence[float]], params["points"]),
-                            settings=ops.SurfaceFillingSettings(**settings_payload),
+                            settings=None if graph_patch else settings,
                             holes=cast(Sequence[Wire], holes),
                             tag_prefix=cast(Optional[str], params.get("tag_prefix")),
-                            strategy_graph_patch=bool(params.get("strategy_graph_patch", False)),
+                            strategy_graph_patch=graph_patch,
                         )
                         _store_outputs(node, result)
                         continue
@@ -4787,6 +4843,7 @@ def _execute_graph(
                                 solid,
                                 edges,
                                 params["radius"],
+                                end_radius=params.get("end_radius"),
                                 strategy_auto_y_patch=bool(params.get("strategy_auto_y_patch", False)),
                             )
                             _store_outputs(node, result)
@@ -4824,13 +4881,11 @@ def _execute_graph(
                             _store_outputs(node, result)
                         continue
 
-                    if op_name == "make_shell_rsolid":
-                        ctx.require_params(
-                            node.node_id,
-                            op_name,
-                            params,
-                            ("thickness", "removed_face_count"),
-                        )
+                    if op_name in {"make_shell_rsolid", "defeature_rsolid", "open_shell_rshell"}:
+                        required = ("removed_face_count",)
+                        if op_name == "make_shell_rsolid":
+                            required += ("thickness",)
+                        ctx.require_params(node.node_id, op_name, params, required)
                         input_outputs = _input_outputs(ctx, outputs, node, 0)
                         if input_outputs:
                             solid = cast(Solid, input_outputs[0])
@@ -4850,7 +4905,12 @@ def _execute_graph(
                                 ctx.fail(
                                     f"Graph node '{node.node_id}' ({op_name}) expected {expected} selected face(s), got {len(faces)}"
                                 )
-                            result = ops.shell_rsolid(solid, faces, params["thickness"])
+                            if op_name == "make_shell_rsolid":
+                                result = ops.shell_rsolid(solid, faces, params["thickness"])
+                            elif op_name == "defeature_rsolid":
+                                result = ops.defeature_rsolid(solid, faces)
+                            else:
+                                result = ops.open_shell_rshell(solid, faces)
                             _store_outputs(node, result)
                         continue
 

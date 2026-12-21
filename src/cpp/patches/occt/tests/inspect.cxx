@@ -1,6 +1,9 @@
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "fixtures.hxx"
 #include <BRep_Builder.hxx>
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <cstdlib>
 void dump(const char* tag, int nf, const TopoDS_Edge& e)
@@ -16,7 +19,7 @@ int main(int argc, char** argv)
   BRep_Builder b;
   TopoDS_Shape s;
   BRepTools::Read(s, argv[1], b);
-  TopTools_IndexedDataMapOfShapeListOfShape ef;
+  NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef;
   TopExp::MapShapesAndAncestors(s, TopAbs_EDGE, TopAbs_FACE, ef);
   std::printf("faces %d\n", count(s, TopAbs_FACE));
   int k = 0;
@@ -30,7 +33,7 @@ int main(int argc, char** argv)
         const TopoDS_Edge edge = TopoDS::Edge(e.Current());
         dump("  in-face", ef.FindFromKey(edge).Extent(), edge);
         double f, l; // the pcurve in this face, in wire orientation
-        Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(edge, TopoDS::Face(ex.Current()), f, l);
+        occ::handle<Geom2d_Curve> pc = BRep_Tool::CurveOnSurface(edge, TopoDS::Face(ex.Current()), f, l);
         if (!pc.IsNull())
         {
           gp_Pnt2d a = pc->Value(edge.Orientation() == TopAbs_REVERSED ? l : f);

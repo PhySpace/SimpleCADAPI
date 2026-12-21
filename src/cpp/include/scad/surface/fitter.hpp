@@ -45,7 +45,7 @@ struct FillingProblem {
   std::vector<FillingBoundary> boundaries;
   std::vector<Vec3> points;  // extra points the surface must pass through (global frame)
   SurfaceFillingSettings settings;
-  // Graph patch (kernel patch set fillet-robustness-4, BRepOffsetAPI_GraphPatch): the boundaries
+  // Graph patch (BRepOffsetAPI_GraphPatch): the boundaries
   // are one ordered closed loop, each edge an edge of its support face; a degree-8 variational
   // patch meets every support in its order 0/1/2 (C0/G1/G2) and is trimmed by the projected
   // boundary: exactly where a degree-8 graph can, otherwise (curved supports) within the
@@ -60,15 +60,16 @@ class SurfaceFitter {
 
   // A B-spline surface through (or within tolerance of) a rectangular point grid.
   // Throws when the fit does not converge.
-  virtual Handle(Geom_BSplineSurface) fit_point_grid(const PointGrid& points, const GridFit& options) const = 0;
+  virtual occ::handle<Geom_BSplineSurface> fit_point_grid(const PointGrid& points, const GridFit& options) const = 0;
 
   // A bounded face spanning the boundaries; the result is exactly one face.
   virtual TopoDS_Face fill(const FillingProblem& problem) const = 0;
 
   // The Gordon interpolation of a curve network: `profiles` run in u, `guides` in v, and
   // every profile must meet every guide within `tolerance`.
-  virtual Handle(Geom_BSplineSurface) gordon(const std::vector<Handle(Geom_Curve)>& profiles,
-                                             const std::vector<Handle(Geom_Curve)>& guides, double tolerance) const = 0;
+  virtual occ::handle<Geom_BSplineSurface> gordon(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                                                  const std::vector<occ::handle<Geom_Curve>>& guides,
+                                                  double tolerance) const = 0;
 };
 
 // The provider in use; the OpenCASCADE one unless replaced.

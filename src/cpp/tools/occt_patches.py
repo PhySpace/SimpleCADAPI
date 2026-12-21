@@ -34,13 +34,30 @@ def append_line(path: Path, line: str) -> None:
         path.write_text(text.rstrip('\n') + '\n' + line + '\n', encoding='utf8')
 
 
+def append_cmake_items(path: Path, variable: str, items: list[str]) -> None:
+    text = path.read_text(encoding="utf8")
+    block = re.search(rf"(?m)^set\({re.escape(variable)}\s+([^)]*)\)", text)
+    if block is None:
+        raise RuntimeError(f"Missing {variable} in {path}")
+    missing = [item for item in items if item not in block[1].split()]
+    if missing:
+        pos = block.end(1)
+        path.write_bytes((text[:pos] + "".join(f"  {item}\n" for item in missing) + text[pos:]).encode())
+
+
 def install_overlay(source: Path) -> None:
     apply(source)
+    root = source / 'src/ModelingAlgorithms'
+    toolkits = {'BRepFilletAPI': 'TKFillet', 'BRepOffsetAPI': 'TKOffset'}
     for path in sorted((PATCH_DIR / 'overlay').glob('*.*')):
-        package = source / 'src' / path.name.split('_')[0]
-        (package / path.name).write_bytes(path.read_bytes())
-        append_line(package / 'FILES', path.name)
-    append_line(source / 'src/TKFillet/EXTERNLIB', 'TKPrim')
+        name = path.name.split('_')[0]
+        package = root / toolkits[name] / name
+        target = package / path.name
+        data = path.read_bytes()
+        if not target.is_file() or target.read_bytes() != data:
+            target.write_bytes(data)
+        append_cmake_items(package / 'FILES.cmake', f'OCCT_{name}_FILES', [path.name])
+    append_cmake_items(root / 'TKFillet/EXTERNLIB.cmake', 'OCCT_TKFillet_EXTERNAL_LIBS', ['TKPrim'])
     append_line(source / 'adm/cmake/occt_toolkit.cmake', '''if(WIN32 AND NOT BUILD_SHARED_LIBS)
   target_compile_definitions(${PROJECT_NAME} INTERFACE OCCT_STATIC_BUILD OCCT_NO_PLUGINS _USE_MATH_DEFINES)
 endif()''')

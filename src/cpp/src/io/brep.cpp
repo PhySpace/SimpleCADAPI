@@ -67,7 +67,7 @@ TopoDS_Shape from_brep_bytes(std::string_view bytes, const BrepReadOptions& opti
   });
   if (shape.IsNull())
     throw ValueError("OpenCASCADE could not read a shape from the BREP bytes");
-  if (options.require_valid && !occt_guard([&] { return BRepCheck_Analyzer(shape).IsValid() == Standard_True; }))
+  if (options.require_valid && !occt_guard([&] { return BRepCheck_Analyzer(shape).IsValid() == true; }))
     throw ValueError("OpenCASCADE reports invalid topology in the BREP");
   return shape;
 }

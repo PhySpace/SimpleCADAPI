@@ -1,4 +1,8 @@
 // offset_rsolid, draft_rsolid, inset_face_rsolid (operators/features.py).
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <algorithm>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepFeat_SplitShape.hxx>
@@ -9,8 +13,6 @@
 #include <GeomAbs_JoinType.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Pln.hxx>
 
@@ -40,7 +42,7 @@ Solid offset_rsolid(const Solid& solid, const Scalar& amount, const FaceSelectio
 
   BRepTools_History history;
   const TopoDS_Shape built = occt_guard([&]() -> TopoDS_Shape {
-    TopTools_ListOfShape open;
+    NCollection_List<TopoDS_Shape> open;
     for (const Face& face : faces)
       open.Append(face.wrapped());
     BRepOffsetAPI_MakeThickSolid builder;
@@ -49,7 +51,7 @@ Solid offset_rsolid(const Solid& solid, const Scalar& amount, const FaceSelectio
     builder.Build();
     if (!builder.IsDone())
       throw ValueError("kernel could not offset the solid");
-    TopTools_ListOfShape input;
+    NCollection_List<TopoDS_Shape> input;
     input.Append(solid.wrapped());
     history = BRepTools_History(input, builder);
     return builder.Shape();
@@ -119,7 +121,7 @@ Solid draft_rsolid(const Solid& solid, const FaceSelection& faces_to_draft, cons
     builder.Build();
     if (!builder.IsDone())
       throw ValueError("kernel could not build the drafted solid");
-    TopTools_ListOfShape input;
+    NCollection_List<TopoDS_Shape> input;
     input.Append(solid.wrapped());
     history = BRepTools_History(input, builder);
     return builder.Shape();
@@ -213,23 +215,23 @@ Solid inset_face_rsolid(const Solid& solid, const FaceSelection& face, const Sca
     splitter.Build();
     if (!splitter.IsDone())
       throw ValueError("kernel could not imprint the inset loop on the face");
-    TopTools_ListOfShape input;
+    NCollection_List<TopoDS_Shape> input;
     input.Append(solid.wrapped());
     history = BRepTools_History(input, splitter);
     // the piece bounded by the offset loops alone is the inner face; a piece that keeps an edge of the face's own
     // outline is the ring
-    TopTools_IndexedMapOfShape outline;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> outline;
     TopExp::MapShapes(source, TopAbs_EDGE, outline);
-    TopTools_IndexedMapOfShape kept;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> kept;
     for (int i = 1; i <= outline.Extent(); ++i) {
-      const TopTools_ListOfShape& images = history.Modified(outline(i));
+      const NCollection_List<TopoDS_Shape>& images = history.Modified(outline(i));
       if (images.IsEmpty() && !history.IsRemoved(outline(i)))
         kept.Add(outline(i));
-      for (TopTools_ListIteratorOfListOfShape it(images); it.More(); it.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator it(images); it.More(); it.Next())
         kept.Add(it.Value());
     }
-    for (TopTools_ListIteratorOfListOfShape it(history.Modified(source)); it.More(); it.Next()) {
-      TopTools_IndexedMapOfShape edges;
+    for (NCollection_List<TopoDS_Shape>::Iterator it(history.Modified(source)); it.More(); it.Next()) {
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
       TopExp::MapShapes(it.Value(), TopAbs_EDGE, edges);
       bool touches = false;
       for (int i = 1; i <= edges.Extent() && !touches; ++i)

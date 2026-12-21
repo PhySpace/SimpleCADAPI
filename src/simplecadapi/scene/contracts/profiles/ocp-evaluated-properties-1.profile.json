@@ -1,14 +1,14 @@
 {
   "profile_id": "ocp-evaluated-properties-1",
   "profile_kind": "evaluated_properties",
-  "pseudocode_hash": "sha256:3d134fae3ea80d6d23772fccea761385e34e4b58dad5f2519375a6e52bf6d1ef",
+  "pseudocode_hash": "sha256:b537d3d97db1bf978a1343dd9de2dca71d63640a07b96d400ce772f796b65bbd",
   "pseudocode_uri": "pseudocode/ocp-evaluated-properties-1.md",
   "rules": {
     "implementation_status": {
       "phase": "phase_a_target_profile",
       "scene_compiler": "phase_b_not_implemented",
       "grounding_modules": ["simplecadapi.connector", "simplecadapi.kernel.ocp_properties", "simplecadapi.operations", "simplecadapi.placement", "simplecadapi.serializer"],
-      "required_ocp_binding": "cadquery-ocp>=7.9.3.1",
+      "required_ocp_binding": "simplecadapi._cpp.occt==8.0.2",
       "target_deltas_from_current_helpers": ["serializer resolver accepts score ties; this target requires a unique passing score", "product edge frame falls back to +X when endpoints are missing; this target requires a null frame"]
     },
     "shape_preparation": {

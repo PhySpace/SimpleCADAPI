@@ -1,0 +1,38 @@
+diff --git a/src/ModelingAlgorithms/TKTopAlgo/BRepBuilderAPI/BRepBuilderAPI_Sewing.cxx b/src/ModelingAlgorithms/TKTopAlgo/BRepBuilderAPI/BRepBuilderAPI_Sewing.cxx
+--- a/src/ModelingAlgorithms/TKTopAlgo/BRepBuilderAPI/BRepBuilderAPI_Sewing.cxx
++++ b/src/ModelingAlgorithms/TKTopAlgo/BRepBuilderAPI/BRepBuilderAPI_Sewing.cxx
+@@ -56,1 +56,3 @@
+ #include <BRepLib.hxx>
++#include <BRepLib_CheckCurveOnSurface.hxx>
++#include <cmath>
+@@ -1180,1 +1182,30 @@
++  // When the reference 3D curve comes from one side of a join, the
++  // SameParameter samples can miss the peak deviation on the other side.
++  // Verify a proposed reduction against both trims before the sewing limit
++  // is applied. Retain only the tolerance required by the new geometry.
++  const double anInputTol = std::max(BRep_Tool::Tolerance(edge1), BRep_Tool::Tolerance(edge2));
++  if (BRep_Tool::Tolerance(edge) < anInputTol && BRep_Tool::SameParameter(edge)
++      && !BRep_Tool::Degenerated(edge))
++  {
++    double aRequired = BRep_Tool::Tolerance(edge);
++    for (const auto* aFaces : {&listFacesFirst, &listFacesLast})
++    {
++      for (const TopoDS_Shape& aShape : *aFaces)
++      {
++        BRepLib_CheckCurveOnSurface aCheck(edge, TopoDS::Face(aShape));
++        aCheck.Perform();
++        if (!aCheck.IsDone() || !std::isfinite(aCheck.MaxDistance()))
++        {
++          return TopoDS_Edge();
++        }
++        aRequired = std::max(aRequired, aCheck.MaxDistance() * 1.00001);
++      }
++    }
++    if (aRequired > BRep_Tool::Tolerance(edge))
++    {
++      aBuilder.UpdateEdge(edge, aRequired);
++      BRepLib::UpdateTolerances(edge);
++    }
++  }
++
+   double tolEdge1 = BRep_Tool::Tolerance(edge);

@@ -1,3 +1,7 @@
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
@@ -177,7 +181,8 @@ bool Registry::contains(Kind kind, const TopoDS_Shape& shape) {
   return table.map.find(shape) > 0;
 }
 
-const TopTools_IndexedDataMapOfShapeListOfShape& Registry::ancestors(Kind child, Kind parent) {
+const NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>&
+Registry::ancestors(Kind child, Kind parent) {
   for (const auto& table : ancestor_tables_)
     if (table->child == child && table->parent == parent)
       return table->map;

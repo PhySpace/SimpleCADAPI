@@ -11,16 +11,15 @@
 #include <BRepLib.hxx>
 #include <BRepOffsetAPI_MakePipeShell.hxx>
 #include <BRepOffsetAPI_ThruSections.hxx>
-#include <GCE2d_MakeSegment.hxx>
 #include <GeomAbs_SurfaceType.hxx>
-#include <Geom_CylindricalSurface.hxx>
+#include <GeomEval_CircularHelixCurve.hxx>
+#include <Geom_Line.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <gp_Ax1.hxx>
-#include <gp_Ax3.hxx>
-#include <gp_Pnt2d.hxx>
+#include <gp_Ax2.hxx>
 #include <gp_Trsf.hxx>
 #include <gp_Vec.hxx>
 
@@ -222,22 +221,27 @@ void check_twisted_profile(const Face& profile, const TopoDS_Face& face, const V
   }
 }
 
-// The rotation law: a straight line on a cylinder around the axis, whose u runs through `twist_angle`
-// while v runs the length of the sweep.  Its 3D curve is built here because MakePipeShell needs one.
+// The auxiliary spine has constant pitch. Use the analytic 3D helix so its
+// section positions and derivatives do not depend on a fitted 3D curve.
 TopoDS_Wire make_twist_guide(const gp_Pnt& start, const gp_Dir& axis_dir, const gp_Dir& reference_dir,
                              double twist_angle, double distance, double guide_radius) {
-  const opencascade::handle<Geom_CylindricalSurface> cylinder =
-      new Geom_CylindricalSurface(gp_Ax3(start, axis_dir, reference_dir), guide_radius);
-  const GCE2d_MakeSegment guide_curve(gp_Pnt2d(0.0, 0.0), gp_Pnt2d(twist_angle * kPi / 180.0, distance));
-  BRepBuilderAPI_MakeEdge guide_edge_builder(guide_curve.Value(), cylinder);
+  BRepBuilderAPI_MakeEdge guide_edge_builder;
+  const double angle = twist_angle * kPi / 180.0;
+  if (angle == 0.0) {
+    const gp_Pnt first = start.Translated(gp_Vec(reference_dir) * guide_radius);
+    guide_edge_builder.Init(new Geom_Line(first, axis_dir), 0.0, distance);
+  } else {
+    const gp_Ax2 frame(start, angle < 0.0 ? axis_dir.Reversed() : axis_dir, reference_dir);
+    const occ::handle<Geom_Curve> guide =
+        new GeomEval_CircularHelixCurve(frame, guide_radius, 2.0 * kPi * distance / angle);
+    guide_edge_builder.Init(guide, 0.0, std::abs(angle));
+  }
   if (!guide_edge_builder.IsDone())
     throw ValueError("Twisted sweep failed to build its rotation guide");
   BRepBuilderAPI_MakeWire guide_builder(guide_edge_builder.Edge());
   if (!guide_builder.IsDone())
     throw ValueError("Twisted sweep failed to build its rotation guide wire");
-  const TopoDS_Wire guide = guide_builder.Wire();
-  BRepLib::BuildCurves3d(guide, 1.0e-7, GeomAbs_C1, 14, 2000);
-  return guide;
+  return guide_builder.Wire();
 }
 
 // Sweeps one profile wire along the spine under the guide law.
@@ -248,7 +252,10 @@ SkinnedWire skin_wire(const TopoDS_Wire& wire, const TopoDS_Wire& spine, const T
   sweep.SetTolerance(1.0e-6, 1.0e-6, 1.0e-4);
   sweep.SetMaxDegree(11);
   sweep.SetMaxSegments(200);
-  sweep.SetMode(guide, /*CurvilinearEquivalence=*/true, BRepFill_NoContact);
+  // Every plane normal to this straight spine intersects the helix once.
+  // Using arc-length correspondence here exhausts the 200-span budget on
+  // short twists in OCCT 8.0.2 and noticeably changes the section area.
+  sweep.SetMode(guide, /*CurvilinearEquivalence=*/false, BRepFill_NoContact);
   sweep.Add(wire, spine_start, /*WithContact=*/false, /*WithCorrection=*/false);
   sweep.Build();  // IsDone is only meaningful after Build
   if (!sweep.IsDone()) {

@@ -9,12 +9,8 @@
 //   manifest   = RFC 8785 canonical JSON, a closed schema (every key checked)
 //   payload    = BinTools V4, no triangulation, no normals
 //
-// The files interoperate with the Python SDK in both directions.  One thing
-// cannot be shared: the manifest names the exporting OCP build ("7.9.3.1" for the
-// cadquery-ocp wheel).  A reader here accepts any version whose major.minor equals
-// this OCCT's (BinTools V4 is stable within it); a writer stamps `ocp_version`,
-// which defaults to this OCCT's version -- pass the wheel's version string to
-// produce a file the Python SDK will accept.
+// The reader and writer require an exact OCCT release in both the profile
+// and generator.ocp_version. A caller cannot label a snapshot with another version.
 //
 // Floating-point descriptors (volume, face area, centroid) are compared with a
 // relative tolerance of 1e-9 instead of for exact equality, so an artifact
@@ -47,7 +43,7 @@ inline constexpr std::size_t kBRegionHeaderSize = 32;
 inline constexpr std::size_t kBRegionMaxArtifactBytes = std::size_t{64} << 20;
 inline constexpr std::size_t kBRegionMaxManifestBytes = std::size_t{8} << 20;
 
-// The OCCT version this build writes into new manifests ("7.9.3").
+// The OCCT version this build writes into new manifests ("8.0.2").
 std::string default_ocp_version();
 // "scadbrep-1-ocp-<ocp_version>-bintools-v4-no-mesh"
 std::string region_profile(std::string_view ocp_version);

@@ -1,5 +1,7 @@
 """Shell operators against the reference SDK: loft, sew, solid from shell, free boundaries, hole filling."""
 
+import math
+
 import pytest
 
 import simplecadapi._cpp as scad
@@ -111,11 +113,16 @@ result = {"closed": measure(closed), "is_closed": closed.is_closed(), "one": mea
     tube = scad.loft_rshell([circle((0, 0, 0), 1.0), circle((0, 0, 2), 1.0)])
     closed = scad.fill_holes_rshell(tube)
     one = scad.fill_holes_rshell(tube, [0])
-    got = {"closed": measure(closed), "is_closed": closed.is_closed(), "one": measure(one),
-           "solid_error": error_detail(lambda: scad.make_solid_from_shell_rsolid(closed)),
-           "remaining": len(scad.free_boundaries_rwirelist(one))}
     expected = golden("surface_fill_holes", REF_PRELUDE + ref_body)
-    assert close_to(got, expected, rel=1e-5), f"native {got}\nreference {expected}"
+    # The reference recorded two invalid shells and a failed solidification.
+    # Keep its geometry and topology checks and require valid trims on both fills.
+    for key, shell in (("one", one), ("closed", closed)):
+        assert close_to(measure(shell), {**expected[key], "valid": True}, rel=1e-5)
+        assert scad._occt.BRepCheck_Analyzer(shell.wrapped, True, False, True).IsValid()
+    assert closed.is_closed() == expected["is_closed"]
+    assert len(scad.free_boundaries_rwirelist(one)) == expected["remaining"]
+    solid = scad.make_solid_from_shell_rsolid(closed)
+    assert solid.get_volume() == pytest.approx(2 * math.pi, rel=1e-6)
     with pytest.raises(scad.SimpleCADError, match="list index out of range"):
         scad.fill_holes_rshell(tube, [9])
 

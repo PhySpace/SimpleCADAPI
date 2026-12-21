@@ -360,7 +360,7 @@ std::string display_category(std::string_view op) {
     return "feature";
   }
   if (one_of(op, {"fillet", "chamfer", "shell", "make_fillet_rsolid", "make_chamfer_rsolid", "make_shell_rsolid",
-                  "make_offset_rsolid", "make_draft_rsolid"})) {
+                  "make_offset_rsolid", "make_draft_rsolid", "open_shell_rshell", "defeature_rsolid"})) {
     return "detail";
   }
   if (starts_with(op, "make_")) {

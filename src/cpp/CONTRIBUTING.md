@@ -13,28 +13,27 @@ Paths below are relative to the repository root unless they start with `./`.
 | C++ compiler | C++20: Apple clang 15+, GCC 11+, Clang 14+, MSVC 2022 | `cmake/ScadCompile.cmake` is the only place that knows compiler flags |
 | CMake | 3.20+ | `cmake_minimum_required` in `src/cpp/CMakeLists.txt` |
 | Ninja | any | the commands below use `-G Ninja` (the CI and wheel builds do too) |
-| OpenCASCADE | 7.8+ (`SCAD_OCCT_MIN_VERSION`); releases use 7.9.3 built statically | system install for development, or a static build from `src/cpp/tools/build_occt.py` |
+| OpenCASCADE | Exactly 8.0.2 with the SDK patches | Build with `src/cpp/tools/build_occt.py` for development and release |
 | Python | 3.10 - 3.13 | `find_package(Python 3.10 ...)`; one compiled module file per Python version |
 | pybind11 | 2.13+ | `pip install pybind11`; `python -m pybind11 --cmakedir` prints the CMake directory |
 | clang-format | exactly 18.1.8 | `python3 -m pip install clang-format==18.1.8` (what CI installs) |
 
-macOS: `brew install opencascade pybind11 cmake ninja` gives a system OCCT under `/opt/homebrew` (this is how the
-maintainer builds; Homebrew's OCCT version is not pinned by this repository). Debian/Ubuntu: the `libocct-*-dev` packages
-(Ubuntu 26.04 ships 7.9.2), `pybind11-dev`, `ninja-build`. The Linux package route is not exercised by CI, which uses the
-static OCCT below.
+Install CMake, Ninja and pybind11 for local development. Use the same static kernel as CI.
+The source builder fetches the pinned archive, checks its digest and applies the SDK patch set.
 
 ## 2. Configure and build
 
 The CMake project is `src/cpp`. Use a build directory under `src/cpp/build/` (git-ignored). One build directory per
 configuration; never share one between macOS and Linux checkouts on a shared filesystem.
 
-Development build against a system OCCT, with the Python module and the C++ tests:
+Build the Python module and the C++ tests against the patched prefix.
 
 ```bash
+python3 src/cpp/tools/build_occt.py --prefix "$HOME/occt"
 cmake -S src/cpp -B src/cpp/build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug \
   -DPython_EXECUTABLE="$(which python)" \
   -Dpybind11_DIR="$(python -m pybind11 --cmakedir)" \
-  -DCMAKE_PREFIX_PATH=/opt/homebrew        # macOS Homebrew; omit on Linux with system OCCT
+  -DSCAD_OCCT_PREFIX="$HOME/occt"
 cmake --build src/cpp/build/dev
 ```
 
@@ -75,13 +74,14 @@ the `scad_add_area` lines in `src/cpp/src/CMakeLists.txt`).
 ### Static OCCT (what the CI and the release wheels link)
 
 ```bash
-python3 src/cpp/tools/build_occt.py --prefix "$HOME/occt"     # optional: --tag V7_9_3 --jobs N --work DIR --source DIR --force
+python3 src/cpp/tools/build_occt.py --prefix "$HOME/occt"     # optional: --tag V8_0_2 --jobs N --work DIR --source DIR --force
 cmake -S src/cpp -B src/cpp/build/static -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DSCAD_OCCT_PREFIX="$HOME/occt" -Dpybind11_DIR="$(python -m pybind11 --cmakedir)"
 ```
 
-The script needs only the Python standard library and builds Release static libraries (default tag `V7_9_3`); the
-workflow comments put it at the better part of an hour per platform. It is skipped when the prefix already holds OCCT.
+The builder accepts only `V8_0_2`. It reuses a prefix when its recipe matches.
+Use a fresh prefix for a different recipe. Windows automatic discovery separates
+MinGW and MSVC caches and verifies the recipe before reusing an installation.
 
 ### Through the Python build (`uv`)
 

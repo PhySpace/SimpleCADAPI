@@ -1,6 +1,4 @@
-"""Kernel strategies behind explicit flags: the Y-transition fillet (``strategy_auto_y_patch``) and the graph patch
-(``strategy_graph_patch``).  Both need the SDK's OCCT patch set (src/cpp/patches/occt, fillet-robustness-4); on another
-kernel they must refuse with a ValueError, never fall back silently."""
+"""Kernel strategies built into the SDK's OCCT 8.0.2."""
 
 import math
 
@@ -10,10 +8,6 @@ import simplecadapi as s
 from simplecadapi import _cpp
 from simplecadapi._cpp import _kernel_capabilities
 from simplecadapi.recording.graph import GraphSession
-
-CAPS = _kernel_capabilities()
-needs_y = pytest.mark.skipif(not CAPS["y_patch"], reason="kernel without the Y-transition strategy")
-needs_graph = pytest.mark.skipif(not CAPS["graph_patch"], reason="kernel without the graph patch")
 
 R, H = 50.0, 40.0
 
@@ -40,19 +34,11 @@ def junction_edges(body):
     return root + side
 
 
-def test_capabilities_are_reported():
-    assert set(CAPS) == {"y_patch", "graph_patch"}
-    assert all(isinstance(v, bool) for v in CAPS.values())
+def test_kernel_version_and_strategies():
+    assert _cpp._native._occt.OCC_VERSION_COMPLETE == "8.0.2"
+    assert _kernel_capabilities() == {"y_patch": True, "graph_patch": True}
 
 
-@pytest.mark.skipif(CAPS["y_patch"], reason="the refusal is for kernels without the strategy")
-def test_without_the_kernel_strategy_the_flag_refuses():
-    body = plate_post()
-    with pytest.raises(s.SimpleCADError, match="fillet-robustness-4"):
-        s.fillet_rsolid(body, junction_edges(body), 5.0, strategy_auto_y_patch=True)
-
-
-@needs_y
 @pytest.mark.parametrize("radius", [2.5, 5.0, 8.0])
 def test_y_patch_closes_the_flush_post_junction(radius):
     body = plate_post()
@@ -65,7 +51,6 @@ def test_y_patch_closes_the_flush_post_junction(radius):
     assert abs(out.get_volume() - body.get_volume()) < 0.01 * body.get_volume()
 
 
-@needs_y
 def test_y_patch_off_is_the_standard_algorithm():
     body = plate_post()
     edges = s.ql.edges().where(s.ql.prop("geom.center.z", ">", 2 * H - 1e-6)).resolve(body)
@@ -75,7 +60,6 @@ def test_y_patch_off_is_the_standard_algorithm():
     assert len(s.ql.faces().resolve(flagged)) == len(s.ql.faces().resolve(plain))
 
 
-@needs_y
 @pytest.mark.parametrize("radius", [2.5, 5.0])
 def test_a_plain_fillet_of_the_tangent_junction_falls_back_to_the_pinch_corner(radius):
     # Without the flag the kernel runs its standard algorithm first; it fails on this junction, so the kernel closes
@@ -89,7 +73,6 @@ def test_a_plain_fillet_of_the_tangent_junction_falls_back_to_the_pinch_corner(r
     assert plain.get_volume() == pytest.approx(flagged.get_volume(), rel=1e-3)  # differ only near the junction
 
 
-@needs_y
 def test_y_patch_is_recorded_and_replayed():
     with GraphSession() as session:
         body = plate_post()
@@ -124,14 +107,12 @@ def plate_with_hole():
     return top, hole
 
 
-@needs_graph
 def test_graph_patch_meets_its_walls_in_position():
     box, loop = open_box()
     patch = s.make_surface_patch_rface([s.SurfaceBoundary(edge, "C0", wall) for edge, wall in loop], strategy_graph_patch=True)
     assert patch.get_area() == pytest.approx(400.0, rel=1e-6)
 
 
-@needs_graph
 @pytest.mark.parametrize("continuity", ["G1", "G2"])
 def test_graph_patch_continues_its_support(continuity):
     top, hole = plate_with_hole()
@@ -168,7 +149,6 @@ def off_cylinder(face, radius=30.0):
     return distance, angle
 
 
-@needs_graph
 @pytest.mark.parametrize("continuity", ["C0", "G1", "G2"])
 def test_graph_patch_fills_a_window_in_a_cylinder(continuity):
     outer, window = tube_window()
@@ -183,7 +163,6 @@ def test_graph_patch_fills_a_window_in_a_cylinder(continuity):
     assert patch.get_area() == pytest.approx(30 * 2 * math.asin(2 / 3) * 24, rel=1e-4)
 
 
-@needs_graph
 def test_graph_patch_is_far_closer_to_a_cylinder_than_the_plate_filling():
     outer, window = tube_window()
     boundaries = [s.SurfaceBoundary(edge, "G1", outer) for edge in window]
@@ -193,7 +172,6 @@ def test_graph_patch_is_far_closer_to_a_cylinder_than_the_plate_filling():
     assert graph < plate / 100
 
 
-@needs_graph
 def test_graph_patch_refuses_what_it_cannot_represent():
     box, loop = open_box()
     with pytest.raises(s.SimpleCADError, match="support face"):
@@ -204,3 +182,21 @@ def test_graph_patch_refuses_what_it_cannot_represent():
             strategy_graph_patch=True,
             settings=s.SurfaceFillingSettings(),
         )
+
+
+@pytest.mark.parametrize("support", [plate_with_hole, tube_window])
+@pytest.mark.parametrize("graph_patch", [False, True])
+def test_g2_patch_replay_preserves_the_strategy_and_support(support, graph_patch):
+    with GraphSession("surface-replay") as session:
+        face, edges = support()
+        original = face.get_area()
+        patch = s.make_surface_patch_rface(
+            [s.SurfaceBoundary(edge, "G2", face) for edge in edges],
+            strategy_graph_patch=graph_patch,
+            op_id="patch",
+        )
+        session.capture_result(value=patch)
+    assert face.get_area() == pytest.approx(original, abs=1e-10)
+    model = s.export_model_json(session)
+    replayed = s.replay_model_json(model)[0]
+    assert replayed.get_area() == pytest.approx(patch.get_area(), rel=1e-9)

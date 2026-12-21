@@ -19,12 +19,12 @@
 
 namespace py = pybind11;
 
-// OCCT's reference-counted classes (Geom_*, Poly_Triangulation, TDocStd_Document, ...) travel as opencascade::handle.
-PYBIND11_DECLARE_HOLDER_TYPE(T, opencascade::handle<T>, true)
+// OCCT's reference-counted classes (Geom_*, Poly_Triangulation, TDocStd_Document, ...) travel as occ::handle.
+PYBIND11_DECLARE_HOLDER_TYPE(T, occ::handle<T>, true)
 namespace pybind11::detail {
 template <typename T>
-struct holder_helper<opencascade::handle<T>> {
-  static const T* get(const opencascade::handle<T>& p) { return p.get(); }
+struct holder_helper<occ::handle<T>> {
+  static const T* get(const occ::handle<T>& p) { return p.get(); }
 };
 }  // namespace pybind11::detail
 

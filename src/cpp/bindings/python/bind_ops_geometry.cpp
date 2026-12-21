@@ -1,6 +1,9 @@
 // Python bindings for the "ops_geometry" area: the non-surface operators of
 // simplecadapi/operators/geometry.py, under the Python names, argument names and
 // defaults (keyword-only where Python is keyword-only), plus the create_* aliases.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "bindings.hpp"
 
 #include "scad/core/tolerance.hpp"
@@ -9,7 +12,6 @@
 #include <BRepAdaptor_Curve.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Pnt.hxx>
 
@@ -542,7 +544,7 @@ void bind_testing(py::module_& m) {
   // Distinct faces / edges / vertices of the shape (TopExp::MapShapes).
   t.def("counts", [](const Shape& shape) {
     const auto count = [&](TopAbs_ShapeEnum kind) {
-      TopTools_IndexedMapOfShape map;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
       TopExp::MapShapes(shape.wrapped(), kind, map);
       return map.Extent();
     };

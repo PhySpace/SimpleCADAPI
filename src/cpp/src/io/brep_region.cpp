@@ -1,3 +1,6 @@
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/io/brep_region.hpp"
 
 #include <algorithm>
@@ -17,7 +20,6 @@
 #include <TopExp_Explorer.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopLoc_Location.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 
 #include "bytes.hpp"
@@ -44,7 +46,7 @@ constexpr double kRelativeTolerance = 1e-9;
 // Small helpers
 // ---------------------------------------------------------------------------
 std::int64_t shape_count(const TopoDS_Shape& shape, TopAbs_ShapeEnum kind) {
-  TopTools_IndexedMapOfShape map;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
   TopExp::MapShapes(shape, kind, map);
   return map.Extent();
 }
@@ -130,27 +132,6 @@ const char* surface_type_name(GeomAbs_SurfaceType type) {
   return "GeomAbs_OtherSurface";
 }
 
-// "7.9.3.1" -> {7, 9}; nullopt when it does not start with two integers.
-std::optional<std::pair<int, int>> major_minor(std::string_view version) {
-  int parts[2] = {0, 0};
-  std::size_t at = 0;
-  for (int& part : parts) {
-    const std::size_t end = version.find('.', at);
-    const std::string_view token = version.substr(at, end == std::string_view::npos ? end : end - at);
-    if (token.empty() || !std::all_of(token.begin(), token.end(), [](char c) { return c >= '0' && c <= '9'; }) ||
-        token.size() > 6)
-      return std::nullopt;
-    part = std::stoi(std::string(token));
-    if (end == std::string_view::npos) {
-      if (&part == &parts[0])
-        return std::nullopt;
-      break;
-    }
-    at = end + 1;
-  }
-  return std::pair{parts[0], parts[1]};
-}
-
 }  // namespace
 
 std::string_view to_string(RegionRootKind kind) noexcept {
@@ -198,7 +179,7 @@ namespace {
 ShapeDescriptor common_descriptor(const TopoDS_Shape& shape, RegionRootKind kind) {
   ShapeDescriptor d;
   d.root_kind = kind;
-  d.valid = BRepCheck_Analyzer(shape).IsValid() == Standard_True;
+  d.valid = BRepCheck_Analyzer(shape).IsValid() == true;
   d.solid_count = shape_count(shape, TopAbs_SOLID);
   d.shell_count = shape_count(shape, TopAbs_SHELL);
   d.face_count = shape_count(shape, TopAbs_FACE);
@@ -224,7 +205,7 @@ std::vector<T> collect(const TopoDS_Shape& shape, TopAbs_ShapeEnum kind, T (*cas
 ShapeDescriptor shell_descriptor(const TopoDS_Shell& shell) {
   return occt_guard([&] {
     ShapeDescriptor d = common_descriptor(shell, RegionRootKind::Shell);
-    d.closed = BRep_Tool::IsClosed(shell) == Standard_True;
+    d.closed = BRep_Tool::IsClosed(shell) == true;
     return d;
   });
 }
@@ -280,7 +261,7 @@ ShapeDescriptor shape_descriptor(const TopoDS_Shape& shape, RegionRootKind kind)
 
 Value face_fingerprints(const TopoDS_Shape& shape) {
   return occt_guard([&] {
-    TopTools_IndexedMapOfShape faces;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
     TopExp::MapShapes(shape, TopAbs_FACE, faces);
     Value records = Value::array();
     for (int index = 1; index <= faces.Extent(); ++index) {
@@ -289,7 +270,7 @@ Value face_fingerprints(const TopoDS_Shape& shape) {
       BRepGProp::SurfaceProperties(face, properties);
       const gp_Pnt center = properties.CentreOfMass();
       Value record = Value::object();
-      record.set("surface_type", surface_type_name(BRepAdaptor_Surface(face, Standard_True).GetType()));
+      record.set("surface_type", surface_type_name(BRepAdaptor_Surface(face, true).GetType()));
       record.set("orientation", orientation_name(face.Orientation()));
       record.set("area", round_to_12_places(std::fabs(properties.Mass())));
       Value centroid = Value::array();
@@ -398,31 +379,16 @@ struct Validated {
   std::string ocp_version;
 };
 
-// Manifest header: key set, profile (same OCP major.minor as this runtime), unit and generator.
+// Manifest header: key set, profile (exact OCCT release), unit and generator.
 // Returns the profile's OCP version.
 std::string check_manifest_header(const Value& manifest) {
   exact_keys("manifest", manifest,
              {"format", "schema_version", "profile", "coordinate_system", "generator", "source", "region", "shape",
               "provenance"});
-  constexpr std::string_view kProfilePrefix = "scadbrep-1-ocp-";
-  constexpr std::string_view kProfileSuffix = "-bintools-v4-no-mesh";
-  const Value& profile = at(manifest, "profile");
-  std::string ocp_version;
-  bool profile_ok = text_equals(at(manifest, "format"), "simplecad-brep-region") &&
-                    text_equals(at(manifest, "schema_version"), "1.0") && profile.is_string();
-  if (profile_ok) {
-    const std::string& p = profile.as_string();
-    profile_ok = p.size() > kProfilePrefix.size() + kProfileSuffix.size() &&
-                 p.compare(0, kProfilePrefix.size(), kProfilePrefix) == 0 &&
-                 p.compare(p.size() - kProfileSuffix.size(), kProfileSuffix.size(), kProfileSuffix) == 0;
-    if (profile_ok) {
-      ocp_version = p.substr(kProfilePrefix.size(), p.size() - kProfilePrefix.size() - kProfileSuffix.size());
-      const auto theirs = major_minor(ocp_version);
-      const auto ours = major_minor(default_ocp_version());
-      profile_ok = theirs.has_value() && ours.has_value() && *theirs == *ours;
-    }
-  }
-  if (!profile_ok)
+  const std::string ocp_version = default_ocp_version();
+  if (!text_equals(at(manifest, "format"), "simplecad-brep-region") ||
+      !text_equals(at(manifest, "schema_version"), "1.0") ||
+      !text_equals(at(manifest, "profile"), region_profile(ocp_version)))
     fail("BREP region snapshot manifest profile is unsupported");
 
   const Value& coordinate_system = at(manifest, "coordinate_system");
@@ -834,7 +800,9 @@ RegionFile read_artifact(const std::filesystem::path& path, std::string_view sha
 // ---------------------------------------------------------------------------
 Bytes make_region_artifact(const TopoDS_Shape& shape, RegionRootKind kind, const RegionSource& source,
                            const std::vector<std::string>& source_face_ids, std::string_view ocp_version) {
-  const std::string version = ocp_version.empty() ? default_ocp_version() : std::string(ocp_version);
+  const std::string version = default_ocp_version();
+  if (!ocp_version.empty() && ocp_version != version)
+    fail("BREP region snapshots require OCCT " + version);
   const Bytes payload = encode_shape(shape, kind);
   Value records = face_fingerprints(shape);
   const std::size_t face_count = records.size();

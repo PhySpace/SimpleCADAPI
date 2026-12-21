@@ -9,7 +9,6 @@ import simplecadapi._cpp as scad
 from simplecadapi._cpp import _native, _testing
 from io_snippets import SCADBREP_SNIPPET
 from ref import golden
-from test_io_support import need_reference, ref_eval
 
 region = _native._brep_region
 
@@ -71,21 +70,12 @@ def test_copy_step_region_round_trip(tmp_path):
     assert manifest["source"]["name"] == "t.step"
 
 
-def test_the_reference_sdk_accepts_our_snapshot(tmp_path):
-    need_reference()
+def test_snapshot_profile_must_match_the_kernel(tmp_path):
+    assert region.default_ocp_version() == "8.0.2"
     scad.export_step(_testing.box(10, 20, 30), tmp_path / "t.step")
-    version = "7.9.3.1"  # the cadquery-ocp wheel the reference SDK runs on
-    region.copy_step_region_rpath(tmp_path / "t.step", tmp_path / "t.scadbrep", ocp_version=version)
-    digest = "sha256:" + hashlib.sha256((tmp_path / "t.scadbrep").read_bytes()).hexdigest()
-    result = ref_eval(
-        f"""
-        from simplecadapi._internal.brep_region import read_artifact
-        shape, manifest, actual = read_artifact({str(tmp_path / "t.scadbrep")!r}, {digest!r}, expected_root_kind="solid")
-        result = {{"faces": len(manifest["region"]["source_face_ids"]), "volume": manifest["shape"]["volume"]}}
-        """
-    )
-    assert result["faces"] == 6
-    assert result["volume"] == pytest.approx(6000.0)
+    with pytest.raises(scad.SimpleCADError, match="8.0.2"):
+        region.copy_step_region_rpath(tmp_path / "t.step", tmp_path / "t.scadbrep", ocp_version="8.0.1")
+    assert not (tmp_path / "t.scadbrep").exists()
 
 
 def test_locator_checks():

@@ -264,9 +264,9 @@ void bind_shape_internals(py::module_& m) {
           throw TypeError("_polyline needs an Edge");
         TopoDS_Shape prepared = s.wrapped().Oriented(TopAbs_FORWARD);
         const TopLoc_Location location = prepared.Location();
-        TopoDS_Shape unlocated = prepared.Located(TopLoc_Location(), Standard_False);
+        TopoDS_Shape unlocated = prepared.Located(TopLoc_Location(), false);
         if (!location.IsIdentity()) {
-          BRepBuilderAPI_Transform builder(unlocated, location.Transformation(), Standard_True, Standard_False);
+          BRepBuilderAPI_Transform builder(unlocated, location.Transformation(), true, false);
           builder.Build();
           if (!builder.IsDone())
             throw ValueError("location bake failed");
@@ -363,7 +363,7 @@ void bind_shape_internals(py::module_& m) {
               return out;
             }
             case GeomAbs_BSplineCurve: {
-              const Handle(Geom_BSplineCurve) v = a.BSpline();
+              const occ::handle<Geom_BSplineCurve> v = a.BSpline();
               out["degree"] = v->Degree();
               out["rational"] = static_cast<bool>(v->IsRational());
               out["periodic"] = static_cast<bool>(v->IsPeriodic());
@@ -393,7 +393,7 @@ void bind_shape_internals(py::module_& m) {
 // ---------------------------------------------------------------------------
 // B-spline data for the translators (kept in Python).
 // ---------------------------------------------------------------------------
-py::list pole_list(const Handle(Geom_BSplineCurve) & c) {
+py::list pole_list(const occ::handle<Geom_BSplineCurve>& c) {
   py::list out;
   for (int i = 1; i <= c->NbPoles(); ++i) {
     const gp_Pnt p = c->Pole(i);
@@ -402,7 +402,7 @@ py::list pole_list(const Handle(Geom_BSplineCurve) & c) {
   return out;
 }
 
-py::dict bspline_curve_dict(const Handle(Geom_BSplineCurve) & c) {
+py::dict bspline_curve_dict(const occ::handle<Geom_BSplineCurve>& c) {
   py::dict d;
   d["control_points"] = pole_list(c);
   d["degree"] = c->Degree();
@@ -422,8 +422,8 @@ py::dict bspline_curve_dict(const Handle(Geom_BSplineCurve) & c) {
 }
 
 // loft_geometry._curve_value: a curve segment as an editable-sketch recipe.
-py::dict loft_curve_value(const Handle(Geom_Curve) & curve, double first, double last) {
-  Handle(Geom_BSplineCurve) copy = Handle(Geom_BSplineCurve)::DownCast(curve->Copy());
+py::dict loft_curve_value(const occ::handle<Geom_Curve>& curve, double first, double last) {
+  occ::handle<Geom_BSplineCurve> copy = occ::handle<Geom_BSplineCurve>::DownCast(curve->Copy());
   if (copy.IsNull())
     throw TypeError("iso-curve of a B-spline surface is not a B-spline");
   copy->Segment(first, last);
@@ -463,7 +463,7 @@ py::object guided_loft_recipe(const Shape& shape) {
   std::set<std::array<double, 9>> guide_keys;
   const auto rounded = [](double v) { return std::round(v * 1e8) / 1e8; };
   for (const BRepAdaptor_Surface& surface : sides) {
-    const Handle(Geom_BSplineSurface) spline = surface.BSpline();
+    const occ::handle<Geom_BSplineSurface> spline = surface.BSpline();
     const double u0 = surface.FirstUParameter(), u1 = surface.LastUParameter();
     const double v0 = surface.FirstVParameter(), v1 = surface.LastVParameter();
     for (int index = 0; index < kStations; ++index) {
@@ -473,7 +473,7 @@ py::object guided_loft_recipe(const Shape& shape) {
     const int count = surface.UDegree() == 1 ? 1 : 16;
     for (int index = 0; index <= count; ++index) {
       const double u = u0 + (u1 - u0) * index / count;
-      const Handle(Geom_Curve) curve = spline->UIso(u);
+      const occ::handle<Geom_Curve> curve = spline->UIso(u);
       std::array<double, 9> key{};
       int slot = 0;
       for (const double fraction : {0.0, 0.5, 1.0}) {

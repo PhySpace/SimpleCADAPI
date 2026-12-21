@@ -1,38 +1,53 @@
 {
-  "tag": "V7_9_3",
-  "commit": "a016080bf6738d6aeae020badee4e888ad1540a5",
-  "archive_sha256": "5ecf094ec6b12d5413dfb851d8c3590c354058aee556e32e408bdfbf8c357d57",
-  "patchset": "fillet-robustness-4",
+  "tag": "V8_0_2",
+  "commit": "83f9abe9477af36e4ca218e1468068aed052779f",
+  "archive_sha256": "4b3ecaa559cd4f772a8a763668ca692bf79a36b05c41e8871139eb8d4625de9c",
+  "patchset": "surfacing-7",
   "patches": [
     "0001-tangent-end.patch",
     "0002-root-solid-orientation.patch",
     "0003-tangent-corner-boundaries.patch",
-    "0004-fillet-y-patch.patch"
+    "0004-fillet-y-patch.patch",
+    "0005-filling-continuity.patch",
+    "0006-mingw-exceptions.patch",
+    "0007-sewn-trim-tolerance.patch"
   ],
   "files": {
-    "src/ChFi3d/ChFi3d_Builder_0.cxx": {
-      "before": "e33baec19d427c2967a427a5a9f0872be23840e4a3a3697039f15b20001203d1",
-      "after": "5e18606ee842816639eff7fdaa3319d9dab575113aa13fb97e72879ff04d5c33"
+    "src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_0.cxx": {
+      "before": "2bfd121f7d7d30326f309e646827065df619dd7ab9ec768a18f6f24d76eaa9f5",
+      "after": "b4c289eea246bc2b9b83feab9fde1f8a3302560777c28751b591c69add243ea8"
     },
-    "src/ChFi3d/ChFi3d_Builder_C1.cxx": {
-      "before": "d12cad1d3b167a71096d2b682a07be8b9fc77126ea05b5aae3880bdf2f9cc7dd",
-      "after": "40ba5b7efe941313afb18d5b9dde8f280a146edbe60369400b2eb3c859028329"
+    "src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_C1.cxx": {
+      "before": "a7203b15fa6380cf8df73e26e75d9af678853a10419f10cc8e296d6ada45c7ea",
+      "after": "6e9ee71b6bc163e3bbfd7a4a44f5c9f5af31e15535ef761d525fd5977c696aa6"
     },
-    "src/ChFi3d/ChFi3d_Builder_CnCrn.cxx": {
-      "before": "0fbcf62ba8886b43e4864106534be4ba1373f91f5e886e24c2d6eab0a0eef6bc",
-      "after": "b0ced7a65ed9de5e1d94f85cb20d254580c609d077752bf018a125ef4974354c"
+    "src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_1.cxx": {
+      "before": "df90d2135b2912f0045dfdbf416d192d56b5b6c0eebf388b44571f6941764849",
+      "after": "a29b6736e4ed0eed68b954a0f0f0c29439f90afabf4fb370514b18e13c4c09a4"
     },
-    "src/ChFi3d/ChFi3d_Builder_1.cxx": {
-      "before": "99fd57fe50475f21ee13d298742ce48585829bf4b9624377a78795795db46335",
-      "after": "8fc97dcf851901e68728d756d387a98a8c94b1e4f8449698fe8057fc9f7a4e50"
+    "src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_CnCrn.cxx": {
+      "before": "2b4d7a77285eeba126301b2b2d44a581b58fef96ccf16439d6a9b430900b3e76",
+      "after": "930c3f64586c30d22515c8f68b3cc1cc0b4f55057cc0a214ac3c5bd83c515210"
     },
-    "src/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx": {
-      "before": "74bd7a1218cae8511c83bbbf666a57b793215af6f05fed2407340233f6ffabe7",
-      "after": "e876b2fef89b84807551f47588a1b826ed92063ddd23fc9ee0e93168d054bb01"
+    "src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx": {
+      "before": "b3b07c7a1c24020428b20be7acc3c1b5c72034ccdea9c4e6440af13df9c60d79",
+      "after": "0468ed75f73bd5f59a7d46ed3c01d41009bce5e0dd47be51d9da4c8b1b80152f"
     },
-    "src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx": {
-      "before": "a2d4c91fb233859eaafa9c80a652c1a6ea66578da931966b14cb0c7f48892a8f",
-      "after": "06e4c04f185f8a665f4a0e87b61d0ff94137fbe8dbf7a8e12717d62fa7efa402"
+    "src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx": {
+      "before": "802dfc0f5acf54a5e0dc7588239b8e802dae77d35b534deb60568b8b2fe3c731",
+      "after": "59e7c4778aefb4b6bab7f56358695c73d8bc96e840c1f83efa863361029b55f7"
+    },
+    "src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx": {
+      "before": "6adbb5b69130776d7f00bd47ee5a63d150ba1be7b2b093b31b4226dd437a7c0c",
+      "after": "a6bb4742b475318e44d24457336dad36cbe95816d65727e02c23377d9da47a50"
+    },
+    "src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx": {
+      "before": "9b9445cd3f808ea1d177442f4c5e2600bd81a2cb8fa92b42c6f26689439c2c81",
+      "after": "e10793fabdfcd9d2974b9de999c95f56c10a1232d6eb10b1c2e56d323948ce04"
+    },
+    "src/ModelingAlgorithms/TKTopAlgo/BRepBuilderAPI/BRepBuilderAPI_Sewing.cxx": {
+      "before": "c1c012468138924becaaf5778f6a38b1be9fcf30cc3059cdf6bb72b3a68525c7",
+      "after": "126ffd37d4f620d997770f84c1409bd5bc5f28db6adfc787acafe19dfa1f7d28"
     }
   }
 }

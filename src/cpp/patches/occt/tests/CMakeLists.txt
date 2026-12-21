@@ -4,7 +4,7 @@
 # can be tried without rebuilding the prefix (the prefix's own copies are then shadowed).
 cmake_minimum_required(VERSION 3.20)
 project(occt_patch_tests LANGUAGES CXX)
-find_package(OpenCASCADE CONFIG REQUIRED)
+find_package(OpenCASCADE 8.0.2 EXACT CONFIG REQUIRED)
 option(YPATCH_DEV "compile the checkout's Y-patch overlay sources into the tools" OFF)
 # with YPATCH_DEV: a directory holding the patched BRepFilletAPI_MakeFillet.hxx/.cxx (patch 0004
 # applied), compiled in as well so that the tools exercise it
@@ -17,7 +17,7 @@ if(YPATCH_DEV)
     list(APPEND dev_sources ${YPATCH_MAKEFILLET}/BRepFilletAPI_MakeFillet.cxx)
   endif()
 endif()
-foreach(name cases inspect check shellfillet wires sidetail fixsmall)
+foreach(name cases inspect check shellfillet wires sidetail fixsmall surfacing)
   add_executable(${name} ${name}.cxx ${dev_sources})
   target_compile_features(${name} PRIVATE cxx_std_17)
   if(YPATCH_DEV)

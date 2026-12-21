@@ -14,7 +14,7 @@ namespace scad {
 
 // Kernel strategies a fillet may use instead of the standard rolling-ball algorithm.
 struct FilletOptions {
-  // Y transition (kernel patch set fillet-robustness-4, BRepFilletAPI_YPatch): where a concave
+  // Y transition (BRepFilletAPI_YPatch): where a concave
   // and a convex selected edge meet tangentially or nearly so between two (nearly) tangent
   // supports, both bands stop where they touch the common face and two G1 ribbons join them.
   // On: the transition first at every such junction (the standard algorithm when it fails its
@@ -23,6 +23,8 @@ struct FilletOptions {
   // a valid standard result is kept.  A kernel
   // without the patch raises ValueError for `true`.
   bool strategy_auto_y_patch = false;
+  // Vary along the increasing curve parameter of each independent open edge.
+  std::optional<Scalar> end_radius;
 };
 
 // Round `edges` (explicit, or a ql selector resolved in `solid`) by `radius`.  Role:
@@ -31,6 +33,12 @@ struct FilletOptions {
 // Error "fillet_rsolid".
 Solid fillet_rsolid(const Solid& solid, const EdgeSelection& edges, const Scalar& radius, const BlendTags& tags = {},
                     const FilletOptions& options = {});
+
+// Drop the selected faces, leaving one open, connected skin. No offsets or extensions.
+Shell open_shell_rshell(const Shape& body, const FaceSelection& faces, const OptionalString& result_tag = {});
+
+// Remove the selected feature by extending the remaining faces to a closed solid.
+Solid defeature_rsolid(const Solid& body, const FaceSelection& faces, const OptionalString& result_tag = {});
 
 // True when the linked kernel carries the Y transition (BRepFilletAPI_YPatch).
 bool kernel_has_y_patch();

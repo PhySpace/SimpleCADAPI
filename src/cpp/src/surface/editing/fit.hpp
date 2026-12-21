@@ -3,10 +3,9 @@
 // shape's own parameters is what lets a rebuilt face keep its trimming loops in (u, v).  Not installed.
 #pragma once
 
+#include <NCollection_Array1.hxx>
 #include <vector>
 
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
 #include <gp_XYZ.hxx>
 
 namespace scad::surface::editing {
@@ -24,8 +23,8 @@ KnotVector uniform_clamped_knots(double first, double last, int poles, int degre
 std::vector<gp_XYZ> fit_poles(const std::vector<double>& parameters, const std::vector<gp_XYZ>& values,
                               const KnotVector& knots, int degree, int poles);
 
-TColStd_Array1OfReal knot_array(const KnotVector& knots);
-TColStd_Array1OfInteger multiplicity_array(const KnotVector& knots);
+NCollection_Array1<double> knot_array(const KnotVector& knots);
+NCollection_Array1<int> multiplicity_array(const KnotVector& knots);
 
 // `count` parameters evenly from `first` to `last`, both included.
 std::vector<double> even_parameters(double first, double last, int count);

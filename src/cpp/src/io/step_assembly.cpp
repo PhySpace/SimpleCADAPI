@@ -1,3 +1,6 @@
+#include <NCollection_HArray1.hxx>
+#include <NCollection_Sequence.hxx>
+#include <StepRepr_RepresentationItem.hxx>
 #include "scad/io/step_assembly.hpp"
 
 #include <algorithm>
@@ -19,7 +22,6 @@
 #include <StepData_StepModel.hxx>
 #include <StepRepr_CharacterizedDefinition.hxx>
 #include <StepRepr_DescriptiveRepresentationItem.hxx>
-#include <StepRepr_HArray1OfRepresentationItem.hxx>
 #include <StepRepr_ProductDefinitionShape.hxx>
 #include <StepRepr_PropertyDefinition.hxx>
 #include <StepRepr_PropertyDefinitionRepresentation.hxx>
@@ -29,7 +31,6 @@
 #include <TCollection_ExtendedString.hxx>
 #include <TCollection_HAsciiString.hxx>
 #include <TDF_Label.hxx>
-#include <TDF_LabelSequence.hxx>
 #include <TDataStd_Comment.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
@@ -80,13 +81,13 @@ const ErrorSpec& import_spec() {
 TCollection_ExtendedString extended(const std::string& utf8) {
   return TCollection_ExtendedString(utf8.c_str(), true);
 }
-Handle(TCollection_HAsciiString) ascii(const std::string& text) {
+occ::handle<TCollection_HAsciiString> ascii(const std::string& text) {
   return new TCollection_HAsciiString(text.c_str());
 }
 
 std::string utf8_of(const TCollection_ExtendedString& text) {
-  const NCollection_Utf16String utf16(text.ToExtString());
-  const NCollection_Utf8String utf8 = utf16.ToUtf8();
+  const NCollection_UtfString<char16_t> utf16(text.ToExtString());
+  const NCollection_UtfString<char> utf8 = utf16.ToUtf8();
   return std::string(utf8.ToCString());
 }
 
@@ -198,12 +199,12 @@ class AssemblyBuilder {
     const bool is_part = !d.shape.IsNull();
     TDF_Label label;
     if (is_part) {
-      label = shape_tool_->AddShape(d.shape, /*makeAssembly=*/Standard_False, /*makePrepare=*/Standard_False);
+      label = shape_tool_->AddShape(d.shape, /*makeAssembly=*/false, /*makePrepare=*/false);
     } else {
       BRep_Builder builder;
       TopoDS_Compound empty;
       builder.MakeCompound(empty);
-      label = shape_tool_->AddShape(empty, Standard_False, Standard_False);
+      label = shape_tool_->AddShape(empty, false, false);
     }
     labels_.emplace(id, label);
     set_name(label, d.name.empty() ? d.id : d.name);
@@ -248,10 +249,10 @@ class AssemblyBuilder {
   }
 
   std::map<std::string, const StepDefinition*> by_id_;
-  Handle(TDocStd_Document) document_;
-  Handle(XCAFDoc_ShapeTool) shape_tool_;
-  Handle(XCAFDoc_ColorTool) color_tool_;
-  Handle(XCAFDoc_MaterialTool) material_tool_;
+  occ::handle<TDocStd_Document> document_;
+  occ::handle<XCAFDoc_ShapeTool> shape_tool_;
+  occ::handle<XCAFDoc_ColorTool> color_tool_;
+  occ::handle<XCAFDoc_MaterialTool> material_tool_;
   std::map<std::string, TDF_Label> labels_;
   std::map<std::string, TDF_Label> material_labels_;
   std::set<std::string> in_progress_;
@@ -260,7 +261,7 @@ class AssemblyBuilder {
   std::size_t occurrences_ = 0;
 
  public:
-  const Handle(TDocStd_Document) & document() const { return document_; }
+  const occ::handle<TDocStd_Document>& document() const { return document_; }
 };
 
 // _inject_metadata_properties: one PropertyDefinitionRepresentation on the root
@@ -269,20 +270,20 @@ void inject_metadata_properties(STEPCAFControl_Writer& writer,
                                 const std::vector<std::pair<std::string, Value>>& records) {
   if (records.empty())
     return;
-  const Handle(Interface_InterfaceModel) model = writer.ChangeWriter().WS()->Model();
-  Handle(StepBasic_ProductDefinition) root_definition;
-  Handle(StepRepr_RepresentationContext) context;
+  const occ::handle<Interface_InterfaceModel> model = writer.ChangeWriter().WS()->Model();
+  occ::handle<StepBasic_ProductDefinition> root_definition;
+  occ::handle<StepRepr_RepresentationContext> context;
   for (int index = 1; index <= model->NbEntities(); ++index) {
-    const Handle(StepShape_ShapeDefinitionRepresentation) entity =
-        Handle(StepShape_ShapeDefinitionRepresentation)::DownCast(model->Value(index));
+    const occ::handle<StepShape_ShapeDefinitionRepresentation> entity =
+        occ::handle<StepShape_ShapeDefinitionRepresentation>::DownCast(model->Value(index));
     if (entity.IsNull())
       continue;
-    const Handle(StepRepr_ProductDefinitionShape) represented =
-        Handle(StepRepr_ProductDefinitionShape)::DownCast(entity->Definition().Value());
+    const occ::handle<StepRepr_ProductDefinitionShape> represented =
+        occ::handle<StepRepr_ProductDefinitionShape>::DownCast(entity->Definition().Value());
     if (represented.IsNull())
       continue;
-    const Handle(StepBasic_ProductDefinition) characterized =
-        Handle(StepBasic_ProductDefinition)::DownCast(represented->Definition().Value());
+    const occ::handle<StepBasic_ProductDefinition> characterized =
+        occ::handle<StepBasic_ProductDefinition>::DownCast(represented->Definition().Value());
     if (characterized.IsNull())
       continue;
     root_definition = characterized;
@@ -292,24 +293,24 @@ void inject_metadata_properties(STEPCAFControl_Writer& writer,
   if (root_definition.IsNull() || context.IsNull())
     throw RuntimeError("STEPCAF transfer did not create a root product definition");
 
-  Handle(StepRepr_HArray1OfRepresentationItem) items =
-      new StepRepr_HArray1OfRepresentationItem(1, static_cast<int>(records.size()));
+  occ::handle<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>> items =
+      new NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>(1, static_cast<int>(records.size()));
   int slot = 1;
   for (const auto& [name, payload] : records) {
-    Handle(StepRepr_DescriptiveRepresentationItem) item = new StepRepr_DescriptiveRepresentationItem();
+    occ::handle<StepRepr_DescriptiveRepresentationItem> item = new StepRepr_DescriptiveRepresentationItem();
     item->Init(ascii(name), ascii(metadata_text(payload)));
     items->SetValue(slot++, item);
   }
-  Handle(StepRepr_Representation) representation = new StepRepr_Representation();
+  occ::handle<StepRepr_Representation> representation = new StepRepr_Representation();
   representation->Init(ascii("SimpleCAD metadata"), items, context);
   StepRepr_CharacterizedDefinition characterized_definition;
   characterized_definition.SetValue(root_definition);
-  Handle(StepRepr_PropertyDefinition) property_definition = new StepRepr_PropertyDefinition();
-  property_definition->Init(ascii("SimpleCAD metadata"), Standard_True,
+  occ::handle<StepRepr_PropertyDefinition> property_definition = new StepRepr_PropertyDefinition();
+  property_definition->Init(ascii("SimpleCAD metadata"), true,
                             ascii("Canonical product definition and occurrence metadata"), characterized_definition);
   StepRepr_RepresentedDefinition represented_definition;
   represented_definition.SetValue(property_definition);
-  Handle(StepRepr_PropertyDefinitionRepresentation) property_representation =
+  occ::handle<StepRepr_PropertyDefinitionRepresentation> property_representation =
       new StepRepr_PropertyDefinitionRepresentation();
   property_representation->Init(represented_definition, representation);
   model->AddWithRefs(property_representation);
@@ -355,10 +356,10 @@ Bytes step_assembly_bytes(const std::vector<StepDefinition>& definitions, std::s
       const TDF_Label root = builder.build(std::string(root_id));
 
       STEPCAFControl_Writer writer;
-      writer.SetNameMode(Standard_True);
-      writer.SetColorMode(Standard_True);
-      writer.SetMaterialMode(Standard_True);
-      writer.SetPropsMode(Standard_True);
+      writer.SetNameMode(true);
+      writer.SetColorMode(true);
+      writer.SetMaterialMode(true);
+      writer.SetPropsMode(true);
       const SchemaScope schema(options.schema);
       const SubshapeNamesScope subshape_names;
       if (!writer.Transfer(root))
@@ -400,20 +401,20 @@ StepAssemblyReport export_step_assembly(const std::vector<StepDefinition>& defin
 namespace {
 
 std::string label_name(const TDF_Label& label) {
-  Handle(TDataStd_Name) name;
+  occ::handle<TDataStd_Name> name;
   if (label.FindAttribute(TDataStd_Name::GetID(), name))
     return utf8_of(name->Get());
   return {};
 }
 
-std::optional<std::array<double, 3>> label_color(const Handle(XCAFDoc_ColorTool) & tool, const TDF_Label& label) {
+std::optional<std::array<double, 3>> label_color(const occ::handle<XCAFDoc_ColorTool>& tool, const TDF_Label& label) {
   Quantity_Color color;
   if (!tool->GetColor(label, XCAFDoc_ColorSurf, color) && !tool->GetColor(label, XCAFDoc_ColorGen, color))
     return std::nullopt;
   return std::array<double, 3>{color.Red(), color.Green(), color.Blue()};
 }
 
-StepNode build_node(const Handle(XCAFDoc_ShapeTool) & shapes, const Handle(XCAFDoc_ColorTool) & colors,
+StepNode build_node(const occ::handle<XCAFDoc_ShapeTool>& shapes, const occ::handle<XCAFDoc_ColorTool>& colors,
                     const TDF_Label& label, const TDF_Label& instance, int depth) {
   if (depth > 64)
     throw ValueError("the STEP assembly is nested too deeply");
@@ -425,7 +426,7 @@ StepNode build_node(const Handle(XCAFDoc_ShapeTool) & shapes, const Handle(XCAFD
     node.placement = from_trsf(XCAFDoc_ShapeTool::GetLocation(instance).Transformation());
   node.color = label_color(colors, label);
   if (XCAFDoc_ShapeTool::IsAssembly(label)) {
-    TDF_LabelSequence components;
+    NCollection_Sequence<TDF_Label> components;
     XCAFDoc_ShapeTool::GetComponents(label, components);
     for (int i = 1; i <= components.Length(); ++i) {
       TDF_Label referred;
@@ -444,18 +445,18 @@ std::vector<StepNode> read_tree(std::istream& in, const std::string& name) {
   const detail::MessageCapture messages;
   return occt_guard([&] {
     XCAFApp_Application::GetApplication();
-    Handle(TDocStd_Document) document = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
+    occ::handle<TDocStd_Document> document = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
     STEPCAFControl_Reader reader;
-    reader.SetColorMode(Standard_True);
-    reader.SetNameMode(Standard_True);
+    reader.SetColorMode(true);
+    reader.SetNameMode(true);
     const IFSelect_ReturnStatus status = reader.ReadStream(name.c_str(), in);
     if (status != IFSelect_RetDone)
       throw ValueError("could not read STEP file " + name + ": " + messages.text());
     if (!reader.Transfer(document))
       throw ValueError("STEP file " + name + " transferred no shapes: " + messages.text());
-    const Handle(XCAFDoc_ShapeTool) shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
-    const Handle(XCAFDoc_ColorTool) colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
-    TDF_LabelSequence roots;
+    const occ::handle<XCAFDoc_ShapeTool> shapes = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const occ::handle<XCAFDoc_ColorTool> colors = XCAFDoc_DocumentTool::ColorTool(document->Main());
+    NCollection_Sequence<TDF_Label> roots;
     shapes->GetFreeShapes(roots);
     if (roots.Length() < 1)
       throw ValueError("STEP file " + name + " contains no free shapes");

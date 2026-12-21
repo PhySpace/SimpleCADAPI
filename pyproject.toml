@@ -57,11 +57,10 @@ editor = [
 # simplecadapi.inspect.brep is part of the default install; this extra is kept empty so that
 # `pip install "simplecadapi[inspect]"` from older instructions still works.
 inspect = []
-# Verification and the optional polygonal drawing projection import OCP on demand.
-# The build without VTK (same `OCP` import, no 100 MB VTK) and the OCCT generation the SDK ships (7.9): OCP 8 renames
-# the casts and changes signatures.
+# External OCP 8 verifier only. The SDK and both drawing paths use the built-in OCCT 8.0.2.
+# Verifier wheels require Python 3.11+.
 verify = [
-    "cadquery-ocp-novtk>=7.9.3.1,<8",
+    "cadquery-ocp-novtk>=8.0.1.1.0,<9; python_version >= '3.11'",
 ]
 whucad = [
     "h5py>=3.8",
@@ -176,6 +175,8 @@ dev = [
 # machine) whenever a cache key changed.  uv's default key is pyproject.toml, so a version bump or a dependency edit forced
 # a rebuild nobody needed.  Rebuild only when the C++ module's inputs change.
 cache-keys = [
+  # Importing the backend writes __pycache__ during the build. Tracking it forces the next uv run to rebuild.
+  { file = "tools/build_backend/scad_build.py" },
   { file = "src/cpp/patches/**" },
   { file = "src/cpp/tools/build_occt.py" },
   { file = "src/cpp/tools/occt_patches.py" },

@@ -123,7 +123,7 @@ struct SurfaceKey {
   gp_Pln plane;
   gp_Cylinder cylinder;
   gp_Sphere sphere;
-  Handle(Geom_Surface) handle;  // cone / torus: the very same underlying surface object
+  occ::handle<Geom_Surface> handle;  // cone / torus: the very same underlying surface object
 };
 
 SurfaceKey surface_key(const Shape& face) {

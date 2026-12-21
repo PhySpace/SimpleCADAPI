@@ -52,6 +52,7 @@ SCAD_SIGNATURE_TEXT(ShapesTag, "collections.abc.Iterable[simplecadapi._cpp._nati
 SCAD_SIGNATURE_TEXT(SolidsTag, "collections.abc.Iterable[simplecadapi._cpp._native.Solid]");
 SCAD_SIGNATURE_TEXT(TargetTag,
                     "simplecadapi._cpp._native.Solid | collections.abc.Iterable[simplecadapi._cpp._native.Solid]");
+SCAD_SIGNATURE_TEXT(BodyTag, "simplecadapi._cpp._native.Solid | simplecadapi._cpp._native.Shell");
 SCAD_SIGNATURE_TEXT(FaceOperandTag, "simplecadapi._cpp._native.Face");
 SCAD_SIGNATURE_TEXT(BinormalTag, "simplecadapi._cpp._native.Wire | simplecadapi.types.Direction3 | None");
 SCAD_SIGNATURE_TEXT(FactorsTag, "collections.abc.Sequence[float | Expr]");
@@ -280,12 +281,29 @@ void bind_extrusion(py::module_& m) {
 // ---- local features ------------------------------------------------------------------------------------------
 void bind_blends(py::module_& m) {
   m.def(
+      "open_shell_rshell",
+      [](const AnyOf<BodyTag>& body, const FacesOrQuery& faces, const OptionalString& result_tag) {
+        const auto source = body.value.cast<Shape>();
+        const auto selected = selection_from<Face>(faces);
+        return unlocked(selected.is_selector(), [&] { return open_shell_rshell(source, selected, result_tag); });
+      },
+      py::arg("body"), py::arg("faces"), py::kw_only(), py::arg("result_tag") = py::none(),
+      "Return a connected open shell without the selected faces. Retain the original supporting surfaces.");
+  m.def(
+      "defeature_rsolid",
+      [](const Solid& body, const FacesOrQuery& faces, const OptionalString& result_tag) {
+        const auto selected = selection_from<Face>(faces);
+        return unlocked(selected.is_selector(), [&] { return defeature_rsolid(body, selected, result_tag); });
+      },
+      py::arg("body"), py::arg("faces"), py::kw_only(), py::arg("result_tag") = py::none(),
+      "Return a healed solid by removing every selected feature face and extending its neighbours.");
+  m.def(
       "fillet_rsolid",
       [](const AnyOf<SolidOrPiecesTag>& solid, const EdgesOrQuery& edges, const Length& radius,
-         OptionalString result_tag, OptionalString generated_faces_tag,
-         bool strategy_auto_y_patch) -> AnyOf<SolidOrPiecesTag> {
+         OptionalString result_tag, OptionalString generated_faces_tag, bool strategy_auto_y_patch,
+         const std::optional<Length>& end_radius) -> AnyOf<SolidOrPiecesTag> {
         const BlendTags tags{std::move(result_tag), std::move(generated_faces_tag)};
-        const FilletOptions options{strategy_auto_y_patch};
+        const FilletOptions options{strategy_auto_y_patch, end_radius};
         if (!py::isinstance<Solid>(solid.value)) {
           return {
               blend_pieces(solid.value, edges, "fillet_rsolid", [&](const Solid& piece, const EdgeSelection& picked) {
@@ -299,7 +317,8 @@ void bind_blends(py::module_& m) {
       },
       py::arg("solid"), py::arg("edges"), py::arg("radius"), py::kw_only(), py::arg("result_tag") = py::none(),
       py::arg("generated_faces_tag") = py::none(), py::arg("strategy_auto_y_patch") = false,
-      "Apply fillets, with optional tagging of kernel-proven patch faces.");
+      py::arg("end_radius") = py::none(),
+      "Apply constant or varying fillets, with optional tagging of kernel-proven patch faces.");
   m.def(
       "_kernel_capabilities",
       [] {

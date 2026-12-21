@@ -4,6 +4,8 @@
 // Every name is also reachable as `simplecadapi._cpp.surface.<name>` (the same object), as in
 // the Python package.  This is also where the units hook of the surface area is wired to the
 // reactive area's dimension inference.
+#include <NCollection_HArray1.hxx>
+#include <gp_Pnt.hxx>
 #include "bindings.hpp"
 #include "scad/ops/geometry/wires.hpp"
 
@@ -20,7 +22,6 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_Interpolate.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -32,6 +33,7 @@
 #include "scad/reactive/units.hpp"
 #include "scad/surface/hooks.hpp"
 #include "scad/surface/operators.hpp"
+#include "scad/surface/transitions.hpp"
 #include "scad/surface/types.hpp"
 
 namespace {
@@ -46,7 +48,7 @@ using scad::pybind::PointVec3;
 
 // The names the signatures show.
 struct ContinuityTag {
-  static constexpr auto name = py::detail::const_name("Literal['C0', 'G1', 'G2']");
+  static constexpr auto name = py::detail::const_name("Literal['C0', 'G0', 'G1', 'G2']");
 };
 struct LoftSectionTag {
   static constexpr auto name = py::detail::const_name("Wire | Vertex");
@@ -98,7 +100,8 @@ void bind_surface_testing(py::module_& m) {
   t.def(
       "spline",
       [pnt](const std::vector<Vec3>& points, double tolerance) {
-        Handle(TColgp_HArray1OfPnt) array = new TColgp_HArray1OfPnt(1, static_cast<int>(points.size()));
+        occ::handle<NCollection_HArray1<gp_Pnt>> array =
+            new NCollection_HArray1<gp_Pnt>(1, static_cast<int>(points.size()));
         for (std::size_t i = 0; i < points.size(); ++i)
           array->SetValue(static_cast<int>(i) + 1, pnt(points[i]));
         GeomAPI_Interpolate interpolation(array, false, tolerance);
@@ -194,6 +197,25 @@ void bind_surface(py::module_& m) {
       .def_readonly("max_segments", &SurfaceFillingSettings::max_segments)
       .def("as_dict", &SurfaceFillingSettings::as_dict)
       .def("__eq__", [](const SurfaceFillingSettings& a, const SurfaceFillingSettings& b) { return a == b; });
+
+  m.def("make_patch_from_hole_rface", &make_patch_from_hole_rface, py::arg("support"), py::arg("rim_edge"),
+        py::kw_only(), py::arg("tag_prefix") = py::none(),
+        "Restore a complete inner wire using the original surface and trim edges. Pick any edge of the hole.");
+  m.def(
+      "make_face_blend_rface",
+      [](const SurfaceBoundary& first, const SurfaceBoundary& second, const std::array<double, 2>& tension,
+         std::optional<bool> reverse, double tolerance, double angular_tolerance, double curvature_tolerance,
+         const TagPrefix& tag_prefix) {
+        return make_face_blend_rface(first, second,
+                                     {tension, reverse, tolerance, angular_tolerance, curvature_tolerance, tag_prefix});
+      },
+      py::arg("first"), py::arg("second"), py::kw_only(), py::arg("tension") = std::array<double, 2>{1., 1.},
+      py::arg("reverse") = py::none(), py::arg("tolerance") = 1.e-6, py::arg("angular_tolerance") = 1.e-4,
+      py::arg("curvature_tolerance") = 1.e-4, py::arg("tag_prefix") = py::none(),
+      "Bridge two open rails with independent G0, G1 or G2 conditions. Tension scales the two cross derivatives.");
+  m.def("inspect_surface_join_rcontinuity", &inspect_surface_join_rcontinuity, py::arg("support"), py::arg("edge"),
+        py::arg("target"), py::arg("target_edge") = py::none(), py::kw_only(), py::arg("samples") = 51,
+        "Measure trimmed boundary gap, normal angle in degrees and curvature jumps in inverse model units.");
 
   // ---- operators -----------------------------------------------------------------------------
   m.def(
@@ -345,6 +367,7 @@ void bind_surface(py::module_& m) {
        {"SurfaceBoundary", "SurfaceFillingSettings", "make_bezier_surface_rface", "make_cylindrical_surface_rface",
         "fit_point_grid_rface", "make_ruled_surface_rface", "make_gordon_surface_rface", "make_surface_patch_rface",
         "loft_rshell", "trim_surface_rface", "sew_faces_rshell", "make_solid_from_shell_rsolid",
-        "free_boundaries_rwirelist", "fill_holes_rshell"})
+        "free_boundaries_rwirelist", "fill_holes_rshell", "make_patch_from_hole_rface", "make_face_blend_rface",
+        "inspect_surface_join_rcontinuity"})
     ns.attr(name) = m.attr(name);
 }

@@ -1,3 +1,6 @@
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/reactive/element_ref.hpp"
 
 #include <algorithm>
@@ -9,7 +12,6 @@
 #include <unordered_set>
 
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include "internal.hpp"
 #include "scad/reactive/digest.hpp"
@@ -368,7 +370,7 @@ std::vector<ElementAnchor> anchors_for_role(const NodePtr& start, std::string_vi
 std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids,
                                             bool allow_missing) {
   std::vector<std::optional<Shape>> found(ids.size());
-  TopTools_IndexedMapOfShape map;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
   TopExp::MapShapes(root.wrapped(), detail::topabs_of(kind), map);
   const std::string prefix = std::string(kind_name(kind)) + "_";
   for (int i = 1; i <= map.Extent(); ++i) {

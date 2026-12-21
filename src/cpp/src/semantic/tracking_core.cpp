@@ -1,5 +1,9 @@
 // The history engine (see tracking_detail.hpp): identities, history queries,
 // roles, and the assembly of a TopoDelta.
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <atomic>
 #include <TopExp.hxx>
 
@@ -114,7 +118,7 @@ bool history_wanted() noexcept {
 
 namespace {
 
-void copy_into(std::vector<TopoDS_Shape>& to, const TopTools_ListOfShape& from) {
+void copy_into(std::vector<TopoDS_Shape>& to, const NCollection_List<TopoDS_Shape>& from) {
   to.clear();
   for (const TopoDS_Shape& shape : from)
     to.push_back(shape);
@@ -126,8 +130,8 @@ std::string_view pick_role(std::string_view specific, std::string_view general) 
 
 }  // namespace
 
-void query_history(HistorySource& history, const TopTools_IndexedMapOfShape& inputs, const QuerySpec& spec,
-                   std::vector<Witness>& out) {
+void query_history(HistorySource& history, const NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>& inputs,
+                   const QuerySpec& spec, std::vector<Witness>& out) {
   if (!history_wanted())
     return;
 
@@ -202,7 +206,7 @@ void query_sub_shape_history(HistorySource& history, const TopoDS_Shape& input, 
   if (!history_wanted())
     return;
   count_history_query();
-  TopTools_IndexedMapOfShape inputs;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> inputs;
   TopExp::MapShapes(input, type, inputs);
   query_history(history, inputs, spec, out);
 }
@@ -212,7 +216,7 @@ void query_list_history(HistorySource& history, const std::vector<TopoDS_Shape>&
   if (!history_wanted())
     return;
   count_history_query();
-  TopTools_IndexedMapOfShape distinct;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> distinct;
   for (const TopoDS_Shape& shape : inputs)
     distinct.Add(shape);
   query_history(history, distinct, spec, out);

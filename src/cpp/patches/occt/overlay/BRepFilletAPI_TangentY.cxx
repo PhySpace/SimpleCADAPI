@@ -1,4 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
 #include <BRepFilletAPI_TangentY.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -206,7 +213,7 @@ struct Layout
         tw[j] = (basic.jet(basic.fit(der[j]), end) + basic.jet(d, j)) * .5;
       dv[end] = herm.fit(der[2 + end], tw[0], tw[1]);
     }
-    TColgp_Array2OfPnt poles(1, n + 2, 1, n + 2);
+    NCollection_Array2<gp_Pnt> poles(1, n + 2, 1, n + 2);
     for (int i = 0; i < n + 2; ++i)
     {
       Row col(n);
@@ -216,8 +223,8 @@ struct Layout
       for (int j = 0; j < n + 2; ++j)
         poles(i + 1, j + 1) = gp_Pnt(p[j]);
     }
-    TColStd_Array1OfReal    knots(1, n);
-    TColStd_Array1OfInteger mult(1, n);
+    NCollection_Array1<double>    knots(1, n);
+    NCollection_Array1<int> mult(1, n);
     for (int i = 0; i < n; ++i)
     {
       knots(i + 1) = t[i];
@@ -341,7 +348,7 @@ bool BRepFilletAPI_TangentY::TryBuild(const TopoDS_Solid& s,
   {
     if (s.IsNull() || e1.IsNull() || e2.IsNull() || !std::isfinite(r) || r <= 0)
       return false;
-    TopTools_IndexedMapOfShape edges;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
     TopExp::MapShapes(s, TopAbs_EDGE, edges);
     if (!edges.Contains(e1) || !edges.Contains(e2))
       return false;
@@ -388,7 +395,7 @@ bool BRepFilletAPI_TangentY::TryBuild(const TopoDS_Solid& s,
     for (int i = 0; i < 2; ++i)
     {
       BRepAlgoAPI_Cut      op;
-      TopTools_ListOfShape a, b;
+      NCollection_List<TopoDS_Shape> a, b;
       a.Append(i ? fuse.Shape() : s);
       b.Append(i ? s : fuse.Shape());
       op.SetNonDestructive(true);

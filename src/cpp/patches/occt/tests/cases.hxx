@@ -1,6 +1,9 @@
 #pragma once
 // The Y-junction case family: a concave and a convex fillet edge meeting, tangentially or
 // nearly so, on a common face, with their other supports tangent or nearly tangent.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "fixtures.hxx"
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakePolygon.hxx>
@@ -25,7 +28,7 @@ struct Case
 
 inline TopoDS_Edge edge_at(const TopoDS_Shape& s, const gp_Pnt& p)
 {
-  TopTools_IndexedMapOfShape m;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> m;
   TopExp::MapShapes(s, TopAbs_EDGE, m);
   TopoDS_Vertex v = BRepBuilderAPI_MakeVertex(p);
   double best = 1e100;

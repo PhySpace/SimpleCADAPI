@@ -199,15 +199,12 @@ decltype(auto) guarded(const ErrorSpec& spec, F&& body) {
 // Defined in src/core/occt_guard.cpp so this header stays OCCT-free.
 [[noreturn]] void rethrow_occt_failure();
 
-// Wrap `body` so OCCT exceptions become KernelError.  Use this around every
-// direct OCCT call sequence: OCCT's Standard_Failure does not derive from
-// std::exception.
+// Standard_Failure is a std::exception in OCCT 8. Classify it in the
+// OCCT-aware translation unit before allowing other exceptions through.
 template <class F>
 decltype(auto) occt_guard(F&& body) {
   try {
     return std::forward<F>(body)();
-  } catch (const std::exception&) {
-    throw;
   } catch (...) {
     rethrow_occt_failure();
   }

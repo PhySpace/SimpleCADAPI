@@ -21,7 +21,7 @@ struct Support
   TopoDS_Face                   face;
   BRepAdaptor_Surface           s;
   double                        sign;
-  Handle(ShapeAnalysis_Surface) proj;
+  occ::handle<ShapeAnalysis_Surface> proj;
 
   explicit Support(const TopoDS_Face& f);
   gp_Pnt   P(const gp_Pnt2d& uv) const;

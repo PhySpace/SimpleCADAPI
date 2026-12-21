@@ -40,7 +40,7 @@ Solid sweep_multisection_rsolid(const std::vector<Shape>& given, const Wire& pat
       builder.SetMode(kernel::to_dir(placed, "binormal"));
       rotate = true;
     } else {
-      builder.SetMode(static_cast<Standard_Boolean>(is_frenet));
+      builder.SetMode(static_cast<bool>(is_frenet));
     }
     for (const Shape& section : profiles) {
       if (section.kind() != Kind::Face && section.kind() != Kind::Wire)

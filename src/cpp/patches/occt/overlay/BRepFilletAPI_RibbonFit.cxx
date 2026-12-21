@@ -1,4 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include <BRepFilletAPI_RibbonFit.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepCheck_Analyzer.hxx>
@@ -123,7 +126,7 @@ bool BRepFilletAPI_RibbonFit::TryBuild(const void*  ctx,
     if (!fit.IsDone())
       return false;
     fit.Solve(rhs);
-    TColgp_Array2OfPnt p(1, n, 1, n);
+    NCollection_Array2<gp_Pnt> p(1, n, 1, n);
     for (int i = 0; i < n; ++i)
       for (int j = 0; j < n; ++j)
       {
@@ -133,14 +136,14 @@ bool BRepFilletAPI_RibbonFit::TryBuild(const void*  ctx,
             poles[ij].SetCoord(c, poles[ij].Coord(c) + rhs(inner[ij] + c));
         p(i + 1, j + 1) = gp_Pnt(poles[ij]);
       }
-    TColStd_Array1OfReal    knots(1, n - 2);
-    TColStd_Array1OfInteger mult(1, n - 2);
+    NCollection_Array1<double>    knots(1, n - 2);
+    NCollection_Array1<int> mult(1, n - 2);
     for (int i = 1; i <= n - 2; ++i)
     {
       knots(i) = i == 1 ? 0 : i == n - 2 ? 1 : double(i) / (n - 1);
       mult(i)  = i == 1 || i == n - 2 ? 4 : 1;
     }
-    Handle(Geom_BSplineSurface) surf = new Geom_BSplineSurface(p, knots, knots, mult, mult, 3, 3);
+    occ::handle<Geom_BSplineSurface> surf = new Geom_BSplineSurface(p, knots, knots, mult, mult, 3, 3);
     for (int side = 0; side < 4; ++side)
       for (int j = 0; j <= 4 * n; ++j)
       {

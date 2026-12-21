@@ -1,7 +1,6 @@
-diff --git a/src/ChFi3d/ChFi3d_Builder_1.cxx b/src/ChFi3d/ChFi3d_Builder_1.cxx
-index ca92eef1..f4e40aa1 100644
---- a/src/ChFi3d/ChFi3d_Builder_1.cxx
-+++ b/src/ChFi3d/ChFi3d_Builder_1.cxx
+diff --git a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_1.cxx b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_1.cxx
+--- a/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_1.cxx
++++ b/src/ModelingAlgorithms/TKFillet/ChFi3d/ChFi3d_Builder_1.cxx
 @@ -20,6 +20,7 @@
  #include <Blend_FuncInv.hxx>
  #include <Blend_RstRstFunction.hxx>
@@ -10,7 +9,7 @@ index ca92eef1..f4e40aa1 100644
  #include <BRepLProp_SLProps.hxx>
  #include <BRepTopAdaptor_TopolTool.hxx>
  #include <ChFi3d.hxx>
-@@ -55,6 +56,8 @@
+@@ -56,6 +57,8 @@
  #include <TopoDS_Edge.hxx>
  #include <TopoDS_Face.hxx>
  #include <TopoDS_Shape.hxx>
@@ -19,7 +18,7 @@ index ca92eef1..f4e40aa1 100644
  #include <TopoDS_Vertex.hxx>
  #include <TopOpeBRepBuild_HBuilder.hxx>
  #include <TopOpeBRepDS_HDataStructure.hxx>
-@@ -316,11 +319,27 @@ ChFi3d_Builder::ChFi3d_Builder(const TopoDS_Shape& S, const Standard_Real Ta)
+@@ -344,11 +347,27 @@
  {
    myDS   = new TopOpeBRepDS_HDataStructure();
    myCoup = new TopOpeBRepBuild_HBuilder(mkbuildtool());

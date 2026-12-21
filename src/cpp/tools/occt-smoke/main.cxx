@@ -5,9 +5,12 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepTools_WireExplorer.hxx>
 #include <BRepTools.hxx>
+#include <Standard_Version.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Pln.hxx>
 #include <vector>
+
+static_assert(OCC_VERSION_HEX == 0x080002, "The SDK requires OCCT 8.0.2 headers");
 
 int main() {
   const auto support = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(), gp_Dir(0, 0, 1)), 0., 60., 0., 40.).Face();

@@ -13,7 +13,7 @@ off, to tell a speed-up from a bug (a result that differs with the switch set is
 
 | Variable | Effect |
 |---|---|
-| `SCA_WRAPPED=native\|ocp` | What `shape.wrapped` returns. Default: an OCP shape when OCP is installed (the `verify` extra), else the SDK's own OCCT shape. Read on each access. |
+| `SCA_WRAPPED=native\|ocp` | The default is the SDK’s OCCT 8.0.2 shape. Explicit `ocp` requests a copy for the external OCP 8 verifier (Python 3.11+). |
 | `SCA_EDITOR_TRACE=1` | The editor prints how long each step of a settle takes, and what the cache did with each cell. |
 | `SCA_EDITOR_TRACE_FILE=<path>` | With `SCA_EDITOR_TRACE`, write the trace there instead of stderr. |
 | `SCA_EDITOR_CALL_TIMEOUT`, `SCA_EDITOR_OPEN_WAIT` | Seconds the editor waits for a kernel call / for the page to open. |

@@ -1,0 +1,16 @@
+diff --git a/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx b/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx
+--- a/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx
++++ b/src/FoundationClasses/TKernel/Standard/Standard_ErrorHandler.hxx
+@@ -67,4 +67,11 @@
+ //! signal handler, this OCC_CONVERT_SIGNALS is not needed. Note however that
+ //! this requires that compiler option /EHa is used.
++
++// MinGW x64 unwinds C++ exceptions through SEH. A setjmp frame in
++// ChFi3d_Builder::Compute can fault while unwinding a rejected corner.
++// The SDK uses native C++ exceptions and installs no signal handler.
++#if defined(__MINGW32__) && defined(OCC_CONVERT_SIGNALS)
++  #undef OCC_CONVERT_SIGNALS
++#endif
+-
++
+ #if defined(OCC_CONVERT_SIGNALS)

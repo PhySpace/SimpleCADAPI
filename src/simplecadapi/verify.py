@@ -6,16 +6,15 @@ is easier to write against OCP, whose API every OCCT reference documents.  Insta
 
     pip install "simplecadapi[verify]"
 
-With OCP installed ``shape.wrapped`` is an OCP shape of its own kind (``TopoDS_Solid``, ...) made through the same
-conversion, so OCP functions take it as written; ``to_ocp`` is the explicit form (it returns the generic
-``TopoDS_Shape``)::
+The SDK keeps the native OCCT view even when the verifier is installed.
+Use the explicit conversion on Python 3.11 or newer::
 
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
     from simplecadapi.verify import to_ocp
 
     props = GProp_GProps()
-    BRepGProp.VolumeProperties_s(to_ocp(solid), props)      # or solid.wrapped
+    BRepGProp.VolumeProperties_s(to_ocp(solid), props)
     print(props.Mass())
 
 The conversion goes through OpenCASCADE's binary format (geometry only, bit-exact doubles, a few milliseconds for a
@@ -27,38 +26,17 @@ from __future__ import annotations
 
 from typing import Any
 
+from simplecadapi._glue.bridge import ocp_available
+
 __all__ = ["to_ocp", "from_ocp", "ocp_available"]
-
-_INSTALL_HINT = (
-    'OCP is not installed.  Verifier scripts that use OCP need the optional extra: pip install "simplecadapi[verify]" '
-    "(the SDK itself does not use OCP)."
-)
-
-
-def ocp_available() -> bool:
-    """True when OCP can be imported."""
-
-    try:
-        import OCP  # noqa: F401
-    except ImportError:
-        return False
-    return True
-
-
-def _require_ocp() -> None:
-    try:
-        import OCP  # noqa: F401
-    except ImportError as error:
-        raise ImportError(_INSTALL_HINT) from error
 
 
 def to_ocp(shape: Any) -> Any:
     """The OCP ``TopoDS_Shape`` of an SDK shape (a copy).
 
-    Down-cast it when a function wants the concrete type: ``TopoDS.Solid_s(to_ocp(solid))``.
+    Down-cast it when a function wants the concrete type: ``TopoDS.Solid(to_ocp(solid))``.
     """
 
-    _require_ocp()
     from simplecadapi._glue import bridge
 
     if not hasattr(shape, "to_brep"):
@@ -72,7 +50,6 @@ def to_ocp(shape: Any) -> Any:
 def from_ocp(shape: Any) -> Any:
     """The SDK shape (``Solid``, ``Face``, ... as the content says) of an OCP ``TopoDS_Shape`` (a copy)."""
 
-    _require_ocp()
     from simplecadapi._glue import bridge
 
     if hasattr(shape, "to_brep"):
