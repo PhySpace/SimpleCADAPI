@@ -18,26 +18,46 @@ Three clickable prototypes (2026-11-28):
 
 ## How it works
 
+Changed on 2026-12-02 (branch `feat/editor-8-agent-in-step`): the editor no longer starts `claude -p` itself. It publishes
+the requests, and any agent on any harness takes them. Not every CAD engineer has Claude Code, and the editor should not be
+tied to one agent.
+
 - The person picks faces, edges, solids or components and opens "Ask AI" (in the context bar or the command bar).
-- `POST /api/requests {note, items}` makes a request. `AgentRequests` (`src/simplecadapi/editor/agent_requests.py`) starts
-  `claude -p` in the workspace. The prompt holds the note, the picks as `ql` selectors (the code the selection cell holds),
-  the notebook's steps and the instruction to name a new step with `# 名称：` / `# 说明：` lines (the feature tree shows them).
-- **What the agent may use:** `sca cell`, `sca snapshot`, `sca ops`, Read/Glob/Grep, and the SDK skill. Edit, Write, web
-  access and other shell commands are denied. So the running editor stays the one writer of the notebook, and the page
-  shows each edit live.
-- **Progress:** the agent's stream (`--output-format stream-json`) is turned into stages (理解需求 → 查看零件 → 修改模型 → 检查结果 →
-  完成) and steps in plain words. They reach the pages as `request` messages.
-- **One undo step:** the agent's cell commands carry its request id (`SCA_AGENT_REQUEST` in its environment, sent as the
-  header `X-Sca-Agent-Request` by `sca`). The server notes the cells each one touched. When the request ends, only those
-  cells' changes are recorded as one history entry (`FeatureService.record_changes(..., only=...)`). Edits the person made
-  meanwhile are not taken back by undoing the agent.
-- **Kept across restarts:** requests are stored in `.sca-editor/requests.json` and ids go on from the last one. A request
-  cut off by a restart is marked failed.
-- **Choosing an agent:** `SCA_AGENT_CMD` replaces the executable (the tests use a stand-in). `SCA_AGENT_MODEL` picks the
-  model, otherwise the CLI's default.
+- `POST /api/requests {note, items}` queues a request (`waiting`). `AgentRequests` (`src/simplecadapi/editor/agent_requests.py`)
+  tells every subscriber of `GET /api/requests/events` (server-sent events: `hello` with the open requests, then each
+  `request` change; a comment line every 15 s).
+- **Taking one:** `POST /api/requests/claim {id?, agent?}` (or `sca request next`) turns the oldest waiting request
+  `working` and answers with the task: the note, the picks as `ql` selectors (the code the selection cell holds), the
+  notebook's cells and a ready prompt (with the instruction to name a new step with `# 名称：` / `# 说明：` lines). One
+  request is worked on at a time; a request about a part that is no longer open fails at the claim.
+- **Progress:** the agent may say what it does (`POST /api/requests/{id}/step {step, phase?}`, `sca request step`). Its cell
+  writes move the bar to "修改模型" by themselves. The stages: 理解需求 → 查看零件 → 修改模型 → 检查结果 → 完成.
+- **The end:** `POST /api/requests/{id}/done|fail {summary}` (`sca request done|fail`). An agent that says nothing for 10
+  minutes (no step, no cell command) loses the request (`failed`).
+- **One undo step:** cell commands that carry the request id (header `X-Sca-Agent-Request`, which `sca` sends from
+  `SCA_AGENT_REQUEST`), and without one every outside cell command while a request is worked on, are noted as that
+  request's. When it ends, only those cells' changes are recorded as one history entry
+  (`FeatureService.record_changes(..., only=...)`). Edits the person made on the page meanwhile are not taken back.
+- **The page** says how many agents listen (`agents` in `hello`, the `agents` message, `GET /api/requests`). With none, the
+  panel says so and how to connect one; a waiting request can be taken back (`POST /api/requests/{id}/cancel`).
+- **Kept across restarts:** requests are stored in `.sca-editor/requests.json` and ids go on from the last one. A waiting
+  request still waits; a working one cut off by a restart is marked failed.
+- **The Claude Code bridge** (`src/simplecadapi/editor/agent_bridge.py`, `sca request serve`) is one subscriber among
+  others: for each request it runs `claude -p` with only the editor's commands allowed (`sca cell`, `sca snapshot`,
+  `sca ops`, `sca request`, Read/Glob/Grep, the SDK skill), turns its stream into steps, and ends the request with its last
+  sentence unless the agent ended it itself. `--cmd` runs any other command instead, with the prompt on stdin.
+  `SCA_AGENT_CMD` and `SCA_AGENT_MODEL` still choose the command and Claude's model.
+
+- **One-click connect** (2026-12-10): the panel lists the agents installed on this computer (Claude Code, opencode, agy;
+  `src/simplecadapi/editor/local_agents.py`) and starts `sca request serve` for the one picked, as a child of the editor,
+  so a person never opens a terminal. The page names an agent by id, never a command; `POST /api/agents/local` answers
+  only a local caller with a local Origin. The choice is kept in `.sca-editor/agent.json` and connected again at start.
+  Agents other than Claude Code run with their own auto-approve flag (the page says "acts on its own"); a command may
+  take the prompt as an argument with `{prompt}` (agy) instead of stdin.
+- **The list** shows the requests still open and the newest finished one; older ones fold under "更早的留言".
 
 ## Open
 
 - **Cost:** a request is a full agent run. The user raised this. There is no budget or per-request limit yet.
-- **Other agents:** another coding agent would need the same contract: edit only through `sca cell`, and pass the request id.
-- **No cancel button:** a request ends by itself, after 10 minutes at most.
+- **No cancel for a request being worked on:** only a waiting one can be taken back.
+- **Several agents at once:** they can all listen, but only one works at a time (the notebook has one writer).

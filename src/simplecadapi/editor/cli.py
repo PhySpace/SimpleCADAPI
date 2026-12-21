@@ -12,6 +12,7 @@
     sca new NAME [--kind part|assembly|sample] # a new notebook (a part starts empty); the editor lists it at once
     sca feature specs|ls|add|edit|rm|undo|redo   # the features the buttons make, from the command line
     sca sketch ls|get|put|solve|op              # edit a sketch feature's document (trim, extend, ...)
+    sca request ls|watch|next|step|done|fail|cancel|serve   # answer the requests a person leaves for an AI
 """
 
 from __future__ import annotations
@@ -151,6 +152,71 @@ def configure(subparsers: argparse._SubParsersAction) -> None:
     new.add_argument("--workspace", "-w", type=Path, default=None)
     new.set_defaults(handler=_new_notebook, printer=_print_json)
     _configure_features(subparsers)
+    _configure_requests(subparsers)
+
+
+def _configure_requests(subparsers: argparse._SubParsersAction) -> None:
+    """``sca request``: the requests a person leaves on picked geometry, for any agent (agent_requests.py, agent_bridge.py)."""
+    request = subparsers.add_parser(
+        "request",
+        help="take and answer the requests a person leaves for an AI in the editor",
+        description="A person picks geometry in the editor and writes what to do with it.  The editor queues the "
+        "request and publishes it (server-sent events at /api/requests/events); any agent takes it: `sca request next` "
+        "waits for one and claims it (the answer holds a ready prompt), the agent edits with `sca cell` and ends it with "
+        "`sca request done ID \"<one sentence>\"`.  `sca request serve` does all of that with Claude Code, or any command "
+        "that reads the prompt on stdin.",
+    )
+    sub = request.add_subparsers(dest="request_command", required=True)
+
+    def where(parser: argparse.ArgumentParser) -> None:
+        _pin_options(parser)
+        parser.add_argument("--workspace", "-w", type=Path, default=None, help="the workspace the editor serves (default: found from the current directory)")
+
+    ls = sub.add_parser("ls", help="the requests and their state, and how many agents listen")
+    where(ls)
+    ls.set_defaults(handler=_request_ls, printer=_print_json)
+    watch = sub.add_parser("watch", help="print the editor's request events as JSON lines, as they come (Ctrl+C stops)")
+    where(watch)
+    watch.set_defaults(handler=_request_watch, printer=lambda report: None)
+    nxt = sub.add_parser("next", help="wait for a request and claim it; prints the task (with a ready prompt)")
+    where(nxt)
+    nxt.add_argument("--id", type=int, default=None, help="claim this request (default: the oldest waiting)")
+    nxt.add_argument("--agent", default="", help="a name for the agent, shown to the person")
+    nxt.add_argument("--timeout", type=float, default=None, help="give up after this many seconds (exit 1); default: wait")
+    nxt.add_argument("--prompt", action="store_true", help="print only the prompt, not the JSON task")
+    nxt.set_defaults(handler=_request_next, printer=_print_task)
+    step = sub.add_parser("step", help="tell the person what the agent does now (a few words)")
+    where(step)
+    step.add_argument("id", type=int)
+    step.add_argument("text")
+    step.add_argument("--phase", type=int, default=None, help="how far it is: 1 looking, 2 changing the model, 3 checking")
+    step.set_defaults(handler=_request_step, printer=_print_json)
+    for name, text in (("done", "end a request: what was changed, in one sentence for the person"),
+                       ("fail", "end a request that could not be done: why, in one sentence")):
+        end = sub.add_parser(name, help=text)
+        where(end)
+        end.add_argument("id", type=int)
+        end.add_argument("summary")
+        end.set_defaults(handler=_request_end, printer=_print_json, ok=name == "done")
+    cancel = sub.add_parser("cancel", help="take back a request no agent has claimed")
+    where(cancel)
+    cancel.add_argument("id", type=int)
+    cancel.set_defaults(handler=_request_cancel, printer=_print_json)
+    serve = sub.add_parser(
+        "serve",
+        help="answer requests with an agent command, one after another (default: Claude Code)",
+        description="Listen for requests and run an agent for each: Claude Code (`claude -p`, allowed only the editor's "
+        "commands) by default, or --cmd, a command that reads the prompt on stdin and edits with `sca cell` "
+        "(SCA_AGENT_REQUEST is set for it).  It may end the request itself with `sca request done`; otherwise its "
+        "output's last line does.",
+    )
+    where(serve)
+    serve.add_argument("--cmd", default=None, help="the agent command (default: SCA_AGENT_CMD, else claude)")
+    serve.add_argument("--claude", action="store_true", default=None, help="treat --cmd as Claude Code (its flags and stream)")
+    serve.add_argument("--agent", default="", help="a name for the agent, shown to the person")
+    serve.add_argument("--model", default=None, help="Claude Code's model (default: SCA_AGENT_MODEL, else its own)")
+    serve.add_argument("--once", action="store_true", help="answer one request, then stop")
+    serve.set_defaults(handler=_request_serve, printer=lambda report: None)
 
 
 def _configure_features(subparsers: argparse._SubParsersAction) -> None:
@@ -641,7 +707,7 @@ def _call(url: str, path: str, body: dict | None = None, timeout: float | None =
 
     data = None if body is None else json.dumps(body).encode("utf-8")
     headers = {"Content-Type": "application/json"}
-    if os.environ.get("SCA_AGENT_REQUEST"):  # run by the editor for a request left on picked geometry (agent_requests.py)
+    if os.environ.get("SCA_AGENT_REQUEST"):  # an agent working on a request left on picked geometry (agent_requests.py)
         headers["X-Sca-Agent-Request"] = os.environ["SCA_AGENT_REQUEST"]
     request = urllib.request.Request(url + path, data=data, headers=headers, method="GET" if body is None else "POST")
     seconds = _call_timeout() if timeout is None else timeout
@@ -795,6 +861,82 @@ def _slim(report: dict[str, Any], *, code: bool) -> dict[str, Any]:
             for c in report["cells"]
         ],
     }
+
+
+def _request_editor(args: argparse.Namespace) -> tuple[Path, str, dict[str, str]]:
+    start = (getattr(args, "workspace", None) or Path.cwd()).expanduser().resolve()
+    found = _find_editor(start, _pinned(args))
+    if found is None:
+        raise ValueError("no editor is running on this workspace (start `sca edit`)")
+    workspace, url, instance = found
+    return workspace, url, {"url": url, "workspace": str(workspace), "instance": instance}
+
+
+def _request_ls(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    _workspace, url, editor = _request_editor(args)
+    return {"editor": editor, **_call(url, "/api/requests")}, 0
+
+
+def _request_watch(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    import json
+
+    from .agent_bridge import events
+
+    _workspace, url, _editor = _request_editor(args)
+    try:
+        while True:
+            for event in events(url):
+                print(json.dumps(event, ensure_ascii=False), flush=True)
+    except KeyboardInterrupt:
+        return {}, 0
+    except OSError as error:
+        raise ValueError(f"the editor's event stream ended: {error}") from error
+
+
+def _request_next(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from .agent_bridge import next_task
+
+    _workspace, url, editor = _request_editor(args)
+    task = next_task(url, agent=args.agent, timeout=args.timeout, request_id=args.id)
+    if task is None:
+        return {"ok": False, "error": f"no request came within {args.timeout:g}s"}, 1
+    return {"ok": True, "editor": editor, "only_prompt": args.prompt, **task}, 0
+
+
+def _print_task(report: dict[str, Any]) -> None:
+    if report.pop("only_prompt", False) and report.get("ok"):
+        print(report["prompt"])
+    else:
+        _print_json(report)
+
+
+def _request_step(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    _workspace, url, _editor = _request_editor(args)
+    report = _call(url, f"/api/requests/{args.id}/step", {"step": args.text, "phase": args.phase})
+    return report, 0 if report.get("ok") else 1
+
+
+def _request_end(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    _workspace, url, _editor = _request_editor(args)
+    report = _call(url, f"/api/requests/{args.id}/{'done' if args.ok else 'fail'}", {"summary": args.summary})
+    return report, 0 if report.get("ok") else 1
+
+
+def _request_cancel(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    _workspace, url, _editor = _request_editor(args)
+    report = _call(url, f"/api/requests/{args.id}/cancel", {})
+    return report, 0 if report.get("ok") else 1
+
+
+def _request_serve(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
+    from .agent_bridge import serve
+
+    workspace, url, editor = _request_editor(args)
+    try:
+        code = serve(url, editor, workspace, cmd=args.cmd, claude=args.claude, agent=args.agent, model=args.model, once=args.once)
+    except KeyboardInterrupt:
+        return {}, 0
+    return {}, code
 
 
 def _cell_ls(args: argparse.Namespace) -> tuple[dict[str, Any], int]:
