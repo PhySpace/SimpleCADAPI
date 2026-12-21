@@ -1,0 +1,42 @@
+# Surface editing with measurable joins
+
+Decision of 2026-12-21, on feat/ophandler after the OCCT 8.0.2 migration.
+
+The owner asked for functional operations to remove faces, patch openings, choose continuity, round
+edges and blend faces. The useful outcome is a sequence a designer can run and inspect. Zebra stripes,
+the modelling steps and the actual code are primary evidence. A request for G2 alone proves nothing.
+Keep construction and diagnostics separate. Keep the result of each operation available for comparison.
+
+## Acceptance cases, planned before implementation
+
+| Model | Build and inspect | Checks |
+| --- | --- | --- |
+| Three-way corner | Round intersecting edges, open the corner, rebuild a transition between the exposed edges, patch the remaining loop, sew. Step through the Python that made each stage. | Validate the body before and after, count free loops and measure all patch joins. |
+| Pipe tee | Intersect the outside cylinders, round the junction, bore both passages and section the result. | Three open ports into one passage, positive material volume, wall sections and a valid solid. |
+| Door skin | Bridge two crowned panels with identical rails at G0, G1 and G2. Compare the same view and light. | Check both joins independently for gap, tangent-plane angle and signed transverse normal curvature jump. Include an intentionally poor join. |
+| Fading feature | Vary the height of a ridge and the surrounding surface along the panel, preserving a regular underlying surface. Show transverse sections. | Measure section heights and check the value and first two derivatives at the fade-out. |
+| Repair coupons | Heal a variable round, restore a cylindrical opening on its original surface. | Unchanged sources, removed/retained face history, recovered volume, area and sewing. |
+
+Default to view-dependent reflected stripes with independent direction and density. Keep per-face
+normals separate, with a seam overlay that can be turned off. Show units, sample counts and maxima.
+Do not infer global fairness or Class A certification from discrete samples or a rendering.
+Use only actual SDK results in the interactive page. Keep the build reproducible and the page usable offline.
+
+## Baseline and choices
+
+* OCCT 8.0.2 with surfacing-6 passes the direct variable round, defeaturing and cylindrical trim
+  probes in src/cpp/patches/occt/tests/surfacing.cxx. Expose them and verify at the SDK boundary.
+  Change the kernel if a reproducer isolates a defect there.
+* A missing patch and a healed solid have different topology. Use distinct return types and preserve
+  actual history. A skipped removal or disconnected shell is a failure.
+* Existing SurfaceBoundary accepts C0/G1/G2. Preserve C0 spelling, add G0, and reuse the same
+  boundary abstraction for two-sided transitions. Reuse an exact underlying surface only on explicit
+  request and a whole inner loop. A fitted filling can depart from that surface.
+* A position-only seam test misses kinks. A normal-only test misses curvature jumps. Evaluate the
+  underlying surfaces at trimmed boundaries, independently of the display mesh.
+
+## Commit subjects
+
+* DECISION: Separate open shells from healed solids and track variable edge rounds
+* DECISION: Construct and measure surface transitions from their support boundaries
+* DECISION: Verify surface workflows with executable modelling examples and reflected stripes

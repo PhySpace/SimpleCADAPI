@@ -214,6 +214,8 @@
 "faces_of": "simplecadapi.kernel.ocp_topology",
 "fill_holes_rshell": "simplecadapi.operators.geometry",
 "fillet_corner_rsketch": "simplecadapi.operators.sketch",
+"defeature_rsolid": "simplecadapi.operators.features",
+"open_shell_rshell": "simplecadapi.operators.features",
 "fillet_rsolid": "simplecadapi.operators.features",
 "fit_cubic_bspline_control_points": "simplecadapi.math",
 "fit_point_grid_rface": "simplecadapi.operators.geometry",

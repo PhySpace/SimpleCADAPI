@@ -533,6 +533,8 @@ def _node_display_category(op: str) -> str:
         "make_fillet_rsolid",
         "make_chamfer_rsolid",
         "make_shell_rsolid",
+        "defeature_rsolid",
+        "open_shell_rshell",
         "make_offset_rsolid",
         "make_draft_rsolid",
     }:

@@ -118,6 +118,8 @@ void register_sweeps(reactive::ExecutorRegistry& registry) {
 void register_blends(reactive::ExecutorRegistry& registry) {
   registry.add("make_fillet_rsolid", [](Params p, Inputs in, const ScalarValues&) {
     FilletOptions options;
+    if (p.find("end_radius"))
+      options.end_radius = number(p, "end_radius");
     if (const Value* y = p.find("strategy_auto_y_patch"); y != nullptr && y->is_bool())
       options.strategy_auto_y_patch = y->as_bool();
     return one(fillet_rsolid(Solid(input(in, 0)), rest<Edge>(in, 1, in.size()), number(p, "radius"), {}, options));
@@ -129,6 +131,12 @@ void register_blends(reactive::ExecutorRegistry& registry) {
     if (!param(p, "reference_direction").is_null())
       options.reference_direction = vec_of(param(p, "reference_direction"));
     return one(chamfer_rsolid(Solid(input(in, 0)), rest<Edge>(in, 1, in.size()), number(p, "distance"), options));
+  });
+  registry.add("open_shell_rshell", [](Params, Inputs in, const ScalarValues&) {
+    return one(open_shell_rshell(input(in, 0), rest<Face>(in, 1, in.size())));
+  });
+  registry.add("defeature_rsolid", [](Params, Inputs in, const ScalarValues&) {
+    return one(defeature_rsolid(Solid(input(in, 0)), rest<Face>(in, 1, in.size())));
   });
   registry.add("make_shell_rsolid", [](Params p, Inputs in, const ScalarValues&) {
     return one(shell_rsolid(Solid(input(in, 0)), rest<Face>(in, 1, in.size()), number(p, "thickness")));

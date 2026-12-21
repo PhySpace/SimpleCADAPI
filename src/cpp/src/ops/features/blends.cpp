@@ -144,10 +144,22 @@ Solid fillet_rsolid(const Solid& solid, const EdgeSelection& edges, const Scalar
       // Recorded only when on, so records of the standard algorithm stay as they were.
       if (options.strategy_auto_y_patch)
         rec.param("strategy_auto_y_patch", Value(true));
-      TrackedResult tracked = tracked_fillet(solid, attempt.edges, radius_value, options.strategy_auto_y_patch);
-      return finish_blend(solid, std::move(tracked), attempt, "fillet", radius_value, rec, tags, "fillet.patch");
+      std::optional<double> end;
+      if (options.end_radius) {
+        end = rec.scalar("end_radius", *options.end_radius);
+        if (*end <= 0)
+          throw ValueError("end_radius must be positive");
+        if (options.strategy_auto_y_patch)
+          throw ValueError("end_radius cannot be combined with strategy_auto_y_patch");
+        attempt.size = std::max(radius_value, *end);
+      }
+      TrackedResult tracked = tracked_fillet(solid, attempt.edges, radius_value, options.strategy_auto_y_patch, end);
+      return finish_blend(solid, std::move(tracked), attempt, "fillet", *attempt.size, rec, tags, "fillet.patch");
     });
   } catch (const std::exception& error) {
+    // Constant-radius probes cannot diagnose a varying radius.
+    if (options.end_radius)
+      raise_harness_error(spec, error);
     const BlendRetry retry = [&](const Edge& edge) {
       try {
         (void)tracked_fillet(solid, {edge}, *attempt.size);

@@ -498,6 +498,8 @@ PUBLIC_API_COVERAGE: Dict[str, Dict[str, str]] = {
     },
     "fillet_rsolid": {"status": "replayable", "op": "make_fillet_rsolid"},
     "chamfer_rsolid": {"status": "replayable", "op": "make_chamfer_rsolid"},
+    "open_shell_rshell": {"status": "replayable", "op": "open_shell_rshell"},
+    "defeature_rsolid": {"status": "replayable", "op": "defeature_rsolid"},
     "shell_rsolid": {"status": "replayable", "op": "make_shell_rsolid"},
     "make_bezier_surface_rface": {
         "status": "replayable",
@@ -716,6 +718,8 @@ CANONICAL_CORE_OP_SET: Tuple[str, ...] = (
     "make_fillet_rsolid",
     "make_chamfer_rsolid",
     "make_shell_rsolid",
+    "open_shell_rshell",
+    "defeature_rsolid",
     "make_bezier_surface_rface",
     "make_cylindrical_surface_rface",
     "fit_point_grid_rface",
@@ -4795,6 +4799,7 @@ def _execute_graph(
                                 solid,
                                 edges,
                                 params["radius"],
+                                end_radius=params.get("end_radius"),
                                 strategy_auto_y_patch=bool(params.get("strategy_auto_y_patch", False)),
                             )
                             _store_outputs(node, result)
@@ -4832,13 +4837,11 @@ def _execute_graph(
                             _store_outputs(node, result)
                         continue
 
-                    if op_name == "make_shell_rsolid":
-                        ctx.require_params(
-                            node.node_id,
-                            op_name,
-                            params,
-                            ("thickness", "removed_face_count"),
-                        )
+                    if op_name in {"make_shell_rsolid", "defeature_rsolid", "open_shell_rshell"}:
+                        required = ("removed_face_count",)
+                        if op_name == "make_shell_rsolid":
+                            required += ("thickness",)
+                        ctx.require_params(node.node_id, op_name, params, required)
                         input_outputs = _input_outputs(ctx, outputs, node, 0)
                         if input_outputs:
                             solid = cast(Solid, input_outputs[0])
@@ -4858,7 +4861,12 @@ def _execute_graph(
                                 ctx.fail(
                                     f"Graph node '{node.node_id}' ({op_name}) expected {expected} selected face(s), got {len(faces)}"
                                 )
-                            result = ops.shell_rsolid(solid, faces, params["thickness"])
+                            if op_name == "make_shell_rsolid":
+                                result = ops.shell_rsolid(solid, faces, params["thickness"])
+                            elif op_name == "defeature_rsolid":
+                                result = ops.defeature_rsolid(solid, faces)
+                            else:
+                                result = ops.open_shell_rshell(solid, faces)
                             _store_outputs(node, result)
                         continue
 

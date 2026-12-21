@@ -189,6 +189,8 @@ from simplecadapi._cpp import (
     extrude_rsolid,
     extrude_taper_rsolid,
     extrude_until_rsolid,
+    defeature_rsolid,
+    open_shell_rshell,
     fillet_rsolid,
     helical_sweep_rsolid,
     intersect_rsolid,
@@ -776,6 +778,8 @@ __all__ = [
     "render_screenshot_rpath",
     # Advanced feature operations
     "chamfer_rsolid",
+    "defeature_rsolid",
+    "open_shell_rshell",
     "fillet_rsolid",
     "shell_rsolid",
     # Other

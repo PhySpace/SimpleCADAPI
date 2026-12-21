@@ -82,14 +82,29 @@ bool kernel_has_y_patch() {
   return true;
 }
 
-TrackedResult tracked_fillet(const Solid& solid, const std::vector<Edge>& edges, double radius, bool auto_y_patch) {
+TrackedResult tracked_fillet(const Solid& solid, const std::vector<Edge>& edges, double radius, bool auto_y_patch,
+                             std::optional<double> end_radius) {
   return occt_guard([&] {
     BRepFilletAPI_MakeFillet fillet(solid.wrapped());
     if (auto_y_patch) {
       fillet.SetYPatch(true);
     }
-    for (const Edge& edge : edges)
-      fillet.Add(radius, TopoDS::Edge(edge.wrapped()));
+    for (const Edge& edge : edges) {
+      const auto& rail = TopoDS::Edge(edge.wrapped());
+      if (!end_radius) {
+        fillet.Add(radius, rail);
+        continue;
+      }
+      if (fillet.Contour(rail) > 0)
+        throw ValueError("end_radius needs distinct edges");
+      fillet.Add(rail);
+      const int contour = fillet.Contour(rail);
+      if (contour <= 0 || fillet.NbEdges(contour) != 1 || fillet.Closed(contour))
+        throw ValueError("end_radius requires independent open edges without tangent chains");
+      // The contour can be oriented against the edge's increasing 3D curve parameter.
+      const bool forward = fillet.FirstVertex(contour).IsSame(TopExp::FirstVertex(rail));
+      fillet.SetRadius(forward ? radius : *end_radius, forward ? *end_radius : radius, contour, 1);
+    }
     fillet.Build();
     if (!fillet.IsDone())
       throw ValueError("Fillet failed: OCC build did not complete");
