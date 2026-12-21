@@ -55,6 +55,14 @@ Two six-axis arms, each an assembly of part notebooks composed with `scad.use`. 
 
 The editor, `sca edit`, is code-first: cells on the left, the live model on the right, a slider for every parameter. Click a solid, face, edge or vertex and it writes a selection into the notebook. Your agent reads what you picked from the file, so "chamfer these two edges" needs no ids. The editor and `sca run` share one runtime and one per-cell cache; on the six-axis arm a joint angle already seen re-renders in 0.6 s, a new one in 2.7 s (2.2.7).
 
+## Surface editing
+
+Follow the [intersecting fillet example](docs/skill/references/domains/curve-surface-editing.md)
+from the first round through face removal, a G2 blend and two G1 corner patches.
+Check all eight joins on the finished solid. The [offline surface demo](examples/surface_studio/README.md)
+includes the Python for each step, moving zebra stripes and measured errors on six models.
+Open `examples/surface_studio/index.html` in a browser after cloning the repository.
+
 ## The skill
 
 The skill is how an agent learns the SDK. It is a router and a library of small pages, written so the agent reads exactly what a step needs, in one parallel batch.

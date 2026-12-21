@@ -21,6 +21,10 @@ user-facing notes live in [`docs/updates/`](docs/updates/) (English and
   skill pages `export-and-translation` are now `export`.
 
 ### Added
+- [Surface editing](docs/skill/references/domains/curve-surface-editing.md) includes opening shells,
+  healing solids, variable-radius fillets, exact restoration of a hole on its carrier, per-edge
+  G0/G1/G2 patch constraints, two-sided face blends and sampled join measurements.
+  The [offline demo](examples/surface_studio/README.md) shows the modelling steps and reflected stripes.
 - `fillet_rsolid(..., strategy_auto_y_patch=True)`: the Y transition. Where a concave and a convex selected edge meet
   tangentially or nearly so (a post flush with a plate side, a wall a few degrees off it), two rolling-ball fillets cannot
   meet — one ball lies outside the material, the other inside — and the standard kernel fails or returns a

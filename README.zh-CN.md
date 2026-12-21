@@ -55,6 +55,13 @@ SimpleCADAPI 从这一点出发。
 
 编辑器 `sca edit` 是代码优先的：左边是单元，右边是实时模型，每个参数都有滑块。点选实体、面、边或顶点，它就把一条选择写进 notebook。Agent 从文件里读到你选了什么，所以“把这两条边倒角”不需要任何 id。编辑器和 `sca run` 共用同一个运行时和同一份逐单元缓存；在六轴臂上，见过的关节角 0.6 秒重新渲染，新角度 2.7 秒（2.2.7）。
 
+## 曲面编辑
+
+[交叉圆角教程](docs/skill/references/domains/curve-surface-editing.md)从滚圆开始，演示如何移除三张面、
+重建 G2 过渡带、用 G1 补面封住两端，再缝合成实体，复测八道接缝。
+克隆仓库后，用浏览器打开 `examples/surface_studio/index.html`。
+[曲面实验室](examples/surface_studio/README.md)提供六个模型的分步代码、动态斑马纹和接缝实测数据。
+
 ## Skill
 
 Skill 是 agent 学会使用 SDK 的方式。它是一个路由页加一批小页面，写成让 agent 恰好读到一步所需的内容，并且一批并行读完。

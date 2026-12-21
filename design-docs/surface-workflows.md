@@ -51,9 +51,17 @@ Each demo step uses the actual SDK output. The viewer samples a reflected enviro
 per-face normals. Its plots use the analytic derivatives from the B-rep. The builder checks validity,
 and the offline browser check verifies the scripts, stage selection, lighting and comparisons.
 
+## Documentation checks
+
+Keep the parameter descriptions and runnable examples in the SDK docstrings so the generated
+API reference and Python help describe the same behaviour. Run each rendered example in isolation.
+The workflow guide also rebuilds the enclosure and checks all eight final joins. This catches changes
+to selection, trim ownership and tolerances that a signature comparison alone cannot detect.
+
 ## Commit subjects
 
 * DECISION: Separate open shells from healed solids and track variable edge rounds
 * DECISION: Construct and measure surface transitions from their support boundaries
 * DECISION: Let the modeller set separate fit tolerances for angle and curvature
 * DECISION: Verify surface workflows with executable modelling examples and reflected stripes
+* DECISION: Run the surface API examples and measure the finished part in the editing guide

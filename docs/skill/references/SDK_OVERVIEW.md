@@ -20,6 +20,7 @@
 ## Main SDK surfaces
 
 - Geometry and modeling operations in `references/docs/api/`.
+- [Surface editing](domains/curve-surface-editing.md) covers face removal, variable fillets, patches, blends, sewing and seam measurements.
 - Standard parts library in `references/docs/stdlib/`, including `scad.std.gear` gear, ring gear, rack, and cycloidal disc factories plus `scad.std.bearing` bearing assembly factories.
 - Core shape/type semantics in `references/docs/core/`.
 - Graph/model serialization and replay APIs.
