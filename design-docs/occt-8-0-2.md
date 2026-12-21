@@ -54,6 +54,22 @@ the external verifier separately under Python 3.12. The helical and herringbone
 tests retain their original volume and topology expectations. The regenerated
 region fixtures retain the original volume and topology counts.
 
-## Commit
+WSL2 Ubuntu 26.04 with GCC 15.2 also passed both kernel smoke tests and all
+14 C++ suites in Release and with ASan and UBSan. The Python 3.12 suite
+covered the generated surface guide, strict native comparisons and a separate
+run of the external verifier.
+
+## Editable build inputs
+
+On PR #118 all four Python jobs and the editor installed the extension, then
+the first `uv run` tried to rebuild it without the OCCT prefix supplied during
+installation. In WSL, `uv sync -v --locked --group dev --dry-run` identified
+the new `tools/build_backend/__pycache__/scad_build.*.pyc` as the latest input.
+Track `tools/build_backend/scad_build.py` directly. Generating bytecode should
+reuse the installed extension. Changing the backend source must invalidate it.
+The regular CI sequence of `uv sync` followed by `uv run` exercises this path.
+
+## Commits
 
 - DECISION: Make patched OCCT 8.0.2 the only SimpleCADAPI modelling kernel
+- DECISION: Track the build backend source without invalidating the extension on import

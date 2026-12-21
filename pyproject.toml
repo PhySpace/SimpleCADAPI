@@ -175,7 +175,8 @@ dev = [
 # machine) whenever a cache key changed.  uv's default key is pyproject.toml, so a version bump or a dependency edit forced
 # a rebuild nobody needed.  Rebuild only when the C++ module's inputs change.
 cache-keys = [
-  { file = "tools/build_backend/**" },
+  # Importing the backend writes __pycache__ during the build. Tracking it forces the next uv run to rebuild.
+  { file = "tools/build_backend/scad_build.py" },
   { file = "src/cpp/patches/**" },
   { file = "src/cpp/tools/build_occt.py" },
   { file = "src/cpp/tools/occt_patches.py" },
