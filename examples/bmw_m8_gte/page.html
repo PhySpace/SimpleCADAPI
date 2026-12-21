@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M8 GTE · SimpleCAD / Surface Studies</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 "Segoe UI",Arial,"Microsoft YaHei",sans-serif;color:#19202c;background:#edf0f3}
+main{position:fixed;inset:0;background:linear-gradient(170deg,#fff 0%,#edf1f5 37%,#cbd1d8 60%,#eef1f4 87%)}
+canvas{width:100%;height:100%;display:block;touch-action:none;cursor:grab}canvas:active{cursor:grabbing}
+header,section,footer{position:absolute;left:4%;right:4%;display:flex;align-items:center;justify-content:space-between;gap:16px;pointer-events:none}
+header{top:4%;align-items:flex-start}section{bottom:96px;align-items:end}footer{bottom:4%}
+button,input,summary,details,nav{pointer-events:auto}button,summary{font:inherit;font-weight:550;border:0;cursor:pointer;background:none;color:inherit;white-space:nowrap}
+h1{font-size:clamp(32px,4vw,64px);letter-spacing:-.07em;font-weight:640;line-height:1;margin:13px 0 7px}
+small,label{font:600 11px/1.5 "Segoe UI",sans-serif;color:#536170;letter-spacing:.14em}
+i{display:inline-block;width:29px;height:10px;background:linear-gradient(90deg,#46a7ee 33%,#1a346e 33% 66%,#e6233d 66%);transform:skewX(-26deg);margin-right:12px}
+nav,summary,aside{padding:5px;border-radius:12px;background:#ffffffd9;border:1px solid #ffffffc9;box-shadow:0 5px 22px #142e5110;backdrop-filter:blur(15px)}
+nav{display:flex;gap:2px}button,summary{padding:10px 17px;border-radius:8px}button:hover,summary:hover{background:#f0f5fb}
+button[aria-pressed=true]{background:#1c2531;color:white}summary{list-style:none;text-align:center}
+#views button{padding:9px 13px}#metrics{display:flex;gap:30px}strong{display:block;font:600 22px "Segoe UI",Arial;letter-spacing:-.02em}
+details{position:relative}aside{position:absolute;bottom:54px;right:0;width:315px;max-height:65vh;overflow:auto;padding:17px 20px}
+h3{font-size:14px;margin:0 0 12px}p{color:#58677a;max-width:49ch;margin:7px 0;font-size:12px}
+table{width:100%;font-size:12px;border-collapse:collapse}td{padding:4px 0;border-bottom:1px solid #c2c8cf;font-variant-numeric:tabular-nums}td:last-child{text-align:right}
+#zebra{background:#ffffffde;border-radius:12px;padding:12px 15px;pointer-events:auto}
+input{accent-color:#273749;vertical-align:middle}input[type=range]{width:110px}#layers{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:10px 0 20px}
+#layers label{letter-spacing:0;font-size:13px}#status{position:absolute;left:50%;top:52%;transform:translate(-50%,-50%);font-size:15px}
+@media(max-width:790px){
+header,footer{flex-wrap:wrap;gap:9px}header{top:3%}section{bottom:20%;flex-wrap:wrap}
+button,#views button,summary{font-size:12px;padding:8px 10px}h1{margin:9px 0 3px}small{font-size:10px}
+footer{bottom:2%;align-items:end}#metrics{order:3;width:100%;justify-content:space-between;gap:4px}strong{font-size:16px}
+#views{order:1}aside{width:min(315px,86vw)}#zebra{position:absolute;bottom:0;right:0}
+}
+</style>
+<main>
+<canvas id="viewport" aria-label="M8 GTE 三维外观，拖动旋转，滚轮缩放"></canvas>
+<header><div><small><i></i>SIMPLECAD &nbsp; / &nbsp; SURFACE STUDIES</small><h1>BMW M8 GTE</h1>
+<small>2017 &nbsp; · &nbsp; IAA &nbsp; / &nbsp; 1:1 &nbsp; MM</small></div>
+<nav id="modes"><button>赛车涂装</button><button>素车</button><button>斑马纹</button><button>曲面分区</button></nav></header>
+<section><div id="zebra" hidden>方向 <input id="angle" type="range" min="0" max="180" value="45" aria-label="方向">
+密度 <input id="density" type="range" min="2" max="30" value="12" aria-label="密度"></div></section>
+<footer>
+<div id="metrics"></div>
+<nav id="views"><button>透视</button><button>正面</button><button>侧面</button><button>俯视</button><button>后侧</button></nav>
+<details><summary>图层与测量 &nbsp;＋</summary><aside><h3>显示部件</h3><div id="layers"></div>
+<h3>接缝抽检 · 最大法向夹角</h3><table id="checks"></table><p id="facts"></p>
+<h3>下载模型</h3><nav id="downloads"></nav>
+<p>BREP 保留内核公差。STEP 按 0.001 mm 交换精度复核，读回后的部分边公差与源模型不同。</p>
+<p>按公开尺寸和照片重建。赛车图案为视口着色，STEP 保留分组与基础材质色。间隙为静态测量。</p></aside></details>
+</footer><div id="status">加载 CAD 曲面…</div>
+</main>
+<script>/*THREE*/</script><script>/*ORBIT*/</script>
+<script>const files=/*FILES*/;const data=/*SCENE*/;</script><script>/*APP*/</script>
+</html>
