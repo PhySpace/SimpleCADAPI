@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { plainLabel } from "@/lib/commands";
 import { historyWords } from "@/lib/history-words";
+import { codeStepKind, stepName } from "@/lib/step-names";
 import { candidateLabel, fetchRefStatus, refState, refTone, type Catalog, type FeatureRow, type FeatureState, type RefStatus, type Spec } from "@/lib/features";
 import type { SketchInfo } from "@/lib/sketch-scene";
 import { cn } from "@/lib/utils";
@@ -244,14 +245,7 @@ export function FeatureTree({
 
   /** A feature's name for a person: its operation in their language (Box → 方块), numbered when the operation repeats; a
    * feature with a written name (`# 名称：…`) shows that, other code its own name. */
-  const plainName = (feature: (typeof state.features)[number]): string => {
-    if (feature.title) return feature.title; // the name written for a person (# 名称：…), by the agent or by hand
-    const spec = feature.gui ? catalog?.specs.find((item) => item.id === feature.gui?.spec) : undefined;
-    if (!spec) return feature.slug;
-    const label = t(plainLabel(spec.id, spec.label));
-    const same = state.features.filter((other) => other.gui?.spec === feature.gui?.spec);
-    return same.length > 1 ? `${label} ${same.indexOf(feature) + 1}` : label;
-  };
+  const plainName = (feature: (typeof state.features)[number]): string => stepName(feature, state.features, catalog);
   /** The steps behind brought-back cells, by name (a params cell counts as its feature), each once. */
   const unsureNames = (cells: string[]): string[] => {
     const names = cells.map((cell) => {
@@ -356,7 +350,9 @@ export function FeatureTree({
               // guessed: design-docs/part-holds-one-solid.md).
               const canEdit = Boolean(feature.gui && spec);
               const codeStep = !feature.gui && Boolean(onEditCode); // a step written as code: its numbers, or the code
-              const Icon = feature.gui ? FEATURE_ICONS[feature.gui.spec] : CODE_FEATURE_ICON;
+              // a step written as code takes the icon of what it does (a hole, a boss), as a step made with a button does
+              const codeIcon = feature.gui ? null : codeStepKind(feature.slug, feature.role).icon;
+              const Icon = feature.gui ? FEATURE_ICONS[feature.gui.spec] : (codeIcon && FEATURE_ICONS[codeIcon]) || CODE_FEATURE_ICON;
               const sketch = sketches?.infos.find((info) => info.cell === feature.cell);
               const hiddenSketch = sketch ? sketches?.hidden.has(sketch.name) : false;
               const selectedSketch = sketch ? sketches?.selected.includes(sketch.name) : false;
@@ -436,7 +432,7 @@ export function FeatureTree({
                         className="h-6 w-6"
                         data-testid={`sketch-eye-${sketch.name}`}
                         aria-pressed={!hiddenSketch}
-                        aria-label={hiddenSketch ? t("show {{name}} in the viewport", { name: sketch.name }) : t("hide {{name}} in the viewport", { name: sketch.name })}
+                        aria-label={hiddenSketch ? t("show {{name}} in the viewport", { name }) : t("hide {{name}} in the viewport", { name })}
                         title={hiddenSketch ? t("Show this sketch in the viewport") : t("Hide this sketch in the viewport")}
                         onClick={() => sketches?.onToggleHidden(sketch.name)}
                       >
@@ -458,7 +454,7 @@ export function FeatureTree({
                         variant="ghost"
                         className="h-6 w-6"
                         disabled={(!canEdit && !codeStep) || busy}
-                        aria-label={t("edit {{name}}", { name: feature.slug })}
+                        aria-label={t("edit {{name}}", { name })}
                         onClick={() => (spec ? onEdit(feature, spec) : codeStep && onEditCode?.(feature))}
                       >
                         <Pencil />
@@ -470,7 +466,7 @@ export function FeatureTree({
                       variant={armed === feature.cell ? "destructive" : "ghost"}
                       className="h-6 w-6"
                       disabled={busy}
-                      aria-label={armed === feature.cell ? t("confirm delete {{name}}", { name: feature.slug }) : t("delete {{name}}", { name: feature.slug })}
+                      aria-label={armed === feature.cell ? t("confirm delete {{name}}", { name }) : t("delete {{name}}", { name })}
                       title={armed === feature.cell ? t("Click again to delete") : t("Delete this feature")}
                       onClick={() => {
                         if (armed === feature.cell) {

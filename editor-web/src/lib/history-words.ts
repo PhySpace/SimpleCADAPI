@@ -1,5 +1,6 @@
 import { t } from "@/i18n";
 import { plainLabel } from "@/lib/commands";
+import { codeStepKind } from "@/lib/step-names";
 import type { Catalog, FeatureRow, HistoryLabel } from "@/lib/features";
 
 /** A step of the history by name, for a person: its written name (# 名称：…), else its operation in their language (box →
@@ -8,7 +9,9 @@ function stepName(slug: string, label: HistoryLabel, features: readonly FeatureR
   const written = label.titles?.[slug] ?? features.find((feature) => feature.slug === slug)?.title;
   if (written) return written;
   const spec = catalog?.specs.find((item) => item.id === slug.replace(/_\d+$/, ""));
-  return spec ? t(plainLabel(spec.id, spec.label)) : slug;
+  if (spec) return t(plainLabel(spec.id, spec.label));
+  const feature = features.find((item) => item.slug === slug);
+  return t(codeStepKind(slug, feature?.role).label); // a step written as code: what it does, never its code name
 }
 
 /** What an entry of the history did, in words: 添加「球体」, 删除「方块」, 修改「方块」和「圆柱」, 改「方块」的数值. */
