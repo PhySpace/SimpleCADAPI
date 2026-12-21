@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_segment_redge(start, end)
+def make_segment_redge(start, end, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

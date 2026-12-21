@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def trim_surface_rface(carrier, outer, holes=[], *, tolerance=1e-07, tag_prefix=None)
+def trim_surface_rface(carrier, outer, holes=[], *, tolerance=1e-07, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def ref.face(feature: str, op: str, *, role: Optional[str] = None, ordinal: int = 0, topo: Optional[str] = None, occurrence: int = 0, slot: int = 0, piece: Optional[int] = None, follow: Follow = 'identity', guard: Optional[Guard] = None, digest: Optional[str] = None, naming: int = 1) -> ElementRef
+def ref.face(feature: str = '', op: Operation = '', *, op_id: Optional[str] = None, graph_id: Optional[str] = None, from_input: Optional[str] = None, source_role: Optional[str] = None, source: Optional[ElementRef] = None, role: Optional[str] = None, ordinal: Optional[int] = None, topo: Optional[str] = None, occurrence: int = 0, slot: Optional[int] = None, piece: Optional[int] = None, follow: Follow = 'identity', guard: Optional[Guard] = None, digest: Optional[str] = None, naming: int = 1) -> ElementRef
 ```
 
 *Source: ref.py*
@@ -14,7 +14,11 @@ def ref.face(feature: str, op: str, *, role: Optional[str] = None, ordinal: int 
 
 ## Description
 
-A reference to a face born in *feature* by *op*.
+A face at an operation output, optionally identified by a contributing input.
+
+Use a unique output role, or pair ``from_input`` with a source when selecting a contribution.
+If several tools have the same side role, pass ``source`` for the intended tool. A named role
+matching several entities at the operation is ambiguous even if a later step removes all but one.
 
 ## Parameters
 
@@ -24,7 +28,27 @@ A reference to a face born in *feature* by *op*.
 
 ### op
 
-- **Description**: The operation that made it, as recorded (``"make_box_rsolid"``, ``"make_extrude_rsolid"``).
+- **Description**: A named operation, output or role handle, or the recorded operation type for a literal reference.
+
+### graph_id
+
+- **Description**: The model graph to rebind in, required with a literal op_id. A handle supplies both.
+
+### op_id
+
+- **Description**: The explicit operation id, scoped by graph_id. Missing ids fail closed.
+
+### from_input
+
+- **Description**: Match the contribution of an input such as ``"tool"`` or ``"profile"`` at this operation.
+
+### source_role
+
+- **Description**: Match this kernel role of the contributing parent, such as ``"cylinder.side"``.
+
+### source
+
+- **Description**: Alternatively, match a single input element reference, such as a profile edge.
 
 ### role
 
@@ -32,7 +56,7 @@ A reference to a face born in *feature* by *op*.
 
 ### ordinal
 
-- **Description**: Which of the op's faces with that role (0 first).
+- **Description**: Zero-based position. Omit to require a unique named match. Legacy keys default to zero.
 
 ### topo
 
@@ -73,6 +97,7 @@ ElementRef: The reference; resolve it with ``.one(shape)`` / ``.all(shape)`` / `
 ## Examples
 
 ```python
->>> top = scad.ref.face("base", "make_box_rsolid", role="box.top")
->>> top.one(part).get_area()
+>>> top = scad.ref.face(op=stock.op_handler, role="box.top")
+>>> wall = scad.ref.face(op=cut.op_handler, from_input="tool", source_role="cylinder.side")
+>>> wall.one(part).get_area()
 ```

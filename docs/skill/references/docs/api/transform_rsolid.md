@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def transform_rsolid(solid, matrix)
+def transform_rsolid(solid, matrix, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/transform.py*

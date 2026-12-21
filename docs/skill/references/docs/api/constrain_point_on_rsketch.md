@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_point_on_rsketch(sketch, point, entity, *, constraint_id=None)
+def constrain_point_on_rsketch(sketch, point, entity, *, constraint_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

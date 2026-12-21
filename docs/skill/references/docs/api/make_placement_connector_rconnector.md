@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_placement_connector_rconnector(connector_id, placement, name=None)
+def make_placement_connector_rconnector(connector_id, placement, name=None, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

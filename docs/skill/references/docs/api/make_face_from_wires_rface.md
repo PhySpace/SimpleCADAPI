@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_face_from_wires_rface(outer_wire, inner_wires, normal=(0, 0, 1))
+def make_face_from_wires_rface(outer_wire, inner_wires, normal=(0, 0, 1), *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

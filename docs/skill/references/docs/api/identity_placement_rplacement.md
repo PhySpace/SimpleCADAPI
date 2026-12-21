@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def identity_placement_rplacement()
+def identity_placement_rplacement(*, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

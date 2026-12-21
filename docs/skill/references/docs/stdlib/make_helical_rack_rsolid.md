@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_helical_rack_rsolid(module, n_teeth=10, pressure_angle=20.0, helix_angle=25.0, rack_height=8.0)
+def make_helical_rack_rsolid(module, n_teeth=10, pressure_angle=20.0, helix_angle=25.0, rack_height=8.0, *, op_id: Optional[str] = None)
 ```
 
 *Source: std/gear.py*

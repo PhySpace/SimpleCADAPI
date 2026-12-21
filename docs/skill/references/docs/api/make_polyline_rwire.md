@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_polyline_rwire(points, closed=False)
+def make_polyline_rwire(points, closed=False, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

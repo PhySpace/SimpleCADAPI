@@ -1,4 +1,4 @@
-// Stable element references, resolved through recorded operation history (spike, stage 0/1).
+// Stable element references, resolved through recorded operation history.
 //
 // An element reference names a sub-shape by where it was born -- an anchor: (node, slot, kind,
 // recorded topo id) -- and is resolved against a later node by walking the TopoDelta every node
@@ -45,6 +45,7 @@ struct RefHop {
   std::vector<TopoRef> to;    // what they became in the node's output
   bool untracked = false;     // the node recorded no history: its output was aliased by topo id
   bool merged = false;        // an output entity also absorbed an entity outside the lineage
+  std::string op_id;          // explicit operation identity, empty for automatic and legacy nodes
 };
 
 struct ResolvedRef {
@@ -72,12 +73,16 @@ ResolvedRef resolve_by_history(const NodePtr& target, const ElementAnchor& ancho
 std::vector<ElementAnchor> anchors_for_role(const NodePtr& node, std::string_view role);
 
 // The sub-shapes of `root` with the recorded topo id ("face_face_5": kind name, '_', the root's own topo id).
-std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids);
+// A reference may outlive a positional id. With allow_missing, return no matches for an incomplete set.
+std::vector<Shape> subshapes_by_recorded_id(const Shape& root, Kind kind, const std::vector<std::string>& ids,
+                                            bool allow_missing = false);
 
 Value to_value(const ResolvedRef& resolved);
 
 // ---- anchors that survive re-execution -------------------------------------------------------------------
 //
+// An explicit op_id is scoped by graph_id. The op type, if supplied, guards incompatible replacements.
+// The following legacy rules still apply to unnamed operations and references saved before named operations.
 // A node id counts the operations of its cell ("<cell>_node_<n>"), so an operation inserted earlier in the cell
 // shifts every later id and a stored node id then names another operation.  A stable anchor names the node by
 // (feature, op, occurrence): the cell (graph namespace) it was recorded in, its op name, and how many nodes of
@@ -95,7 +100,11 @@ struct StableNodeKey {
   std::string op;
   int occurrence = 0;
   std::string params_digest;  // tie-break only; not part of the identity
+  std::string op_id;
+  std::string graph_id;
   bool operator==(const StableNodeKey& other) const {
+    if (!op_id.empty() || !other.op_id.empty())
+      return graph_id == other.graph_id && op_id == other.op_id;
     return feature == other.feature && op == other.op && occurrence == other.occurrence;
   }
 };
@@ -105,9 +114,12 @@ struct StableAnchor {
   int output_slot = 0;
   Kind kind = Kind::Face;
   std::string role;      // empty: by topo id
-  int role_ordinal = 0;  // among the node's entities with that role, in recorded order
+  int role_ordinal = 0;  // -1 requires a unique match, otherwise an explicit zero-based ordinal
   std::string topo_id;   // the recorded topo id when it was made (a hint; the only name when `role` is empty)
   std::string naming{kNamingVersion};  // the naming version it was made under
+  std::string from_input;              // the input binding (tool, profile, ...) whose contributions are requested
+  std::string source_role;             // role of a parent of the result at that operation
+  std::shared_ptr<const StableAnchor> source;  // alternatively a particular input element
 };
 
 // The feature (namespace) part of a node id: "cellA_node_0000002a" -> "cellA", "node_00000001" -> "", and a feature
@@ -132,6 +144,9 @@ ElementAnchor trace_to_birth(const NodePtr& within, const ElementAnchor& anchor)
 // The stable form of `anchor` (traced to its birth first), whose node must be `within` or upstream of it.
 // ValueError otherwise.
 StableAnchor stabilize(const NodePtr& within, const ElementAnchor& anchor);
+
+// Candidate results of one named operation. Selection by an input is evaluated at the operation itself.
+std::vector<ElementAnchor> named_anchors(const NodePtr& within, const StableAnchor& anchor);
 
 // The anchor a stable anchor names in the graph of `within` (nullopt: no such node, or the role has fewer
 // entities than the ordinal).

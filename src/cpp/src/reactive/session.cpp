@@ -816,6 +816,12 @@ NodePtr Session::record_impl(const OpRecord& record, const std::vector<Shape>& o
 
   NodeSpec spec;
   spec.op = record.op;
+  if (!record.op_id.empty() &&
+      std::any_of(record.op_id.begin(), record.op_id.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+    throw ValueError("op_id must not contain control characters");
+  spec.op_id = record.op_id.empty() ? std::exchange(pending_op_id_, std::nullopt).value_or("") : record.op_id;
+  if (!record.op_id.empty())
+    pending_op_id_.reset();
   spec.params = std::move(canonical.numeric);
   spec.param_exprs = std::move(canonical.exprs);
   spec.inputs = std::move(input_nodes);
@@ -868,6 +874,26 @@ NodePtr Session::record_impl(const OpRecord& record, const std::vector<Shape>& o
   memo_insert(state.key, state.outputs);
   attach_outputs(node, outputs, selection);
   return node;
+}
+
+void Session::set_next_op_id(std::string op_id) {
+  if (op_id.empty() || std::any_of(op_id.begin(), op_id.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+    throw ValueError("op_id must be a non-empty string when supplied");
+  pending_op_id_ = std::move(op_id);
+}
+
+void Session::set_last_op_id(std::string op_id) {
+  if (op_id.empty() || std::any_of(op_id.begin(), op_id.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+    throw ValueError("op_id must be a non-empty string when supplied");
+  if (!last_node_)
+    return;
+  if (last_node_->op_id == op_id)
+    return;
+  for (const auto& item : graph_.topological_order()) {
+    if (item != last_node_ && item->op_id == op_id)
+      throw ValueError("op_id '" + op_id + "' already exists in graph");
+  }
+  const_cast<OperationNode*>(last_node_.get())->op_id = std::move(op_id);
 }
 
 std::optional<Value> Session::topo_ref_value(const Shape& shape) {

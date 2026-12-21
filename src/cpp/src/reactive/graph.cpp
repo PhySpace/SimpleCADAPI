@@ -32,6 +32,7 @@ Value capabilities_payload() {
   out.set("topology_delta_entries", true);
   out.set("durable_topology_parent_refs", true);
   out.set("operation_output_roles", true);
+  out.set("operation_handles", true);
   out.set("scalar_field_graph", false);
   out.set("expression_graph", true);
   out.set("semantic_tag_bindings", true);
@@ -88,9 +89,9 @@ OperationNode::~OperationNode() {
 bool same_node_content(const OperationNode& a, const OperationNode& b) {
   if (&a == &b)
     return true;
-  if (a.node_id != b.node_id || a.op != b.op || a.params != b.params || a.param_exprs != b.param_exprs ||
-      a.context != b.context || a.output_count != b.output_count || a.tags != b.tags || a.graph_id != b.graph_id ||
-      a.source != b.source) {
+  if (a.node_id != b.node_id || a.op != b.op || a.op_id != b.op_id || a.params != b.params ||
+      a.param_exprs != b.param_exprs || a.context != b.context || a.output_count != b.output_count ||
+      a.tags != b.tags || a.graph_id != b.graph_id || a.source != b.source) {
     return false;
   }
   if (!optional_values_equal(a.semantic_delta, b.semantic_delta, [](const SemanticDelta& d) { return to_value(d); }) ||
@@ -159,6 +160,23 @@ NodePtr OperationGraph::add_node(NodeSpec spec) {
   std::string nid = spec.node_id.empty() ? allocate_node_id() : std::move(spec.node_id);
   if (nodes_.count(nid) != 0)
     throw ValueError("node id '" + nid + "' already exists in graph");
+  if (!spec.op_id.empty()) {
+    if (std::any_of(spec.op_id.begin(), spec.op_id.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+      throw ValueError("op_id must not contain control characters");
+    const auto used = [this](std::string_view candidate) {
+      return std::any_of(nodes_.begin(), nodes_.end(),
+                         [&](const auto& item) { return item.second->op_id == candidate; });
+    };
+    if (used(spec.op_id)) {
+      if (!spec.op_id.starts_with("auto:"))
+        throw ValueError("op_id '" + spec.op_id + "' already exists in graph");
+      const std::string base = spec.op_id;
+      std::size_t suffix = 1;
+      do {
+        spec.op_id = base + "#" + std::to_string(suffix++);
+      } while (used(spec.op_id));
+    }
+  }
   for (const NodePtr& input : spec.inputs) {
     if (!input->graph_id.empty() && input->graph_id != graph_id_) {
       throw ValueError("input node '" + input->node_id + "' belongs to graph '" + input->graph_id +
@@ -175,6 +193,7 @@ NodePtr OperationGraph::add_node(NodeSpec spec) {
   auto node = std::make_shared<OperationNode>();
   node->node_id = nid;
   node->op = std::move(spec.op);
+  node->op_id = std::move(spec.op_id);
   node->params = std::move(spec.params);
   node->param_exprs = std::move(spec.param_exprs);
   node->inputs = std::move(spec.inputs);
@@ -498,6 +517,8 @@ Value OperationGraph::to_value() const {
     Value item = Value::object();
     item.set("node_id", node->node_id);
     item.set("op", node->op);
+    if (!node->op_id.empty())
+      item.set("op_id", node->op_id);
     item.set("params", node->params);
     Value inputs = Value::array();
     for (const NodePtr& input : node->inputs)
@@ -749,6 +770,11 @@ NodeSpec node_spec_from_value(const PendingNode& item, std::vector<NodePtr> inpu
   const Value& nd = *item.data;
   NodeSpec spec;
   spec.op = nd.find("op")->as_string();
+  if (const Value* op_id = nd.find("op_id"); op_id != nullptr) {
+    if (!op_id->is_string())
+      throw ValueError("graph node '" + item.node_id + "' op_id must be a string");
+    spec.op_id = op_id->as_string();
+  }
   if (const Value* params = nd.find("params"); params != nullptr && params->is_object())
     spec.params = *params;
   if (const Value* exprs = nd.find("param_exprs"); exprs != nullptr && exprs->is_object())

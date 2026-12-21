@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_bspline_rsketch(sketch, entity_id, start, end, control_points, degree=3, knots=None, multiplicities=None, weights=None, periodic=False, *, construction=False)
+def add_bspline_rsketch(sketch, entity_id, start, end, control_points, degree=3, knots=None, multiplicities=None, weights=None, periodic=False, *, construction=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

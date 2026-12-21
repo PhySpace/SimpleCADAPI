@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def ql.ref(reference: 'Union[ElementRef, Mapping[str, Any], str]') -> 'Any'
+def ql.ref(reference: 'Union[ElementRef, Mapping[str, Any], str]', *, policy: 'ResolutionPolicy' = ResolutionPolicy(split='reject', merge='accept')) -> 'Any'
 ```
 
 *Source: ql.py*
@@ -16,11 +16,15 @@ def ql.ref(reference: 'Union[ElementRef, Mapping[str, Any], str]') -> 'Any'
 
 A stable reference as a ``ql`` predicate (``scad.ql.ref``): keeps the entities it names in the scope.
 
-The reference is resolved through the recorded history of the shape the selector is resolved against, once per
-query run; a split reference (without ``piece``) or a lost one raises ``ElementRefError`` there, it never
-matches nothing silently.  The predicate stores the reference as data, so the selector serialises and replays.
+The query resolves each reference once against its input shape. A lost reference raises ``ElementRefError``.
+By default a split needs an explicit piece and a merge is accepted. The predicate preserves both the
+reference and any alternative policy on replay.
 
 ## Parameters
+
+### policy
+
+- **Description**: The consuming query's split and merge rules, preserved on replay.
 
 ### reference
 

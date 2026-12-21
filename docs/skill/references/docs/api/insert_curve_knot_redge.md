@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def insert_curve_knot_redge(edge, parameter, multiplicity=1, *, tag_prefix=None)
+def insert_curve_knot_redge(edge, parameter, multiplicity=1, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

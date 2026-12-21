@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_box_rsolid(width, height, depth, bottom_face_center=(0, 0, 0), *, tag_prefix=None, result_tag=None, bottom_face_tag=None, top_face_tag=None, front_face_tag=None, back_face_tag=None, left_face_tag=None, right_face_tag=None)
+def make_box_rsolid(width, height, depth, bottom_face_center=(0, 0, 0), *, tag_prefix=None, result_tag=None, bottom_face_tag=None, top_face_tag=None, front_face_tag=None, back_face_tag=None, left_face_tag=None, right_face_tag=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

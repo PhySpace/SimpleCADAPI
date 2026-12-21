@@ -115,4 +115,4 @@ def test_signatures_match_python():
         "draft_rsolid": ["solid", "faces_to_draft", "angle", "plane_origin", "plane_normal"],
     }
     for name, params in expected.items():
-        assert parameter_names(getattr(scad, name)) == params, name
+        assert parameter_names(getattr(scad, name)) == [*params, "op_id"], name

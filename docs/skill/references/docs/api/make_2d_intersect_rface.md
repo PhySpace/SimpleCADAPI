@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_2d_intersect_rface(face_a, face_b)
+def make_2d_intersect_rface(face_a, face_b, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/boolean.py*

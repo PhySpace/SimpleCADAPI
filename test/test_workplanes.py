@@ -152,7 +152,8 @@ def test_the_constructors_are_typed_operations_in_the_catalog():
         assert op.returns == "workplane", (name, op.returns)
         assert all(p.kind != "unknown" for p in op.params), (name, op.params)
     face = {p.name: p.kind for p in catalog.operation("make_workplane_from_face_rworkplane").params}
-    assert face == {"face": "face", "origin": "point3", "x_edge": "edge", "x_dir": "direction3", "offset": "length", "flip": "bool"}
+    assert face == {"face": "face", "origin": "point3", "x_edge": "edge", "x_dir": "direction3",
+                    "offset": "length", "flip": "bool", "op_id": "text"}
     assert catalog.operation("make_workplane_from_axis_rworkplane").params[1].kind == "angle"
     plane = next(p for p in catalog.operation("make_sketch_rsketch").params if p.name == "plane")
     assert plane.kind == "plane"

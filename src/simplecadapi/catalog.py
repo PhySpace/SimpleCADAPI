@@ -60,6 +60,8 @@ _VALUE_KINDS = {
     "SketchPosition": "sketch_ref",
     "SurfaceBoundary": "surface_boundary",
     "SurfaceFillingSettings": "filling_settings",
+    "TagPropagation": "tag_propagation",
+    "TagPropagationPolicy": "tag_propagation",
     "ScalarLimit": "scalar_limit",
     "SimpleWorkplane": "workplane",
     "Workplane": "workplane",
@@ -123,6 +125,9 @@ def _split_top(text: str, sep: str) -> list[str]:
 def classify(type_text: str) -> dict[str, Any]:
     """The kind of a parameter from its (shortened) type text: ``{kind, many, optional, choices}``."""
     text = _short(type_text).strip()
+    optional_type = re.fullmatch(r"Optional\[(.*)\]", text)
+    if optional_type:
+        return {**classify(optional_type.group(1)), "optional": True}
     optional = False
     union = _split_top(text, "|")
     if "None" in union:
@@ -311,6 +316,12 @@ def describe(fn: Callable[..., Any], module: str) -> Operation:
     """The catalog entry of one operation."""
     line = _native_signature(fn)
     raw, returns = _parse_native(line) if line else _parse_python(fn)
+    # The wrapper accepts op_id before calling the binding. Keep the native annotations for
+    # geometry, and read the extra keyword from the actual public signature when present.
+    signature = getattr(fn, "__signature__", None)
+    if line and signature and "op_id" in signature.parameters and not any(p["name"] == "op_id" for p in raw):
+        public, _ = _parse_python(fn)
+        raw.extend(p for p in public if p["name"] == "op_id")
     params = []
     for item in raw:
         info = classify(item["type"])

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_part_rpart(part_id, body, name=None)
+def make_part_rpart(part_id, body, name=None, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

@@ -223,7 +223,7 @@ def test_sampling_for_an_editor():
 
 def test_the_catalog_types_every_parameter():
     kinds = {p.name: p.kind for p in catalog.operation("move_surface_poles_rface").params}
-    assert kinds == {"face": "face", "moves": "point3_map", "tag_prefix": "text"}
+    assert kinds == {"face": "face", "moves": "point3_map", "tag_prefix": "text", "op_id": "text"}
     knot = {p.name: (p.kind, p.choices) for p in catalog.operation("insert_surface_knot_rface").params}
     assert knot["direction"] == ("enum", ("U", "V")) and knot["multiplicity"][0] == "count"
     assert catalog.operation("set_surface_poles_rface").params[1].kind == "grid"

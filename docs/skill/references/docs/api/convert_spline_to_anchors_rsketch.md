@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def convert_spline_to_anchors_rsketch(sketch, spline)
+def convert_spline_to_anchors_rsketch(sketch, spline, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

@@ -3,7 +3,7 @@
 ## Class Definition
 
 ```python
-class ElementRefError(resolved: Resolution)
+class ElementRefError(resolved: Resolution, rejection: Optional[str] = None)
 ```
 
 *Source: topology/element_ref.py*
@@ -14,6 +14,7 @@ class ElementRefError(resolved: Resolution)
 
 ## Description
 
-A reference that does not name exactly one entity: ``split`` (choose a piece) or ``lost``.
+A lost reference, unchosen split or rejection by a consumer.
 
-``status`` and ``candidates`` say which and what to choose from; ``resolved`` is the whole :class:`Resolution`.
+``status`` and ``candidates`` describe the topology. ``resolved`` is the whole :class:`Resolution`.
+``rejection`` gives any additional reason, such as ``merge_rejected`` or ``non_coplanar``.

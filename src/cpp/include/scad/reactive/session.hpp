@@ -149,6 +149,13 @@ class Session final : public Recorder {
   // The node the last record added (nullptr before the first).
   const NodePtr& last_node() const noexcept { return last_node_; }
   bool shared_lineage() const noexcept { return options_.shared_lineage; }
+  // Set by the Python operation wrapper and consumed by the next recorded node.
+  void set_next_op_id(std::string op_id);
+  void clear_next_op_id() noexcept { pending_op_id_.reset(); }
+  // Assign the completed public operation's identity to the last node.  A
+  // public operator may record helper nodes internally, so its author-facing
+  // identity belongs to the final result node rather than the first helper.
+  void set_last_op_id(std::string op_id);
 
   // ---- the recording -------------------------------------------------------
   const OperationGraph& graph() const noexcept { return graph_; }
@@ -281,6 +288,7 @@ class Session final : public Recorder {
   std::vector<NodePtr> pending_inputs_;
   bool pending_value_output_ = false;
   NodePtr last_node_;
+  std::optional<std::string> pending_op_id_;
   std::optional<std::pair<std::int64_t, std::int64_t>> pending_source_index_;
 
   std::vector<std::string> result_node_ids_;

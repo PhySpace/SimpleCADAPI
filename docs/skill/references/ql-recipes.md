@@ -141,47 +141,96 @@ as a profile — same object, no re-derivation needed. Extruding the
 top face of a 30×20 plate (bore opening r=6 after chamfer) by 2 mm
 gives exactly `(30*20 - pi*6**2) * 2` volume.
 
-## Recipe: a picked face or edge as a stable reference
+## Stable references across rebuilds
 
-When the task says "this face" (the person picked it, or you found it once with a query and it must stay that face),
-turn it into a reference and use the reference from then on. Find it once with a query, print its card, then:
-
-```python
-with scad.GraphSession(namespace="base"):        # in a notebook: the cell's "# ---- feature: base" header
-    base = scad.make_box_rsolid(40, 20, 10)
-    (top_face,) = scad.ql.faces().where(scad.ql.prop("geom.center.z", ">=", 9.99)).exactly(1).resolve(base)
-    top = scad.ref.of(top_face, base)
-    print(top)    # scad.ref.face('base', 'make_box_rsolid', role='box.top', guard=('PLANE', (0, 0, 10), 800, (0, 0, 1)))
-    rims = [scad.ref.of(e, base) for e in scad.ql.edges().where(scad.ql.prop("geom.center.z", ">=", 9.99)).resolve(base)]
-    bored = scad.cut_rsolid(base, scad.make_cylinder_rsolid(3, 30))
-    rounded = scad.fillet_rsolid(bored, scad.ref.edges(rims), 1.0)       # the rim edges, found after the cut
-    print(top.resolve(rounded).status, top.one(rounded).get_area())      # ok 674.73...
-```
-
-- The reference names where the entity was **born**: the feature (the slug of a `# ---- feature: <slug>` cell; a cell
-  without that header is named by the hash of its code, so a reference into it breaks when its code changes), the
-  operation as recorded (`make_box_rsolid`, `make_cut_rsolid`; `occurrence=` when the feature has several feeding the
-  shape) and the kernel role (`box.top`, `extrusion.end`, `cylinder.side`).
-- An **edge is named by the faces it lies between** (`between=`): booleans record no history for edges (SDK_DEFECTS 57),
-  faces they do. Faces of another feature are written as references: `between=(top, scad.ref.face("bore", ...))`.
-- `topo="face_7"` (a position in that operation's output) appears only for an entity without a role, always with its
-  `guard=(type, centre, size[, normal])`, the look of the entity when it was picked.
-- Outcomes: `ok`; `merged` (one face that absorbed others: a coplanar union; it runs); `split` (several pieces, listed in
-  a geometric order, until `piece=i` says which); `lost` (where and why; with a guard, the closest look-alikes).
-  `ref.choose(i, part)` writes a choice back: a piece, or a new reference at a look-alike.
-- A **solid** (a body) has a reference too: `scad.ref.of(piece, piece)` gives `scad.ref.solid("slot", "make_cut_rsolid_list",
-  slot=1, guard=("SOLID", centre, volume))`, its place in the output of the op that made it. A fillet, shell or move
-  continues it, a union merges it, a cut that splits it splits it. Resolve it in a solid or in the pieces of a split
-  body (`r.one(pieces)`); `scad.ref.solids(r)` is the selection. Over pieces, a face or edge reference selects on the
-  piece it lies on (`scad.fillet_rsolid(pieces, scad.ref.edges(rim), 1.0)` blends that piece only).
-
-Write the printed code into the cell that uses it (not the query that found it): it reads as what it means and the
-editor reads it back. When a reference fails, read the error, do not widen anything:
+Give each operation that another feature depends on an explicit `op_id`. Reuse the graph id only
+for builds of the same model. The prefixes `auto:` and `node:` denote temporary identities.
+Rebuilds can change the runtime node numbers. The two dependencies
+below initially select the same wall. Replacing the inlet tool leaves only the cut dependency intact.
 
 ```python
-try:
-    face = top.one(part)
-except scad.ElementRefError as error:
-    print(error.status, error.resolved.describe())   # split: the pieces; lost: where, why, look-alikes
-    top = top.choose(0, part)                         # only with the person's choice (or the task's evidence)
+import simplecadapi as scad
+from simplecadapi import ql, ref
+
+
+def drill(x, tool_id):
+    with scad.GraphSession("valve"):
+        stock = scad.make_box_rsolid(40, 20, 10, op_id="stock")
+        tool = scad.make_cylinder_rsolid(2, 14, (x, 0, -2), op_id=tool_id)
+        cut = scad.cut_rsolid(stock, tool, op_id="inlet.cut")
+        other = scad.make_cylinder_rsolid(2, 14, (-x, 0, -2), op_id="outlet.tool")
+        finished = scad.cut_rsolid(cut, other, op_id="outlet.cut")
+    return tool, cut, finished
+
+
+tool, cut, part = drill(-10, "inlet.tool")
+by_cut = ref.face(op=cut.op_handler, from_input="tool", source_role="cylinder.side")
+by_tool = ref.of(by_cut.one(part), part)
+assert by_tool.op_id == "inlet.tool"
+assert by_cut.op_id == "inlet.cut"
+_, _, rebuilt = drill(10, "replacement.tool")
+assert by_tool.resolve(rebuilt).reason == "anchor_missing"
+(wall,) = ql.faces().where(ql.ref(by_cut)).exactly(1).resolve(rebuilt)
+assert abs(wall.get_center().x - 10) < 1e-7
 ```
+
+`ql.from_op(cut.op_handler)` checks which operation directly produced the queried shape. In the
+example the final shape is the output of `outlet.cut`. `ql.ref(by_cut)` locates the inlet wall at
+`inlet.cut` and walks later topology deltas. Use `by_cut.to_dict()` and `ref.ElementRef.from_dict()`
+for data, or `by_cut.code()` and `ref.parse()` for a literal expression.
+
+When one cut has two cylindrical tools the role alone is ambiguous. Require the contribution of
+one tool with `ref.face(op=cut.op_handler, from_input="tool", source=ref.face(op=tool.op_handler,
+role="cylinder.side"))`. For a profile edge driving an extrusion use `from_input="profile"` and
+`source=ref.of(edge, profile)`. The source must have one identity anchor. A missing witness cannot
+be replaced with a geometric guess. An ordinal, slot or local `topo` id depends on ordering.
+
+## Choosing what to accept after a split or merge
+
+```python
+import simplecadapi as scad
+
+with scad.GraphSession("fixture"):
+    stock = scad.make_box_rsolid(40, 20, 10, op_id="stock")
+    top = scad.ref.face(op=stock.op_handler, role="box.top")
+    label = scad.TagPropagationPolicy(containment="local", history="none")
+    tagged = scad.apply_tag_rselection(stock, top.query(), "seat", propagation=label)
+    groove = scad.make_box_rsolid(4, 30, 4, (0, 0, 8), op_id="groove")
+    cut = scad.cut_rsolid(tagged, groove, op_id="slot")
+
+answer = top.resolve(cut)
+assert answer.status == "split" and not answer.lineage.merged
+contact = scad.ResolutionPolicy(split="all", merge="reject")
+faces = top.query(policy=contact).resolve(cut)
+assert len(faces) == 2 and abs(sum(f.get_area() for f in faces) - 720) < 1e-7
+assert abs(top.support_plane(cut).offset - 10) < 1e-7
+```
+
+| Consumer | What it requires |
+| --- | --- |
+| `top.one(part)` | One entity. Accept a merge by default. For a split, `top.choose(i, part)` records a person's explicit choice. |
+| `top.all(part, policy=contact)` | All surviving fragments. Reject a path with an earlier merge even if the final status is `split`. |
+| `top.support_plane(part)` | Planar, coplanar faces with consistent orientation. Returns a unit normal and signed offset in mm. Supply the in-plane frame separately. |
+| `scad.ql.ref(top, policy=contact)` | The same rules as direct consumption. The query stores its own policy and replays it. |
+
+`answer.lineage.hops` and `targets` report what the kernel recorded. `TagPropagationPolicy` controls
+label inheritance across containment and subsequent operations. Version 1.0 tag payloads retain the
+fields `topology` and `lineage`. The tag above ends at the next operation. The reference still finds
+both fragments. Pass `propagation=` on its own when using the new API.
+
+A failed `.one()`, `.all()` or query raises `scad.ElementRefError`. Inspect `error.resolved.reason`,
+`error.candidates` and `error.rejection`. A missing or ambiguous anchor must be repaired before a
+consumer can use its descendants. An initial ambiguity and a subsequent split have different meanings.
+
+## Edges, bodies and earlier records
+
+`ref.edge(op=stock.op_handler, between=("box.top", "box.front"))` identifies an edge by its incident
+faces. You can also pass two face references spanning operations. `ref.edges(rim)` can drive a fillet.
+`ref.of(piece, piece)` captures a solid at its output slot. Resolve it on a later body or on the list
+of pieces of a split body. Check positional choices again when output order changes.
+
+Existing v1 records and picks on automatically named operations use the feature, operation type,
+upstream occurrence and sometimes a parameter digest. For example, a notebook's feature slug `base`
+can appear in `ref.face("base", "make_box_rsolid", role="box.top")`. Identical holes can exchange
+functions while keeping the same geometry. Keep v1 records readable and capture the intended dependency
+explicitly before relying on operation identity. A guard may suggest a repair for a lost reference.

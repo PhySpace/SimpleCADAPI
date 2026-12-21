@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_cone_rsolid(bottom_radius, height, top_radius=0.0, bottom_face_center=(0, 0, 0), axis=(0, 0, 1), *, tag_prefix=None, result_tag=None, start_face_tag=None, end_face_tag=None, side_face_tag=None, start_edge_tag=None, end_edge_tag=None, seam_edge_tag=None)
+def make_cone_rsolid(bottom_radius, height, top_radius=0.0, bottom_face_center=(0, 0, 0), axis=(0, 0, 1), *, tag_prefix=None, result_tag=None, start_face_tag=None, end_face_tag=None, side_face_tag=None, start_edge_tag=None, end_edge_tag=None, seam_edge_tag=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

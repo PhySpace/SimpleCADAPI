@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def intersect_rsolid(*solids, clean=True)
+def intersect_rsolid(*solids, clean=True, op_id: Optional[str] = None)
 ```
 
 *Source: operators/boolean.py*

@@ -11,23 +11,17 @@
 
 #include "scad/core/value.hpp"
 #include "scad/topo/delta.hpp"
+#include "scad/topo/node_output_ref.hpp"
 #include "scad/topo/shape.hpp"
 
 namespace scad::reactive {
 
-// The operation output a shape is.
-struct Lineage {
-  std::string graph_id;
-  std::string node_id;
-  int output_slot = 0;
-
-  bool operator==(const Lineage&) const = default;
-};
+using Lineage = NodeOutputRef;  // Compatibility spelling.
 
 // The lineage of a recorded output (a root).  nullopt for a shape no session
 // has recorded, and for sub-shapes of one (see topo_ref_of).
-std::optional<Lineage> lineage_of(const Shape& shape);
-void set_lineage(Shape shape, const Lineage& lineage, std::string_view op);
+std::optional<NodeOutputRef> lineage_of(const Shape& shape);
+void set_lineage(Shape shape, const NodeOutputRef& lineage, std::string_view op);
 // A node that only re-attributes a shape (a tag assignment: attach_semantic_graph_node) keeps naming what the
 // shape contains after the nodes that made it: the first lineage the shape had becomes its topology owner, which
 // topo_ref_of uses in place of the node it is now attributed to.

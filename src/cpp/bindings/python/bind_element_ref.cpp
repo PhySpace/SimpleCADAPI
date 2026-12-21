@@ -70,8 +70,8 @@ void bind_element_ref(py::module_& m) {
         return value_to_python(sr::to_value(sr::stabilize(within, anchor_from(anchor))));
       },
       py::arg("within"), py::arg("anchor"),
-      "The re-execution-stable form {feature, op, occurrence, output_slot, kind, role, role_ordinal, topo_id} of an "
-      "anchor whose node is `within` or upstream of it.");
+      "The stable operation and output address of an anchor at or upstream of `within`. Named operations use "
+      "graph_id and op_id. The legacy key uses feature, op and occurrence.");
   m.def(
       "_locate_anchor",
       [](const sr::NodePtr& within, const py::object& stable) -> py::object {
@@ -80,6 +80,15 @@ void bind_element_ref(py::module_& m) {
       },
       py::arg("within"), py::arg("stable"),
       "The anchor {node_id, output_slot, kind, topo_id} a stable anchor names upstream of `within`, or None.");
+  m.def(
+      "_named_anchors",
+      [](const sr::NodePtr& within, const py::object& stable) {
+        py::list out;
+        for (const auto& match : sr::named_anchors(within, sr::stable_anchor_from_value(value_from_python(stable))))
+          out.append(anchor_to(match));
+        return out;
+      },
+      py::arg("within"), py::arg("stable"), "The matching elements at a named operation, before later history.");
   m.def(
       "_stable_candidates",
       [](const sr::NodePtr& within, const py::object& stable) {
@@ -90,7 +99,7 @@ void bind_element_ref(py::module_& m) {
         return out;
       },
       py::arg("within"), py::arg("stable"),
-      "The node ids upstream of `within` that share the stable anchor's (feature, op, occurrence).");
+      "The node ids upstream of `within` matching the named or legacy operation key.");
   m.def(
       "_stable_node_key",
       [](const sr::NodePtr& node) {
@@ -100,14 +109,14 @@ void bind_element_ref(py::module_& m) {
       py::arg("node"), "(feature, op, occurrence) of a node: what a stable anchor names it by.");
   m.def(
       "_subshapes_by_recorded_id",
-      [](const Shape& root, const std::string& kind, const std::vector<std::string>& ids) {
+      [](const Shape& root, const std::string& kind, const std::vector<std::string>& ids, bool allow_missing) {
         py::list out;
-        for (const Shape& sub : sr::subshapes_by_recorded_id(root, kind_from_text(kind), ids))
+        for (const Shape& sub : sr::subshapes_by_recorded_id(root, kind_from_text(kind), ids, allow_missing))
           out.append(shape_to_python(sub));
         return out;
       },
-      py::arg("root"), py::arg("kind"), py::arg("topo_ids"),
-      "The sub-shapes of `root` with recorded topo ids ('face_face_5'); ValueError for one that is absent.");
+      py::arg("root"), py::arg("kind"), py::arg("topo_ids"), py::kw_only(), py::arg("allow_missing") = false,
+      "The requested sub-shapes. A missing id raises ValueError by default and returns [] with allow_missing=True.");
 }
 
 }  // namespace scad::pybind::reactive

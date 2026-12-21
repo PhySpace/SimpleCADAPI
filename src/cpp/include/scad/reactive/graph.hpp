@@ -48,6 +48,8 @@ using NodePtr = std::shared_ptr<const OperationNode>;
 struct OperationNode {
   std::string node_id;
   std::string op;
+  // Author-facing identity of this operation. Empty means unnamed.
+  std::string op_id;
   Value params = Value::object();       // numbers as recorded (canonical units)
   Value param_exprs = Value::object();  // the same nesting with {"expr_id": ...} leaves
   std::vector<NodePtr> inputs;          // the distinct nodes this one consumes, first use first
@@ -93,6 +95,7 @@ std::vector<NodePtr> upstream_closure(const std::vector<NodePtr>& roots,
 // Everything add_node takes.
 struct NodeSpec {
   std::string op;
+  std::string op_id;
   Value params = Value::object();
   Value param_exprs = Value::object();
   std::vector<NodePtr> inputs;

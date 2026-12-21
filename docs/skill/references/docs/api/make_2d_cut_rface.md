@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_2d_cut_rface(body, tool)
+def make_2d_cut_rface(body, tool, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/boolean.py*

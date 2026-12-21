@@ -1,5 +1,7 @@
 # Stable geometric references and tag propagation: design and staged plan
 
+> Update, 2026-12-20. The legacy key and default consumption rules in this plan remain compatible. The [operation reference decision](operation-anchored-references.md) supersedes them for explicitly named anchors and consumers opting into a policy.
+
 Status: design + stage-0/1 spike, 2026-11-04, branch `research/stable-geometry-refs` (cut from `dev` @ `093ef71`).
 Builds on `design-docs/topo-naming-research.md` (FreeCAD 1.0 ElementMap, Onshape queries), which is not repeated here.
 

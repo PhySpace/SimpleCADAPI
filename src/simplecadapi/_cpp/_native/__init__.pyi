@@ -446,6 +446,9 @@ class AnyShape:
     def _tags(self, arg1: typing.Any) -> None:
         ...
     @property
+    def op_handler(self) -> OperationHandle:
+        ...
+    @property
     def topo_id(self) -> str:
         ...
 class ExecutorRegistry:
@@ -789,6 +792,10 @@ def _locate_anchor(within: OperationNode, stable: typing.Any) -> typing.Any:
     """
     The anchor {node_id, output_slot, kind, topo_id} a stable anchor names upstream of `within`, or None.
     """
+def _named_anchors(within: OperationNode, stable: typing.Any) -> list:
+    """
+    The matching elements at a named operation, before later history.
+    """
 def _resolve_by_history(target: OperationNode, anchor: dict, target_slot: typing.SupportsInt | typing.SupportsIndex = 0, follow: str = 'identity') -> typing.Any:
     """
     Follow an element anchor {node_id, output_slot, kind, topo_id} through the recorded topology deltas to output `target_slot` of node `target`: {status: ok|split|merged|lost, targets, hops, lost_at, reason}.
@@ -803,19 +810,19 @@ def _set_diagnostic_image_provider(provider: typing.Any) -> None:
     """
 def _stable_anchor(within: OperationNode, anchor: dict) -> typing.Any:
     """
-    The re-execution-stable form {feature, op, occurrence, output_slot, kind, role, role_ordinal, topo_id} of an anchor whose node is `within` or upstream of it.
+    The stable operation and output address of an anchor at or upstream of `within`. Named operations use graph_id and op_id. The legacy key uses feature, op and occurrence.
     """
 def _stable_candidates(within: OperationNode, stable: typing.Any) -> list:
     """
-    The node ids upstream of `within` that share the stable anchor's (feature, op, occurrence).
+    The node ids upstream of `within` matching the named or legacy operation key.
     """
 def _stable_node_key(node: OperationNode) -> tuple[str, str, int]:
     """
     (feature, op, occurrence) of a node: what a stable anchor names it by.
     """
-def _subshapes_by_recorded_id(root: AnyShape, kind: str, topo_ids: collections.abc.Sequence[str]) -> list:
+def _subshapes_by_recorded_id(root: AnyShape, kind: str, topo_ids: collections.abc.Sequence[str], *, allow_missing: bool = False) -> list:
     """
-    The sub-shapes of `root` with recorded topo ids ('face_face_5'); ValueError for one that is absent.
+    The requested sub-shapes. A missing id raises ValueError by default and returns [] with allow_missing=True.
     """
 def canonical_brep_bytes(shape: AnyShape) -> bytes:
     """

@@ -259,3 +259,71 @@ TEST_CASE("a stable anchor names the node by feature, op and occurrence upstream
   REQUIRE(by_history);
   CHECK(by_history->node_id == "c_node_00000002");
 }
+
+TEST_CASE("named role anchors rebind only in their graph and never by the legacy key") {
+  const auto build = [](const std::string& graph_id, const std::string& op_id, bool shift) {
+    OperationGraph graph(graph_id);
+    NodeSpec spec;
+    spec.op = "make_box_rsolid";
+    spec.op_id = op_id;
+    spec.node_id = shift ? "new_node_2" : "base_node_1";
+    TopoRoleEntry top;
+    top.role = "box.top";
+    top.ref = TopoRef{graph_id, spec.node_id, 0, Kind::Face, shift ? "face_face_4" : "face_face_5"};
+    spec.topo_delta.emplace().roles.push_back(top);
+    return graph.add_node(std::move(spec));
+  };
+  const auto start = build("model", "stock", false);
+  const auto saved = stabilize(start, {start->node_id, 0, Kind::Face, "face_face_5"});
+  const auto restored = stable_anchor_from_value(to_value(saved));
+  REQUIRE(restored.node.op_id == "stock");
+  CHECK(restored.node.graph_id == "model");
+  const auto found = locate(build("model", "stock", true), restored);
+  REQUIRE(found.has_value());
+  CHECK(found->topo_id == "face_face_4");
+  CHECK(found->node_id == "new_node_2");
+  CHECK_FALSE(locate(build("foreign", "stock", false), restored).has_value());
+  CHECK_FALSE(locate(build("model", "replacement", false), restored).has_value());
+  CHECK(stable_key_of(build("model", "auto:box", false)).op_id.empty());
+}
+
+TEST_CASE("an input-qualified anchor selects a cut contribution and rejects an ambiguous result") {
+  OperationGraph graph("g");
+  NodeSpec drill;
+  drill.op = "make_cylinder_rsolid";
+  drill.node_id = "tool";
+  TopoRoleEntry role;
+  role.role = "cylinder.side";
+  role.ref = face("tool", "face_0");
+  drill.topo_delta.emplace().roles.push_back(role);
+  const auto tool = graph.add_node(std::move(drill));
+  NodeSpec cut;
+  cut.node_id = "cut";
+  cut.op_id = "inlet.cut";
+  cut.op = "make_cut_rsolid";
+  cut.inputs = {tool};
+  cut.bindings.push_back({tool->node_id, 0, "tool"});
+  auto& delta = cut.topo_delta.emplace();
+  for (const auto& id : {"face_6", "face_7"}) {
+    auto wall = entry(face("cut", id), TopoEvent::Modified, {role.ref});
+    wall.origin_role = "tool";
+    delta.entries.push_back(wall);
+  }
+  const auto result = graph.add_node(std::move(cut));
+  const auto walls = resolve_by_history(result, {"tool", 0, Kind::Face, role.ref.topo_id});
+  REQUIRE(walls.hops.size() == 1);
+  CHECK(walls.hops[0].op_id == "inlet.cut");
+  StableAnchor query;
+  query.node = stable_key_of(result);
+  query.from_input = "tool";
+  query.source_role = role.role;
+  query.role_ordinal = -1;
+  CHECK(named_anchors(result, stable_anchor_from_value(to_value(query))).size() == 2);
+  CHECK_FALSE(locate(result, query).has_value());
+  query.role_ordinal = 1;
+  const auto selected = locate(result, query);
+  REQUIRE(selected.has_value());
+  CHECK(selected->topo_id == "face_face_7");
+  query.from_input = "body";
+  CHECK_FALSE(locate(result, query).has_value());
+}

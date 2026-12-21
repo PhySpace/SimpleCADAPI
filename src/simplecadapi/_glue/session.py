@@ -132,6 +132,7 @@ class GraphSession(_Base):
         self._captured_values: List[Any] = []
         self._external_definition_nodes: Dict[int, Any] = {}
         self._external_definition_nodes_by_id: Dict[str, Any] = {}
+        self._op_handler_counts: Dict[str, int] = {}
         self.tolerance_graph = ToleranceGraph(self.expression_graph)
 
     # -- graphs (a restored session replaces them) -----------------------------------------
@@ -394,10 +395,19 @@ def attach_graph_node(
         active = _n.get_active_session()
         effective = active.graph.graph_id if active is not None else ""
     setter = getattr(output, "_set_runtime", None)
+    native_node_attach = getattr(output, "_attach_node", None)
+    if callable(native_node_attach):
+        native_node_attach(node)
     if callable(setter):
         setter("graph.node_id", node.node_id)
         setter("graph.id", effective or "")
         setter("graph.output_slot", output_slot)
+        if not callable(native_node_attach):
+            # Product values have no opaque C++ node slot.  Keep the same
+            # lineage identity fields so their result capability can derive a
+            # handle without adding a public shape attribute.
+            setter("graph.op", node.op)
+            setter("graph.op_id", getattr(node, "op_id", "") or "")
     set_metadata = getattr(output, "set_metadata", None)
     if callable(set_metadata):
         set_metadata(
@@ -493,6 +503,7 @@ def record_operation_if_active(
     context: Optional[Dict[str, Any]] = None,
     tags: Optional[Set[str]] = None,
     source: Optional[Dict[str, Any]] = None,
+    op_id: Optional[str] = None,
 ) -> Any:
     """Record an operation only when a session is active (outputs and inputs may be product values)."""
 
@@ -522,6 +533,7 @@ def record_operation_if_active(
         context=context or _context(session),
         tags=tags,
         source=(source if source is not None else capture_source_provenance()),
+        op_id=op_id or "",
         expressions=_n.referenced_expressions(exprs, session.expression_graph),
         frame=frame,
     )
@@ -544,6 +556,7 @@ def record_operation(
     context: Optional[Dict[str, Any]] = None,
     tags: Optional[Set[str]] = None,
     source: Optional[Dict[str, Any]] = None,
+    op_id: Optional[str] = None,
 ) -> Any:
     """Record an operation to the active graph session (explicit input nodes)."""
 
@@ -569,6 +582,7 @@ def record_operation(
         context=context,
         tags=tags,
         source=(source if source is not None else capture_source_provenance()),
+        op_id=op_id or "",
         expressions=_n.referenced_expressions(exprs, session.expression_graph),
         frame=frame,
     )
@@ -615,26 +629,34 @@ _PRODUCT_OPS = (
 
 def _wrap_product_op(function: Any) -> Any:
     from .compat import signature_of
+    from ..op_handler import _active_session, _finalize_operation, add_op_id_parameter, operation_scope
 
     signature = signature_of(function)
+    if signature is not None:
+        signature = add_op_id_parameter(signature)
 
     @functools.wraps(function)
     def operator(*args: Any, **kwargs: Any) -> Any:
-        if not _n.recording_active():
-            return function(*args, **kwargs)
-        session = _n.get_active_session()
-        before = session.last_node
-        try:
-            session._expect_value_op(
-                _input_nodes(session, [*args, *kwargs.values()], shapes=False), True
-            )
-            result = function(*args, **kwargs)
-        finally:
-            session._clear_value_op()
-        node = session.last_node
-        if node is not None and node is not before and not isinstance(result, _n.AnyShape):
-            attach_graph_node(result, node, output_slot=0, graph_id=session.graph.graph_id)
-        return result
+        supplied = kwargs.pop("op_id", None)
+        session = _active_session()
+        before = getattr(session, "last_node", None) if session is not None else None
+        with operation_scope(getattr(function, "__name__", type(function).__name__), supplied) as effective:
+            if not _n.recording_active():
+                return function(*args, **kwargs)
+            session = _n.get_active_session()
+            before = session.last_node
+            try:
+                session._expect_value_op(
+                    _input_nodes(session, [*args, *kwargs.values()], shapes=False), True
+                )
+                result = function(*args, **kwargs)
+            finally:
+                session._clear_value_op()
+            node = session.last_node
+            _finalize_operation(session, before, effective)
+            if node is not None and node is not before and not isinstance(result, _n.AnyShape):
+                attach_graph_node(result, node, output_slot=0, graph_id=session.graph.graph_id)
+            return result
 
     if signature is not None:
         operator.__signature__ = signature  # type: ignore[attr-defined]

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_arc_rsketch(sketch, entity_id, start, end, center, *, construction=False)
+def add_arc_rsketch(sketch, entity_id, start, end, center, *, construction=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

@@ -36,7 +36,7 @@ def test_material_validation_and_assignment_are_separate_from_part_creation():
         scad.make_material_rmaterial("bad_color", color=(1.2, 0.0, 0.0))
 
 
-def test_product_and_constraint_public_apis_do_not_use_bare_star_parameters():
+def test_product_and_constraint_arguments_remain_positional_except_the_shared_operation_id():
     public_apis = [
         scad.make_material_rmaterial,
         scad.make_placement_rplacement,
@@ -64,10 +64,9 @@ def test_product_and_constraint_public_apis_do_not_use_bare_star_parameters():
 
     for api in public_apis:
         signature = inspect.signature(api)
-        assert all(
-            parameter.kind is not inspect.Parameter.KEYWORD_ONLY
-            for parameter in signature.parameters.values()
-        )
+        keywords = [p for p in signature.parameters.values() if p.kind is inspect.Parameter.KEYWORD_ONLY]
+        assert [p.name for p in keywords] == ["op_id"], api.__name__
+        assert keywords[0].default is None
 
 
 def test_placement_is_canonical_right_handed_frame():

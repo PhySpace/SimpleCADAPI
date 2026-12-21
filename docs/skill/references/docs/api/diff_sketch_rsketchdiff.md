@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def diff_sketch_rsketchdiff(before, after)
+def diff_sketch_rsketchdiff(before, after, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

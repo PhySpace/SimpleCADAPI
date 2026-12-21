@@ -3,10 +3,9 @@
 An *anchor* names a sub-shape by where it was born.  Two forms:
 
 * a raw anchor ``{node_id, output_slot, kind, topo_id}`` (:func:`anchor_of`): valid inside one run;
-* a stable anchor ``{feature, op, occurrence, output_slot, kind, role, role_ordinal, topo_id}``
-  (:func:`stable_anchor_of`): the node is named by its cell, op name and how many nodes of that cell with that
-  op feed it, the entity by its kernel role -- so an operation inserted earlier in the cell does not shift it.
-  This is the form to persist.
+* a stable anchor (:func:`stable_anchor_of`) uses ``graph_id`` and an explicit ``op_id`` when present.
+  Older or automatic nodes use the feature, operation type and upstream occurrence. The result is
+  qualified by role, input relation or local topology id. Only persist stable anchors.
 
 :func:`resolve` follows the anchor through the ``TopoDelta`` every later node recorded from OCCT's history (the C++
 kernel does the walk, ``scad::reactive::resolve_by_history``) to the entities of a later shape, and says how it
@@ -16,12 +15,12 @@ went:
 * ``split``  -- several entities (a cut through a face); ``candidates`` lists them;
 * ``merged`` -- one entity that also absorbed entities outside the lineage (a fuse unifying faces);
 * ``lost``   -- none; ``lost_at`` / ``reason`` say where and why (``deleted``, ``replaced``, ``no_history``,
-  ``not_downstream``, ``anchor_missing``, ``anchor_ambiguous``); with a ``guard`` the ``candidates`` are ranked
+  ``not_downstream``, ``anchor_missing``, ``anchor_ambiguous``, ``target_missing``); with a ``guard`` the ``candidates`` are ranked
   look-alikes.
 
 :func:`require` is what a feature uses: it returns the entities for ``ok`` / ``merged`` and raises
 :class:`ElementRefError` (carrying the candidates) for ``split`` unless the caller picked a piece, and for ``lost``.
-Nothing is ever chosen silently.  See ``design-docs/stable-refs-design.md``.
+The policy on a consuming query can change acceptance. See ``design-docs/operation-anchored-references.md``.
 
 The public face is :mod:`simplecadapi.ref` (``scad.ref.of`` / ``scad.ref.face(...)`` / ``ql.ref``); this module
 works on anchor dicts.
@@ -43,6 +42,7 @@ __all__ = [
     "ElementRefError",
     "Resolution",
     "ResolvedRef",
+    "TopologyLineage",
     "anchor_of",
     "anchors_for_role",
     "guard_of",
@@ -76,6 +76,23 @@ class Candidate:
 
 
 @dataclass(frozen=True)
+class TopologyLineage:
+    """Recorded steps and targets reached during this resolution, including branches.
+
+    Each hop includes a runtime ``node_id`` and its operation type ``op``. A named step also
+    reports its explicit ``op_id``. The ``from`` and ``to`` lists hold local topology addresses.
+    """
+
+    hops: Sequence[Dict[str, Any]]
+    targets: Sequence[Dict[str, Any]]
+
+    @property
+    def merged(self) -> bool:
+        """Whether a step absorbed same-kind topology from outside the reference."""
+        return any(hop.get("merged", False) for hop in self.hops)
+
+
+@dataclass(frozen=True)
 class Resolution:
     """How a reference resolved in a shape: ``ok`` / ``split`` / ``merged`` / ``lost``, the entities, and why.
 
@@ -96,6 +113,11 @@ class Resolution:
     # The reference was made under another naming version (NAMING_VERSION): check it against its guard.
     version_changed: bool = False
 
+    @property
+    def lineage(self) -> TopologyLineage:
+        """The topology history behind this answer, independent of tag propagation and acceptance."""
+        return TopologyLineage(self.hops, self.targets)
+
     def describe(self) -> Dict[str, Any]:
         """The editor-facing form: status, where it was lost and why, and the candidates to choose from."""
 
@@ -113,16 +135,20 @@ ResolvedRef = Resolution  # the spike's name
 
 
 class ElementRefError(ValueError):
-    """A reference that does not name exactly one entity: ``split`` (choose a piece) or ``lost``.
+    """A lost reference, unchosen split or rejection by a consumer.
 
-    ``status`` and ``candidates`` say which and what to choose from; ``resolved`` is the whole :class:`Resolution`.
+    ``status`` and ``candidates`` describe the topology. ``resolved`` is the whole :class:`Resolution`.
+    ``rejection`` gives any additional reason, such as ``merge_rejected`` or ``non_coplanar``.
     """
 
-    def __init__(self, resolved: Resolution):
+    def __init__(self, resolved: Resolution, rejection: Optional[str] = None):
+        self.rejection = rejection
         self.resolved = resolved
         self.status = resolved.status
         self.candidates = resolved.candidates
-        if resolved.status == "split":
+        if rejection:
+            text = f"reference rejected ({rejection}, topology status {resolved.status})"
+        elif resolved.status == "split":
             text = f"the referenced entity was split into {len(resolved.candidates)} pieces: choose one"
         else:
             text = f"the referenced entity is lost ({resolved.reason} at {resolved.lost_at})"
@@ -133,7 +159,7 @@ class ElementRefError(ValueError):
         super().__init__(text)
 
     def __reduce__(self):
-        return (type(self), (self.resolved,))
+        return (type(self), (self.resolved, self.rejection))
 
 
 def _node_of(shape: Any) -> Any:
@@ -285,10 +311,17 @@ def resolve(
         output_slot = int((shape.get_metadata("graph", None) or {}).get("output_slot", 0))
     raw = anchor
     if "op" in anchor:  # a stable anchor: find its node in this run first
-        raw = _native._locate_anchor(node, anchor)
+        matches = []
+        if "op_id" in anchor:
+            if anchor.get("graph_id") != node.graph_id:
+                return Resolution("lost", [], [], lost_at=node.node_id, reason="scope_mismatch")
+            matches = _native._named_anchors(node, anchor)
+            raw = matches[0] if len(matches) == 1 else None
+        else:
+            raw = _native._locate_anchor(node, anchor)
         if raw is None:
-            # Several nodes share the key and the parameters do not tell them apart: the person chooses.
-            ambiguous = len(_native._stable_candidates(node, anchor)) > 1
+            # Never break ties with proximity, input order or a survivor of another named operation.
+            ambiguous = len(matches) > 1 or len(_native._stable_candidates(node, anchor)) > 1
             lookalikes = _ranked_lookalikes(shape, guard, str(anchor["kind"]).lower()) if guard else []
             reason = "anchor_ambiguous" if ambiguous else "anchor_missing"
             changed = anchor.get("naming", "") != NAMING_VERSION
@@ -301,7 +334,13 @@ def resolve(
         by_kind.setdefault(str(target["kind"]).lower(), []).append(target["topo_id"])
     candidates: List[Candidate] = []
     for kind, ids in by_kind.items():
-        found = list(_native._subshapes_by_recorded_id(shape, kind, ids))
+        found = list(_native._subshapes_by_recorded_id(shape, kind, ids, allow_missing=True))
+        if len(found) != len(ids):
+            # Positional anchors can outlive their local topology. A partial set would quietly
+            # change the meaning of a split and could let a single-face consumer accept it.
+            return Resolution("lost", [], [], list(data["hops"]), node.node_id, "target_missing",
+                              _ranked_lookalikes(shape, guard, str(raw["kind"]).lower()) if guard else [],
+                              version_changed="op" in anchor and anchor.get("naming", "") != NAMING_VERSION)
         entities.extend(found)
         candidates.extend(_candidate(entity, topo_id) for entity, topo_id in zip(found, ids))
     status = data["status"]
@@ -338,11 +377,6 @@ def require(
     A split is an error unless *piece* says which of ``candidates`` (geometric order) the person chose.
     """
 
-    resolved = resolve(anchor, shape, follow=follow, guard=guard)
-    if resolved.status in ("ok", "merged"):
-        return resolved.entities
-    if resolved.status == "split" and piece is not None:
-        if not 0 <= piece < len(resolved.candidates):
-            raise ElementRefError(resolved)
-        return [resolved.candidates[piece].entity]
-    raise ElementRefError(resolved)
+    from .resolution_policy import DEFAULT_POLICY
+
+    return DEFAULT_POLICY.select(resolve(anchor, shape, follow=follow, guard=guard), piece=piece)

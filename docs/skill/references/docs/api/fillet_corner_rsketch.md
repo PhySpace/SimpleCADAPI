@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def fillet_corner_rsketch(sketch, a, b, radius)
+def fillet_corner_rsketch(sketch, a, b, radius, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

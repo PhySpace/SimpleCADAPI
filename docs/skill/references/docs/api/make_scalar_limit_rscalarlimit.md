@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_scalar_limit_rscalarlimit(lower_value, upper_value)
+def make_scalar_limit_rscalarlimit(lower_value, upper_value, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

@@ -26,7 +26,9 @@ DEFAULT_SOURCE_FILENAMES: tuple[str, ...] = (
     "operators/features.py",
     "ql.py",
     "ref.py",
+    "op_handler.py",
     "topology/element_ref.py",
+    "topology/resolution_policy.py",
     "recording/serializer.py",
     "math.py",
     "product/placement.py",
@@ -183,7 +185,7 @@ RUNTIME_EXPORTS = frozenset(
 # ``scad.ref`` (stable references): its functions are documented as ``ref.<name>`` (``faces`` / ``edges`` would
 # otherwise share a page name with ``ql``'s).
 REF_MODULE = "ref.py"
-REF_FUNCTIONS = frozenset({"of", "face", "edge", "vertex", "faces", "edges", "vertices", "resolve", "coerce", "parse"})
+REF_FUNCTIONS = frozenset({"of", "face", "edge", "vertex", "solid", "faces", "edges", "vertices", "solids", "resolve", "coerce", "parse"})
 
 MISSING = object()
 

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def add_component_rassembly(assembly, item, component_id, placement, name=None)
+def add_component_rassembly(assembly, item, component_id, placement, name=None, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

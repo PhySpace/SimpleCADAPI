@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def sample_surface_risocurves(face, u_count=5, v_count=5, samples=48)
+def sample_surface_risocurves(face, u_count=5, v_count=5, samples=48, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

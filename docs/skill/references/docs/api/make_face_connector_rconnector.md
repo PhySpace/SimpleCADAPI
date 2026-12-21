@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_face_connector_rconnector(connector_id, face, name=None, flip=False)
+def make_face_connector_rconnector(connector_id, face, name=None, flip=False, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

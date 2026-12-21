@@ -33,6 +33,7 @@ _FIELD_NAMES: Tuple[str, ...] = (
     "source",
     "expressions",
     "frame",
+    "op_id",
 )
 
 
@@ -54,6 +55,7 @@ class _Fields:
     source: Any = None
     expressions: Any = dataclasses.field(default=(), compare=False, repr=False)
     frame: Any = dataclasses.field(default=None, compare=False, repr=False)
+    op_id: str = ""
 
 
 def install(nat: Any) -> None:
@@ -76,6 +78,7 @@ def install(nat: Any) -> None:
         source: Any = None,
         expressions: Any = None,
         frame: Any = None,
+        op_id: str = "",
     ) -> None:
         if topo_delta is not None and not isinstance(topo_delta, dict):
             from ..topology.model import topo_delta_to_dict
@@ -83,7 +86,7 @@ def install(nat: Any) -> None:
             topo_delta = topo_delta_to_dict(topo_delta)
         original_init(
             self, node_id, op, params, param_exprs, inputs, context, output_count, semantic_delta, topo_delta,
-            tags, graph_id, source, expressions, frame,
+            tags, graph_id, source, expressions, frame, op_id,
         )
 
     node_class.__init__ = build

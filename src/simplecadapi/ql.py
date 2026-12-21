@@ -42,6 +42,7 @@ meta = _ns.meta
 not_ = _ns.not_
 op = _ns.op
 operation_event = _ns.operation_event
+_native_from_op = getattr(_ns, "from_op", None)
 or_ = _ns.or_
 origin_role = _ns.origin_role
 output_role = _ns.output_role
@@ -59,6 +60,7 @@ tag = _ns.tag
 unregister_property_resolver = _ns.unregister_property_resolver
 value = _ns.value
 wires = _ns.wires
+from .op_handler import from_op
 # (defined in Python or by the module itself)
 MISSING = _ns.MISSING
 # simplecadapi/ref.py: a stable reference as a predicate
@@ -82,6 +84,7 @@ __all__ = [
     "not_",
     "op",
     "operation_event",
+    "from_op",
     "or_",
     "origin",
     "origin_role",

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def move_surface_poles_rface(face, moves, *, tag_prefix=None)
+def move_surface_poles_rface(face, moves, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

@@ -35,7 +35,7 @@ install_mapping_proxy_pickle()
 
 from . import math, ql, std, surface
 from . import ref
-from .ref import ElementRef, ElementRefError
+from .ref import ElementRef, ElementRefError, ResolutionPolicy, SupportPlane, TopologyLineage
 
 # Features that read OpenCASCADE shapes load on first use.
 _LAZY_SUBMODULES = ("exporter", "inspect")
@@ -410,8 +410,17 @@ from simplecadapi._cpp import (
     Vertex,
     Wire,
 )
+from .topology.tagging import ContainmentPropagation, DerivationKind, HistoryPropagation, TagPropagationPolicy
 from .core import TaggedMixin
 from .errors import SimpleCADError
+from .op_handler import (
+    OperationHandle,
+    OperationHandlerMixin,
+    OperationOutputHandle,
+    OperationResultMixin,
+    OperationRoleHandle,
+    operation_handle,
+)
 from simplecadapi._glue.session import GraphSession
 from .operators import render_screenshot_rpath
 from .product.bodies import BodyMass, MassReport, measure_part_mass_rmassreport
@@ -547,6 +556,12 @@ __all__ = [
     "Solid",
     "Compound",
     "AnyShape",
+    "OperationHandle",
+    "OperationHandlerMixin",
+    "OperationOutputHandle",
+    "OperationRoleHandle",
+    "OperationResultMixin",
+    "operation_handle",
     # Curve and surface editing
     "inspect_curve_rcurvedata",
     "inspect_surface_rsurfacedata",
@@ -744,6 +759,9 @@ __all__ = [
     "ref",
     "ElementRef",
     "ElementRefError",
+    "ResolutionPolicy",
+    "SupportPlane",
+    "TopologyLineage",
     # Boolean operations
     "boolean_rsolidlist",
     "cut_rsolid",
@@ -894,6 +912,10 @@ __all__ = [
     "register_sketch_solver_backend",
     "set_default_sketch_solver_backend",
     "sketch_solver_backend",
+    "TagPropagationPolicy",
+    "ContainmentPropagation",
+    "HistoryPropagation",
+    "DerivationKind",
     "LineageDerivation",
     "LineagePolicy",
     "TagAttachment",

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_mirror_rsketch(sketch, a, axis, b, *, constraint_id=None)
+def constrain_mirror_rsketch(sketch, a, axis, b, *, constraint_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

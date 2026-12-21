@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def remove_spline_anchor_rsketch(sketch, spline, anchor)
+def remove_spline_anchor_rsketch(sketch, spline, anchor, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

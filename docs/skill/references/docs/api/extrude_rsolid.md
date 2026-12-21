@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def extrude_rsolid(profile, direction, distance, *, tag_prefix=None, result_tag=None, start_face_tag=None, end_face_tag=None, side_faces_tag=None)
+def extrude_rsolid(profile, direction, distance, *, tag_prefix=None, result_tag=None, start_face_tag=None, end_face_tag=None, side_faces_tag=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

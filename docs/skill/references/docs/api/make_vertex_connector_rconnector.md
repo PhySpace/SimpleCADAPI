@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_vertex_connector_rconnector(connector_id, vertex, name=None, flip=False)
+def make_vertex_connector_rconnector(connector_id, vertex, name=None, flip=False, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

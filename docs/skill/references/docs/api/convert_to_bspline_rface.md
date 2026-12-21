@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def convert_to_bspline_rface(face, *, tag_prefix=None)
+def convert_to_bspline_rface(face, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

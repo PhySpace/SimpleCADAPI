@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def inspect_sketch_rsketchcrossings(sketch)
+def inspect_sketch_rsketchcrossings(sketch, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

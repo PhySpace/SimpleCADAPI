@@ -67,6 +67,7 @@ def graph_capabilities_payload() -> Dict[str, Any]:
         "topology_delta_entries": True,
         "durable_topology_parent_refs": True,
         "operation_output_roles": True,
+        "operation_handles": True,
         "scalar_field_graph": False,
         "expression_graph": True,
         "semantic_tag_bindings": True,

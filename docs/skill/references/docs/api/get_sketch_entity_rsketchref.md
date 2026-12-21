@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def get_sketch_entity_rsketchref(sketch, entity_id)
+def get_sketch_entity_rsketchref(sketch, entity_id, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def inset_face_rsolid(solid, face, distance)
+def inset_face_rsolid(solid, face, distance, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

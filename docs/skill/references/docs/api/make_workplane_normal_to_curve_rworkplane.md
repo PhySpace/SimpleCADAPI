@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_workplane_normal_to_curve_rworkplane(curve, at=0.0, *, x_dir=None)
+def make_workplane_normal_to_curve_rworkplane(curve, at=0.0, *, x_dir=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

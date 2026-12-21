@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def unground_component_rassembly(assembly, component_id)
+def unground_component_rassembly(assembly, component_id, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_workplane_midplane_rworkplane(face_a, face_b)
+def make_workplane_midplane_rworkplane(face_a, face_b, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

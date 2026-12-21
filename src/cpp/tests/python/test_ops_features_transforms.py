@@ -104,7 +104,7 @@ def test_signatures_match_python():
         "radial_pattern_rsolidlist": ["shape", "center", "axis", "count", "total_rotation_angle"],
     }
     for name, params in expected.items():
-        assert parameter_names(getattr(scad, name)) == params, name
+        assert parameter_names(getattr(scad, name)) == [*params, "op_id"], name
 
 
 def test_user_tags_follow_the_solid_through_operators():

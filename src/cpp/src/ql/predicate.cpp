@@ -7,6 +7,7 @@
 
 #include "scad/core/error.hpp"
 #include "scad/ql/compare.hpp"
+#include "scad/reactive/graph.hpp"
 #include "text.hpp"
 
 namespace scad::ql {
@@ -26,6 +27,12 @@ struct OperationNode {
   std::vector<std::string> names;  // the accepted spellings of the operation
   std::string event;
   bool any_event = true;
+};
+struct FromOpNode {
+  std::string op_id;
+  std::string graph_id;
+  std::string node_id;
+  int output_slot = -1;
 };
 struct RoleNode {
   std::string role;
@@ -61,7 +68,8 @@ struct LogicNode {
 
 struct Node {
   std::uint32_t span = 1;
-  std::variant<TagNode, OperationNode, RoleNode, SourceNode, MetaNode, PropertyNode, GeomTypeNode, RefNode, LogicNode>
+  std::variant<FromOpNode, TagNode, OperationNode, RoleNode, SourceNode, MetaNode, PropertyNode, GeomTypeNode, RefNode,
+               LogicNode>
       payload;
 };
 using Program = std::vector<Node>;
@@ -76,6 +84,7 @@ struct KindSchema {
 const std::vector<KindSchema>& schemas() {
   static const std::vector<KindSchema> table = {
       {"tag", {"pattern"}, {"scope"}},
+      {"from_op", {"op_id"}, {"graph_id", "node_id", "output_slot"}},
       {"operation_event", {"op"}, {"event"}},
       {"origin_role", {"role"}, {}},
       {"output_role", {"role"}, {}},
@@ -180,6 +189,14 @@ Node compile_leaf(const std::string& kind, const Value& data) {
     }
     tag_node.text = std::move(pattern);
     node.payload = std::move(tag_node);
+  } else if (kind == "from_op") {
+    int output_slot = -1;
+    if (const Value* slot = data.find("output_slot"); slot != nullptr) {
+      if (!slot->is_int() || slot->as_int() < 0)
+        throw ValueError("from_op output_slot must be a non-negative integer");
+      output_slot = static_cast<int>(slot->as_int());
+    }
+    node.payload = FromOpNode{str_of(get("op_id")), str_of(get("graph_id")), str_of(get("node_id")), output_slot};
   } else if (kind == "operation_event") {
     OperationNode op_node;
     const std::string operation = str_of(get("op"));  // the spellings are views into it
@@ -267,6 +284,24 @@ struct Evaluator {
       return any_track_value(*track, "events", "event", [](std::string_view) { return true; });
     }
     return any_track_value(*track, "events", "event", [&](std::string_view e) { return e == n.event; });
+  }
+
+  bool operator()(const FromOpNode& n) const {
+    // A selector evaluates each face/edge handle.  The producing node belongs
+    // to the shared root entity, so always read the root's graph link.
+    const auto opaque = shape.root().graph_node();
+    if (!opaque)
+      return false;
+    const auto node = std::static_pointer_cast<const reactive::OperationNode>(opaque);
+    const std::string effective_id = node->op_id.empty() ? "node:" + node->node_id : node->op_id;
+    if (!(n.op_id.empty() || effective_id == n.op_id) || !(n.graph_id.empty() || node->graph_id == n.graph_id) ||
+        !(n.node_id.empty() || node->node_id == n.node_id))
+      return false;
+    if (n.output_slot >= 0) {
+      const Value slot = shape.root().get_runtime("graph.output_slot", Value());
+      return slot.is_int() && slot.as_int() == n.output_slot;
+    }
+    return true;
   }
 
   bool operator()(const RoleNode& n) const {
@@ -508,6 +543,17 @@ Predicate not_(Predicate predicate) {
 Predicate operation_event(std::string_view op_name, std::string_view event) {
   return Predicate("operation_event",
                    object_of({{"op", non_empty(op_name, "op_name")}, {"event", non_empty(event, "event")}}));
+}
+
+Predicate from_op(std::string_view op_id, std::string_view graph_id, std::string_view node_id,
+                  std::optional<int> output_slot) {
+  if (output_slot.has_value() && *output_slot < 0)
+    throw ValueError("output_slot must be a non-negative integer");
+  Value data = object_of(
+      {{"op_id", non_empty(op_id, "op_id")}, {"graph_id", std::string(graph_id)}, {"node_id", std::string(node_id)}});
+  if (output_slot.has_value())
+    data.set("output_slot", static_cast<std::int64_t>(*output_slot));
+  return Predicate("from_op", std::move(data));
 }
 
 Predicate origin_role(std::string_view role_name) {

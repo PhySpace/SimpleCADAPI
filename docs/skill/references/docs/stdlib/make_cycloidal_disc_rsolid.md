@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_cycloidal_disc_rsolid(n_lobes, ring_pin_pitch_radius, roller_radius, eccentricity, gear_height=6.0, *, bore_radius=0.0, output_pin_count=0, output_pin_pitch_radius=0.0, output_pin_clearance_radius=0.0, output_pin_phase=0.0, sample_count_per_lobe=33, spline_tolerance=0.005, max_control_points=20)
+def make_cycloidal_disc_rsolid(n_lobes, ring_pin_pitch_radius, roller_radius, eccentricity, gear_height=6.0, *, bore_radius=0.0, output_pin_count=0, output_pin_pitch_radius=0.0, output_pin_clearance_radius=0.0, output_pin_phase=0.0, sample_count_per_lobe=33, spline_tolerance=0.005, max_control_points=20, op_id: Optional[str] = None)
 ```
 
 *Source: std/gear.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def chamfer_corner_rsketch(sketch, a, b, distance)
+def chamfer_corner_rsketch(sketch, a, b, distance, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

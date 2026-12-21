@@ -220,6 +220,7 @@
 "fit_point_grid_surface": "simplecadapi.kernel.ocp_surfaces",
 "free_boundaries": "simplecadapi.kernel.ocp_surfaces",
 "free_boundaries_rwirelist": "simplecadapi.operators.geometry",
+"from_op": "simplecadapi.ql",
 "fuse_shapes": "simplecadapi.kernel.ocp_booleans",
 "fuse_shapes_with_history": "simplecadapi.kernel.ocp_booleans",
 "geo": "simplecadapi.ql",

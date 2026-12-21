@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def boolean_rsolidlist(left, right, operation)
+def boolean_rsolidlist(left, right, operation, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/boolean.py*

@@ -74,4 +74,4 @@ def test_signatures_match_python():
         "extrude_rsolid": ["profile", "direction", "distance", "tag_prefix", "result_tag", "start_face_tag", "end_face_tag", "side_faces_tag"],
         "revolve_rsolid": ["profile", "axis", "angle", "origin", "tag_prefix", "result_tag", "start_face_tag", "end_face_tag", "side_faces_tag"],
     }.items():
-        assert parameter_names(getattr(scad, name)) == params
+        assert parameter_names(getattr(scad, name)) == [*params, "op_id"]

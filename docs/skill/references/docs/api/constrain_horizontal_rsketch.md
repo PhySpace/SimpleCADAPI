@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def constrain_horizontal_rsketch(sketch, line, *, constraint_id=None)
+def constrain_horizontal_rsketch(sketch, line, *, constraint_id=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/sketch.py*

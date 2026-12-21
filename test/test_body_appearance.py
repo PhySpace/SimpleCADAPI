@@ -92,10 +92,12 @@ class TestOperation(unittest.TestCase):
         kinds = {p.name: p.kind for p in op.params}
         self.assertEqual(
             kinds,
-            {"part": "part", "body_id": "text", "color": "color", "opacity": "number", "name": "text", "reset": "bool"},
+            {"part": "part", "body_id": "text", "color": "color", "opacity": "number", "name": "text",
+             "reset": "bool", "op_id": "text"},
         )
         self.assertEqual(op.returns, "part")
-        self.assertEqual(catalog.operation("make_material_rmaterial").params[-1].kind, "color")
+        material = catalog.operation("make_material_rmaterial")
+        self.assertEqual([(p.name, p.kind) for p in material.params[-2:]], [("color", "color"), ("op_id", "text")])
 
 
 class TestCacheAndReplay(unittest.TestCase):

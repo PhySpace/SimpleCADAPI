@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def rotate_shape(shape, angle, axis=(0, 0, 1), origin=(0, 0, 0))
+def rotate_shape(shape, angle, axis=(0, 0, 1), origin=(0, 0, 0), *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/transform.py*

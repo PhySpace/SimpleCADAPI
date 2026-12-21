@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def sample_curve_rcurvature(edge, count=64)
+def sample_curve_rcurvature(edge, count=64, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

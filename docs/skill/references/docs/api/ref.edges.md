@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def ref.edges(*refs: Union[ElementRef, Sequence[ElementRef]]) -> Any
+def ref.edges(*refs: Union[ElementRef, Sequence[ElementRef]], policy: ResolutionPolicy = DEFAULT_POLICY) -> Any
 ```
 
 *Source: ref.py*

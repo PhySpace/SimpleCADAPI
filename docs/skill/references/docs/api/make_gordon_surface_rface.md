@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def make_gordon_surface_rface(profiles, guides, *, tolerance=0.001, tag_prefix=None)
+def make_gordon_surface_rface(profiles, guides, *, tolerance=0.001, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

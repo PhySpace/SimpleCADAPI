@@ -324,13 +324,20 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [ElementRefError](ElementRefError.md) *(from topology/element_ref.py)* `top-level`
 - [GeometryRef](GeometryRef.md) *(from product/connector.py)* `top-level`
 - [Material](Material.md) *(from product/material.py)* `top-level`
+- [OperationHandle](OperationHandle.md) *(from op_handler.py)* `top-level`
+- [OperationOutputHandle](OperationOutputHandle.md) *(from op_handler.py)* `top-level`
+- [OperationResultMixin](OperationResultMixin.md) *(from op_handler.py)* `top-level`
+- [OperationRoleHandle](OperationRoleHandle.md) *(from op_handler.py)* `top-level`
 - [Part](Part.md) *(from product/part.py)* `top-level`
 - [ProductPackage](ProductPackage.md) *(from product/packages.py)* `top-level`
 - [ProductPackageError](ProductPackageError.md) *(from product/packages.py)* `top-level`
 - [PublicConnectorRef](PublicConnectorRef.md) *(from product/assembly.py)* `top-level`
+- [ResolutionPolicy](ResolutionPolicy.md) *(from topology/resolution_policy.py)* `top-level`
 - [ScalarLimit](ScalarLimit.md) *(from product/constraint.py)* `top-level`
+- [SupportPlane](SupportPlane.md) *(from topology/resolution_policy.py)* `top-level`
 - [SurfaceBoundary](SurfaceBoundary.md) *(from operators/geometry.py)* `top-level`
 - [SurfaceFillingSettings](SurfaceFillingSettings.md) *(from operators/geometry.py)* `top-level`
+- [TopologyLineage](TopologyLineage.md) *(from topology/element_ref.py)* `top-level`
 - [add_arc_rsketch](add_arc_rsketch.md) *(from operators/sketch.py)* `top-level`
 - [add_belt_constraint_rassembly](add_belt_constraint_rassembly.md) *(from operators/product.py)* `top-level`
 - [add_bspline_rsketch](add_bspline_rsketch.md) *(from operators/sketch.py)* `top-level`
@@ -393,6 +400,7 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [fill_holes_rshell](fill_holes_rshell.md) *(from operators/geometry.py)* `top-level`
 - [fit_point_grid_rface](fit_point_grid_rface.md) *(from operators/geometry.py)* `top-level`
 - [free_boundaries_rwirelist](free_boundaries_rwirelist.md) *(from operators/geometry.py)* `top-level`
+- [from_op](from_op.md) *(from ql.py)* `submodule:ql`
 - [geo](geo.md) *(from ql.py)* `submodule:ql`
 - [get_sketch_entity_rsketchref](get_sketch_entity_rsketchref.md) *(from operators/sketch.py)* `top-level`
 - [get_sketch_point_rsketchref](get_sketch_point_rsketchref.md) *(from operators/sketch.py)* `top-level`
@@ -443,6 +451,8 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [ref.of](ref.of.md) *(from ref.py)* `submodule:ref`
 - [ref.parse](ref.parse.md) *(from ref.py)* `submodule:ref`
 - [ref.resolve](ref.resolve.md) *(from ref.py)* `submodule:ref`
+- [ref.solid](ref.solid.md) *(from ref.py)* `submodule:ref`
+- [ref.solids](ref.solids.md) *(from ref.py)* `submodule:ref`
 - [ref.vertex](ref.vertex.md) *(from ref.py)* `submodule:ref`
 - [ref.vertices](ref.vertices.md) *(from ref.py)* `submodule:ref`
 - [register_property_resolver](register_property_resolver.md) *(from ql.py)* `submodule:ql`

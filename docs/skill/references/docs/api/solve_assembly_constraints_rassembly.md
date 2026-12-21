@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def solve_assembly_constraints_rassembly(assembly, strict=True)
+def solve_assembly_constraints_rassembly(assembly, strict=True, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

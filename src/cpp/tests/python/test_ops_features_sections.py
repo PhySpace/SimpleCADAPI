@@ -123,7 +123,7 @@ def test_signatures_match_python():
         "extrude_until_rsolid": ["profile", "target", "direction", "until"],
     }
     for name, params in expected.items():
-        assert parameter_names(getattr(scad, name)) == params, name
+        assert parameter_names(getattr(scad, name)) == [*params, "op_id"], name
 
 
 def test_tracking_policy_enum_and_scope():

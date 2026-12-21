@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def press_pull_rsolid(solid, face, distance)
+def press_pull_rsolid(solid, face, distance, *, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*

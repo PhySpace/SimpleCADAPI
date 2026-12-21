@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def elevate_curve_degree_redge(edge, degree, *, tag_prefix=None)
+def elevate_curve_degree_redge(edge, degree, *, tag_prefix=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/geometry.py*

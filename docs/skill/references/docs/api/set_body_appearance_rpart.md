@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def set_body_appearance_rpart(part, body_id='body', *, color=None, opacity=None, name=None, reset=False)
+def set_body_appearance_rpart(part, body_id='body', *, color=None, opacity=None, name=None, reset=False, op_id: Optional[str] = None)
 ```
 
 *Source: operators/product.py*

@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def union_rsolid(*solids, clean=True, glue=False, tol=None, tracking_policy='full')
+def union_rsolid(*solids, clean=True, glue=False, tol=None, tracking_policy='full', op_id: Optional[str] = None)
 ```
 
 *Source: operators/boolean.py*
