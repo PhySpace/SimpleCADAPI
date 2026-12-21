@@ -35,8 +35,25 @@ Use only actual SDK results in the interactive page. Keep the build reproducible
 * A position-only seam test misses kinks. A normal-only test misses curvature jumps. Evaluate the
   underlying surfaces at trimmed boundaries, independently of the display mesh.
 
+## What the examples established
+
+The two sides of the door shoulder measured a worst normal angle of 0.00184 degrees with the
+initial derivative tolerances, despite a gap below 1e-6 mm. Separate angle and curvature tolerances
+brought that angle below 0.000013 degrees in the recorded example. A stricter position tolerance alone
+could not address it. Expose all three and sample between fitted sections.
+
+The rounded enclosure uses a G2 band and G1 caps. A constrained plate with degree 4 and tighter
+filling controls met the corner checks. Sewing at 1e-5 mm produced a valid closed solid. Measuring the
+shared trims again after sewing matters because their representations can change. The graph patch
+declines this particular loop within its fit limits. These cases required no further kernel changes.
+
+Each demo step uses the actual SDK output. The viewer samples a reflected environment from separate
+per-face normals. Its plots use the analytic derivatives from the B-rep. The builder checks validity,
+and the offline browser check verifies the scripts, stage selection, lighting and comparisons.
+
 ## Commit subjects
 
 * DECISION: Separate open shells from healed solids and track variable edge rounds
 * DECISION: Construct and measure surface transitions from their support boundaries
+* DECISION: Let the modeller set separate fit tolerances for angle and curvature
 * DECISION: Verify surface workflows with executable modelling examples and reflected stripes

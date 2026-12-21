@@ -7,6 +7,9 @@ its own `out/` folder (`examples/<example>/out/`, ignored by git).
 [Single-part drawing](dxf_exporter/README.md) shows automatic STEP drafting and
 geometry-checked notebook dimensions on a stepped mounting plate.
 
+[Surface Lab](surface_studio/README.md) includes an [offline viewer](surface_studio/index.html) with six
+step-by-step SDK models, reflected stripes, seam measurements and the Python used for each stage.
+
 ## How an example is laid out
 
 - **Part notebooks** (`<part>.py`): one marimo notebook per part, one FTC
