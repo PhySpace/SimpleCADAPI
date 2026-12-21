@@ -572,7 +572,8 @@ StableAnchor stabilize(const NodePtr& within, const ElementAnchor& picked) {
   // keeps its name across edits of everything after it.
   const ElementAnchor anchor = trace_to_birth(within, picked);
   const auto closure = upstream_closure({within});
-  const auto birth = std::find_if(closure.begin(), closure.end(), [&](const auto& n) { return n->node_id == anchor.node_id; });
+  const auto birth =
+      std::find_if(closure.begin(), closure.end(), [&](const auto& n) { return n->node_id == anchor.node_id; });
   if (birth == closure.end())
     throw ValueError("the birth node is outside the target graph");
   const NodePtr& node = *birth;
@@ -613,9 +614,8 @@ StableAnchor stabilize(const NodePtr& within, const ElementAnchor& picked) {
     std::size_t best = 0;
     for (const std::string& role : roles) {
       std::vector<ElementAnchor> all = anchors_for_role(node, role);
-      std::erase_if(all, [&](const ElementAnchor& a) {
-        return a.kind != anchor.kind || a.output_slot != anchor.output_slot;
-      });
+      std::erase_if(
+          all, [&](const ElementAnchor& a) { return a.kind != anchor.kind || a.output_slot != anchor.output_slot; });
       if (!out.role.empty() && all.size() >= best)
         continue;
       for (std::size_t i = 0; i < all.size(); ++i) {

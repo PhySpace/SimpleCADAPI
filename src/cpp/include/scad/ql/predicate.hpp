@@ -69,8 +69,8 @@ class Predicate {
 [[nodiscard]] Predicate operation_event(std::string_view op_name, std::string_view event = "*");
 // Match the direct output of an operation identity. `op_id` is stable; the
 // graph and node fields are optional same-build witnesses.
-[[nodiscard]] Predicate from_op(std::string_view op_id, std::string_view graph_id = {},
-                                std::string_view node_id = {}, std::optional<int> output_slot = std::nullopt);
+[[nodiscard]] Predicate from_op(std::string_view op_id, std::string_view graph_id = {}, std::string_view node_id = {},
+                                std::optional<int> output_slot = std::nullopt);
 [[nodiscard]] Predicate origin_role(std::string_view role_name);
 [[nodiscard]] Predicate output_role(std::string_view role_name);
 // A projected local binding, by exact source identity.

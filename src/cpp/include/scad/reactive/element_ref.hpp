@@ -117,8 +117,8 @@ struct StableAnchor {
   int role_ordinal = 0;  // -1 requires a unique match, otherwise an explicit zero-based ordinal
   std::string topo_id;   // the recorded topo id when it was made (a hint; the only name when `role` is empty)
   std::string naming{kNamingVersion};  // the naming version it was made under
-  std::string from_input;  // the input binding (tool, profile, ...) whose contributions are requested
-  std::string source_role;  // role of a parent of the result at that operation
+  std::string from_input;              // the input binding (tool, profile, ...) whose contributions are requested
+  std::string source_role;             // role of a parent of the result at that operation
   std::shared_ptr<const StableAnchor> source;  // alternatively a particular input element
 };
 

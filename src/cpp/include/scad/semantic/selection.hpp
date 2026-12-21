@@ -98,7 +98,7 @@ struct TagAssignOptions {
   std::string authoring_source = "simplecadapi.apply_tag_rselection";
   Value extra_evidence = Value::object();  // merged into the binding's evidence after the standard keys
   std::vector<DerivationKind> explicit_derivations;
-  bool clone_scope = true;                 // false: tag `scope` itself (apply_tag)
+  bool clone_scope = true;  // false: tag `scope` itself (apply_tag)
 };
 
 // _apply_tag_rselection: attach one canonical user binding to every target.

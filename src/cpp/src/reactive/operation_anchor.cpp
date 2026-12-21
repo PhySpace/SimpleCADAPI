@@ -66,9 +66,11 @@ std::vector<ElementAnchor> input_results(const NodePtr& node, const StableAnchor
   std::set<Address> seen;
   for (const TopoEntry& entry : node->topo_delta->entries) {
     if (entry.event == TopoEvent::Deleted || entry.origin_role != anchor.from_input ||
-        entry.ref.node_id != node->node_id || entry.ref.kind != anchor.kind || entry.ref.output_slot != anchor.output_slot)
+        entry.ref.node_id != node->node_id || entry.ref.kind != anchor.kind ||
+        entry.ref.output_slot != anchor.output_slot)
       continue;
-    if (std::any_of(entry.parent_refs.begin(), entry.parent_refs.end(), matches) && seen.insert(address(entry.ref)).second)
+    if (std::any_of(entry.parent_refs.begin(), entry.parent_refs.end(), matches) &&
+        seen.insert(address(entry.ref)).second)
       out.push_back({node->node_id, entry.ref.output_slot, entry.ref.kind, entry.ref.topo_id});
   }
   return out;

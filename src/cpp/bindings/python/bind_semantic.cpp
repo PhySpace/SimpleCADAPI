@@ -331,7 +331,8 @@ void bind_records(py::module_& m) {
       .def(py::init([](ContainmentPropagation containment, HistoryPropagation history,
                        std::vector<DerivationKind> derivations) {
              return checked(TagPropagationPolicy{containment, history, std::move(derivations)});
-           }), py::kw_only(), py::arg("containment") = ContainmentPropagation::Local,
+           }),
+           py::kw_only(), py::arg("containment") = ContainmentPropagation::Local,
            py::arg("history") = HistoryPropagation::ContinuationFragment, py::arg("explicit_derivations") = py::tuple())
       .def_property_readonly("containment", &TagPropagationPolicy::containment)
       .def_property_readonly("history", &TagPropagationPolicy::history)
@@ -680,14 +681,14 @@ void bind_operators(py::module_& m) {
             return apply_tag_rselection(scope, targets_from_py(targets), tag, topology, lineage);
           TagAssignOptions options;
           options.explicit_derivations = propagation->explicit_derivations;
-          return assign_tag(scope, targets_from_py(targets), tag, propagation->containment(), propagation->history(), options);
+          return assign_tag(scope, targets_from_py(targets), tag, propagation->containment(), propagation->history(),
+                            options);
         }))};
       },
       py::arg("scope"), py::arg("targets"), py::arg("tag"),
       py::arg("topology_propagation") = TopologyPropagation::Local,
-      py::arg("lineage_policy") = LineagePolicy::ContinuationFragment,
-      py::kw_only(), py::arg("propagation") = py::none(),
-      "Return a semantic shape view with a canonical tag assignment.");
+      py::arg("lineage_policy") = LineagePolicy::ContinuationFragment, py::kw_only(),
+      py::arg("propagation") = py::none(), "Return a semantic shape view with a canonical tag assignment.");
 
   m.def(
       "list_tags", [](const Shape& shape, TagScope scope) { return list_tags(shape, scope); }, py::arg("shape"),

@@ -438,14 +438,15 @@ void bind_factories(py::module_& q) {
   q.def("op", operation_event, py::arg("op_name"), py::arg("event") = "*");
   q.def(
       "from_op",
-      [](const py::object& op_id, const py::object& graph_id, const py::object& node_id, const py::object& output_slot) {
+      [](const py::object& op_id, const py::object& graph_id, const py::object& node_id,
+         const py::object& output_slot) {
         std::optional<int> slot;
         if (!output_slot.is_none()) {
           slot = py::cast<int>(output_slot);
         }
         return ql::from_op(text_of(op_id, "op_id must be a non-empty string"),
-                           text_of(graph_id, "graph_id must be a string"),
-                           text_of(node_id, "node_id must be a string"), slot);
+                           text_of(graph_id, "graph_id must be a string"), text_of(node_id, "node_id must be a string"),
+                           slot);
       },
       py::arg("op_id"), py::arg("graph_id") = "", py::arg("node_id") = "", py::arg("output_slot") = py::none(),
       "Match a topology entity produced directly by an operation identity.");

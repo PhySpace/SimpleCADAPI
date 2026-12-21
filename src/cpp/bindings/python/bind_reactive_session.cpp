@@ -329,11 +329,13 @@ void bind_reactive_session(py::module_& m) {
           py::arg("inputs") = py::none(), py::arg("value_output") = true,
           "The next recorded operation also takes these nodes as inputs and (value_output) has one output.")
       .def("_clear_value_op", [](PySession& s) { s.session.clear_value_op(); })
-      .def("_set_next_op_id", [](PySession& s, const std::string& op_id) { s.session.set_next_op_id(op_id); },
-           py::arg("op_id"))
+      .def(
+          "_set_next_op_id", [](PySession& s, const std::string& op_id) { s.session.set_next_op_id(op_id); },
+          py::arg("op_id"))
       .def("_clear_next_op_id", [](PySession& s) { s.session.clear_next_op_id(); })
-      .def("_set_last_op_id", [](PySession& s, const std::string& op_id) { s.session.set_last_op_id(op_id); },
-           py::arg("op_id"))
+      .def(
+          "_set_last_op_id", [](PySession& s, const std::string& op_id) { s.session.set_last_op_id(op_id); },
+          py::arg("op_id"))
       .def(
           "validate_graph_ownership",
           [](const PySession& s, const py::object& value) {

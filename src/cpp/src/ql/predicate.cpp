@@ -68,8 +68,8 @@ struct LogicNode {
 
 struct Node {
   std::uint32_t span = 1;
-    std::variant<FromOpNode, TagNode, OperationNode, RoleNode, SourceNode, MetaNode, PropertyNode, GeomTypeNode, RefNode,
-                 LogicNode>
+  std::variant<FromOpNode, TagNode, OperationNode, RoleNode, SourceNode, MetaNode, PropertyNode, GeomTypeNode, RefNode,
+               LogicNode>
       payload;
 };
 using Program = std::vector<Node>;
@@ -294,8 +294,7 @@ struct Evaluator {
       return false;
     const auto node = std::static_pointer_cast<const reactive::OperationNode>(opaque);
     const std::string effective_id = node->op_id.empty() ? "node:" + node->node_id : node->op_id;
-    if (!(n.op_id.empty() || effective_id == n.op_id) ||
-        !(n.graph_id.empty() || node->graph_id == n.graph_id) ||
+    if (!(n.op_id.empty() || effective_id == n.op_id) || !(n.graph_id.empty() || node->graph_id == n.graph_id) ||
         !(n.node_id.empty() || node->node_id == n.node_id))
       return false;
     if (n.output_slot >= 0) {
@@ -550,9 +549,8 @@ Predicate from_op(std::string_view op_id, std::string_view graph_id, std::string
                   std::optional<int> output_slot) {
   if (output_slot.has_value() && *output_slot < 0)
     throw ValueError("output_slot must be a non-negative integer");
-  Value data = object_of({{"op_id", non_empty(op_id, "op_id")},
-                          {"graph_id", std::string(graph_id)},
-                          {"node_id", std::string(node_id)}});
+  Value data = object_of(
+      {{"op_id", non_empty(op_id, "op_id")}, {"graph_id", std::string(graph_id)}, {"node_id", std::string(node_id)}});
   if (output_slot.has_value())
     data.set("output_slot", static_cast<std::int64_t>(*output_slot));
   return Predicate("from_op", std::move(data));

@@ -90,9 +90,8 @@ bool same_node_content(const OperationNode& a, const OperationNode& b) {
   if (&a == &b)
     return true;
   if (a.node_id != b.node_id || a.op != b.op || a.op_id != b.op_id || a.params != b.params ||
-      a.param_exprs != b.param_exprs ||
-      a.context != b.context || a.output_count != b.output_count || a.tags != b.tags || a.graph_id != b.graph_id ||
-      a.source != b.source) {
+      a.param_exprs != b.param_exprs || a.context != b.context || a.output_count != b.output_count ||
+      a.tags != b.tags || a.graph_id != b.graph_id || a.source != b.source) {
     return false;
   }
   if (!optional_values_equal(a.semantic_delta, b.semantic_delta, [](const SemanticDelta& d) { return to_value(d); }) ||
@@ -165,7 +164,8 @@ NodePtr OperationGraph::add_node(NodeSpec spec) {
     if (std::any_of(spec.op_id.begin(), spec.op_id.end(), [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
       throw ValueError("op_id must not contain control characters");
     const auto used = [this](std::string_view candidate) {
-      return std::any_of(nodes_.begin(), nodes_.end(), [&](const auto& item) { return item.second->op_id == candidate; });
+      return std::any_of(nodes_.begin(), nodes_.end(),
+                         [&](const auto& item) { return item.second->op_id == candidate; });
     };
     if (used(spec.op_id)) {
       if (!spec.op_id.starts_with("auto:"))
