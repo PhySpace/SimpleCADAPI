@@ -13,6 +13,8 @@ struct FaceBlendOptions {
   std::array<double, 2> tension{1.0, 1.0};
   std::optional<bool> reverse;  // reverse second rail, default pairs the closer endpoints
   double tolerance = 1.e-6;
+  double angular_tolerance = 1.e-4;    // radians
+  double curvature_tolerance = 1.e-4;  // inverse model units
   TagPrefix tag_prefix;
 };
 

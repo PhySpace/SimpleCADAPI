@@ -204,11 +204,14 @@ void bind_surface(py::module_& m) {
   m.def(
       "make_face_blend_rface",
       [](const SurfaceBoundary& first, const SurfaceBoundary& second, const std::array<double, 2>& tension,
-         std::optional<bool> reverse, double tolerance, const TagPrefix& tag_prefix) {
-        return make_face_blend_rface(first, second, {tension, reverse, tolerance, tag_prefix});
+         std::optional<bool> reverse, double tolerance, double angular_tolerance, double curvature_tolerance,
+         const TagPrefix& tag_prefix) {
+        return make_face_blend_rface(first, second,
+                                     {tension, reverse, tolerance, angular_tolerance, curvature_tolerance, tag_prefix});
       },
       py::arg("first"), py::arg("second"), py::kw_only(), py::arg("tension") = std::array<double, 2>{1., 1.},
-      py::arg("reverse") = py::none(), py::arg("tolerance") = 1.e-6, py::arg("tag_prefix") = py::none(),
+      py::arg("reverse") = py::none(), py::arg("tolerance") = 1.e-6, py::arg("angular_tolerance") = 1.e-4,
+      py::arg("curvature_tolerance") = 1.e-4, py::arg("tag_prefix") = py::none(),
       "Bridge two open rails with independent G0, G1 or G2 conditions. Tension scales the two cross derivatives.");
   m.def("inspect_surface_join_rcontinuity", &inspect_surface_join_rcontinuity, py::arg("support"), py::arg("edge"),
         py::arg("target"), py::arg("target_edge") = py::none(), py::kw_only(), py::arg("samples") = 51,

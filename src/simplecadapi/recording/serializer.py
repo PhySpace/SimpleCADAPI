@@ -4083,7 +4083,8 @@ def _execute_graph(
                             ctx.fail(f"Graph node '{node.node_id}' has unexpected extra blend inputs")
                         result = ops.make_face_blend_rface(
                             *sides, tension=params["tension"], reverse=params.get("reverse"),
-                            tolerance=params["tolerance"], tag_prefix=params.get("tag_prefix")
+                            tolerance=params["tolerance"], angular_tolerance=params.get("angular_tolerance", 1e-4),
+                            curvature_tolerance=params.get("curvature_tolerance", 1e-4), tag_prefix=params.get("tag_prefix")
                         )
                         _store_outputs(node, result)
                         continue

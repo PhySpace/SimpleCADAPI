@@ -121,20 +121,21 @@ TopoDS_Face interpolate(const std::array<Side, 2>& sides, const std::array<doubl
       new Geom_BSplineSurface(poles, basis->Knots(), knots, basis->Multiplicities(), mult, basis->Degree(), 5));
 }
 
-bool meets_rails(const TopoDS_Face& face, const std::array<Side, 2>& sides, bool reverse, int n, double tolerance) {
+bool meets_rails(const TopoDS_Face& face, const std::array<Side, 2>& sides, bool reverse, int n,
+                 const FaceBlendOptions& options) {
   BRepAdaptor_Surface fitted(face);
   std::array<gp_Vec, 17> along;
-  for (int i = 0; i <= 2 * (n - 1); ++i) {
-    const double t = .5 * i / (n - 1);
+  for (int i = 0; i <= 4 * (n - 1); ++i) {
+    const double t = .25 * i / (n - 1);
     for (int j : {0, 1}) {
       const auto reference = sides[j].at(j && reverse ? 1 - t : t);
       const auto frame = frame_at(fitted, gp_Pnt2d(t, j), gp_Vec2d(1, 0), false);
-      if (reference.position.Distance(frame.position) > tolerance)
+      if (reference.position.Distance(frame.position) > options.tolerance)
         return false;
       const auto& order = sides[j].boundary.continuity;
       if (order != "C0") {
         const auto diff = difference(reference, frame);
-        if (diff.angle > 1.e-4 || (order == "G2" && diff.curvature > 1.e-4))
+        if (diff.angle > options.angular_tolerance || (order == "G2" && diff.curvature > options.curvature_tolerance))
           return false;
       }
     }
@@ -160,6 +161,8 @@ Face make_face_blend_rface(const SurfaceBoundary& first, const SurfaceBoundary& 
                               {"Choose open facing rails, specify support faces for G1 and G2, and check reverse."}};
   return operator_scope(spec, [&] {
     require_positive_finite(options.tolerance, "tolerance");
+    require_positive_finite(options.angular_tolerance, "angular_tolerance");
+    require_positive_finite(options.curvature_tolerance, "curvature_tolerance");
     for (double t : options.tension)
       require_positive_finite(t, "tension");
     const std::array<Side, 2> sides{Side(first), Side(second)};
@@ -167,7 +170,7 @@ Face make_face_blend_rface(const SurfaceBoundary& first, const SurfaceBoundary& 
     const bool reverse = options.reverse.value_or(distance(0, 1) + distance(1, 0) < distance(0, 0) + distance(1, 1));
     for (int n = 9; n <= 257; n = 2 * n - 1) {
       TopoDS_Face face = interpolate(sides, options.tension, reverse, n);
-      if (!meets_rails(face, sides, reverse, n, options.tolerance))
+      if (!meets_rails(face, sides, reverse, n, options))
         continue;
       if (!BRepCheck_Analyzer(face).IsValid())
         throw ValueError("the transition face is invalid");
@@ -177,6 +180,8 @@ Face make_face_blend_rface(const SurfaceBoundary& first, const SurfaceBoundary& 
       record.params.set("tension", Value(Value::Array{options.tension[0], options.tension[1]}));
       record.params.set("reverse", options.reverse ? Value(reverse) : Value());
       record.params.set("tolerance", options.tolerance);
+      record.params.set("angular_tolerance", options.angular_tolerance);
+      record.params.set("curvature_tolerance", options.curvature_tolerance);
       record.params.set("tag_prefix", to_value(options.tag_prefix));
       return finalize_surface_output(Face(face),
                                      FaceOutput{.record = std::move(record), .tag_prefix = options.tag_prefix});

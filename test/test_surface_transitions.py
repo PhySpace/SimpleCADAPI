@@ -25,7 +25,8 @@ def test_two_sided_blend_tracks_each_requested_order_and_replays(orders):
     with s.GraphSession("skin") as session:
         a, b = _side(True, orders[0]), _side(False, orders[1], reverse=True)
         original = a.support.to_brep()
-        band = s.make_face_blend_rface(a, b, tension=(1.1, .95), tag_prefix="bridge", op_id="waist")
+        band = s.make_face_blend_rface(a, b, tension=(1.1, .95), tag_prefix="bridge", op_id="waist",
+                                       angular_tolerance=1e-8, curvature_tolerance=1e-8)
         assert band.op_handler.op_id == "waist"
         assert a.support.to_brep() == original
         assert s.inspect_surface_rsurfacedata(band)["v_degree"] == 5
@@ -40,11 +41,11 @@ def test_two_sided_blend_tracks_each_requested_order_and_replays(orders):
         if order == "G0":
             assert report["max_angle_deg"] > 5
         else:
-            assert report["max_angle_deg"] < 1e-4
+            assert math.radians(report["max_angle_deg"]) < 1e-8
             if order == "G1":
                 assert report["max_transverse_jump"] > .01
             else:
-                assert report["max_curvature_jump"] < 1e-6
+                assert report["max_curvature_jump"] < 1e-8
     assert len(s.free_boundaries_rwirelist(s.sew_faces_rshell([a.support, band, b.support]))) == 1
 
 
@@ -98,7 +99,8 @@ def test_constraints_reject_invalid_rails_and_impossible_inputs():
             s.make_face_blend_rface(invalid, b)
         with pytest.raises(s.SimpleCADError, match="support face"):
             s.make_surface_patch_rface([invalid])
-    for kw in (dict(tension=(0, 1)), dict(tolerance=-1), dict(tension=(1, float("nan"))), dict(reverse=True)):
+    for kw in (dict(tension=(0, 1)), dict(tolerance=-1), dict(tension=(1, float("nan"))), dict(reverse=True),
+               dict(angular_tolerance=0), dict(curvature_tolerance=-1)):
         with pytest.raises(s.SimpleCADError):
             s.make_face_blend_rface(a, b, **kw)
     with pytest.raises(s.SimpleCADError):
