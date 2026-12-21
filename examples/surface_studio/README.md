@@ -42,7 +42,7 @@ python examples/surface_studio/build.py
 python examples/surface_studio/verify_page.py
 ```
 
-构建脚本执行六个示例，检查每个展示对象的 B-rep 有效性，使用 SDK 的网格和项目已有的
+构建脚本执行六个示例，对每个展示对象启用 OCCT 的精确曲边检查来验证 B-rep，使用 SDK 的网格和项目已有的
 [Three.js 与 OrbitControls](../demo_kit/vendor/) 生成单文件页面。浏览器测试额外使用 Python Playwright
 和 Chromium。可通过环境变量 `CHROME_PATH` 选择已安装的 Chrome。测试在离线模式下遍历 25 个步骤，
 比对每个下载文件和源码，再检查窄屏布局。

@@ -44,7 +44,7 @@ band = s.make_face_blend_rface(*rails, tension=(1.15, 1.15), op_id="bridge")
 assert len(s.free_boundaries_rwirelist(s.sew_faces_rshell([skin, band]))) == 2
 
 settings = s.SurfaceFillingSettings(
-    degree=4, points_per_curve=61, iterations=5, tolerance_3d=1e-7,
+    degree=4, points_per_curve=25, iterations=1, tolerance_3d=1e-7,
     tolerance_2d=1e-7, angular_tolerance=1e-5, max_degree=14, max_segments=64,
 )
 caps, cap_edges = [], []

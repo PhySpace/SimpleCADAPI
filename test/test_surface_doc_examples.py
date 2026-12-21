@@ -47,9 +47,13 @@ def test_surface_api_covers_its_signature_and_runs_standalone(name):
 def test_intersecting_fillet_guide_rebuilds_and_measures_the_finished_part():
     path = REFERENCES / "domains/curve-surface-editing.md"
     guide = path.read_text(encoding="utf-8").split("## When to edit control points")[0]
-    build, check = PYTHON_BLOCK.findall(guide)
+    build, check = PYTHON_BLOCK.finditer(guide)
     scope = {}
     for block in (build, check):
-        exec(compile(block, str(path), "exec"), scope)
+        # Keep tracebacks aligned with the actual lines in the guide.
+        padding = "\n" * guide.count("\n", 0, block.start(1))
+        exec(compile(padding + block.group(1), str(path), "exec"), scope)
     assert len(scope["rails"]) == 2
     assert len(scope["cap_edges"]) == 6
+    for part in [*scope["caps"], scope["result"]]:
+        assert scope["s"]._cpp._occt.BRepCheck_Analyzer(part.wrapped, theIsExact=True).IsValid()

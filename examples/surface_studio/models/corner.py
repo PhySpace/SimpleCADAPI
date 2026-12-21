@@ -33,7 +33,7 @@ assert len(s.free_boundaries_rwirelist(bridged)) == 2
 
 # %% 05
 settings = s.SurfaceFillingSettings(
-    degree=4, points_per_curve=61, iterations=5,
+    degree=4, points_per_curve=25, iterations=1,
     tolerance_3d=1e-7, tolerance_2d=1e-7,
     angular_tolerance=1e-5, max_degree=14, max_segments=64,
 )

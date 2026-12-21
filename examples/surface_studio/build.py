@@ -29,7 +29,8 @@ class Geometry:
     def store(self, shape):
         if id(shape) in self.ids:
             return self.ids[id(shape)]
-        if not _occt.BRepCheck_Analyzer(shape.wrapped).IsValid():
+        # A fitted trim can exceed its edge tolerance between the default sample points.
+        if not _occt.BRepCheck_Analyzer(shape.wrapped, theIsExact=True).IsValid():
             raise ValueError(f"Invalid B-rep in step {len(self.meshes)}")
         length = max(1, np.linalg.norm(np.ptp(s._cpp.mesh(shape, .8, .3).vertices, axis=0)))
         mesh = s._cpp.mesh(shape, length * .000065, .055)

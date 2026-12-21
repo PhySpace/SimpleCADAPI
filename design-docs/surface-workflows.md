@@ -58,6 +58,17 @@ API reference and Python help describe the same behaviour. Run each rendered exa
 The workflow guide also rebuilds the enclosure and checks all eight final joins. This catches changes
 to selection, trim ownership and tolerances that a signature comparison alone cannot detect.
 
+## Corner stability across builds
+
+The original 61 points per curve and five iterations sometimes made the
+plate solve slow or unstable when the radius changed by a fraction of a
+nanometre. A single iteration with 25 points per curve passed 21 radii from
+14 − 1e-9 mm to 14 + 1e-9 mm in WSL. On the corrected kernel, the worst
+sampled cap gap was below 3.26e-6 mm and the worst angle below 0.00053°.
+Keep the 101 samples per join and the original acceptance thresholds.
+Check the standalone caps and finished solid with the exact OCCT method.
+See [the kernel record](occt-8-0-2.md) for the separate trim tolerance fix.
+
 ## Commit subjects
 
 * DECISION: Separate open shells from healed solids and track variable edge rounds
@@ -65,3 +76,4 @@ to selection, trim ownership and tolerances that a signature comparison alone ca
 * DECISION: Let the modeller set separate fit tolerances for angle and curvature
 * DECISION: Verify surface workflows with executable modelling examples and reflected stripes
 * DECISION: Run the surface API examples and measure the finished part in the editing guide
+* DECISION: Check the intersecting fillet with a stable plate fit and exact trim validation
