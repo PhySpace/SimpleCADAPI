@@ -1,27 +1,26 @@
 # Locate OpenCASCADE and expose it as one INTERFACE target, scad::occt.
 #
-# Development builds use the system install (Homebrew `opencascade`, Debian/Ubuntu
-# `libocct-*-dev`).  Release wheels use a static OCCT built by
-# tools/build_occt.py and selected with -DSCAD_OCCT_PREFIX=<install prefix>, so
-# every platform ships the same kernel version.
+# Developer and release builds use the same OCCT release. tools/build_occt.py
+# supplies the static kernel and the SDK's modelling patches.
 
 set(SCAD_OCCT_PREFIX "" CACHE PATH
   "Install prefix of an OpenCASCADE build (the one holding lib/cmake/opencascade)")
-set(SCAD_OCCT_MIN_VERSION 7.8)
 
 if(SCAD_OCCT_PREFIX)
-  list(PREPEND CMAKE_PREFIX_PATH "${SCAD_OCCT_PREFIX}")
+  # An explicit prefix must win over a cached package or a user package
+  # registry entry, including when the requested installation is invalid.
+  set(OpenCASCADE_DIR "${SCAD_OCCT_PREFIX}/lib/cmake/opencascade")
+  find_package(OpenCASCADE 8.0.2 EXACT CONFIG REQUIRED PATHS "${OpenCASCADE_DIR}" NO_DEFAULT_PATH)
+else()
+  find_package(OpenCASCADE 8.0.2 EXACT CONFIG REQUIRED)
 endif()
 
-# OCCT's version file only accepts an exact major.minor match, so find any
-# version and enforce the minimum here.
-find_package(OpenCASCADE CONFIG REQUIRED)
-if(OpenCASCADE_VERSION VERSION_LESS SCAD_OCCT_MIN_VERSION)
-  message(FATAL_ERROR
-    "OpenCASCADE ${OpenCASCADE_VERSION} is too old; scad needs >= ${SCAD_OCCT_MIN_VERSION} "
-    "(the Python SDK this ports runs on 7.9).")
-endif()
 message(STATUS "OpenCASCADE ${OpenCASCADE_VERSION} (${OpenCASCADE_DIR})")
+foreach(_header BRepFilletAPI_YPatch.hxx BRepOffsetAPI_GraphPatch.hxx)
+  if(NOT EXISTS "${OpenCASCADE_INCLUDE_DIR}/${_header}")
+    message(FATAL_ERROR "Missing ${_header}. Build the SDK's patched OCCT with src/cpp/tools/build_occt.py.")
+  endif()
+endforeach()
 
 # Only the toolkits scad uses.  Keeping this list explicit keeps static links
 # small and makes a missing toolkit fail at configure time, not at link time.
@@ -49,7 +48,7 @@ foreach(_tk IN LISTS SCAD_OCCT_TOOLKITS)
   endif()
 endforeach()
 if(_scad_missing)
-  message(STATUS "OCCT toolkits not present in this build (skipped): ${_scad_missing}")
+  message(FATAL_ERROR "Required OCCT toolkits are missing: ${_scad_missing}")
 endif()
 
 # Every scad source includes OCCT headers by their flat name.

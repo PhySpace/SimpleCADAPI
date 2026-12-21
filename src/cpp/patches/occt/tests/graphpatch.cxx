@@ -3,6 +3,8 @@
 // the cross-boundary normal curvature difference (1/mm, order 2) and the deviation of the patch
 // from the surface the loop was cut from (mm, sampled on a mesh of the patch); a refused or
 // out-of-tolerance case makes the exit status non-zero.
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include "fixtures.hxx"
 #include <BRepOffsetAPI_GraphPatch.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
@@ -22,7 +24,6 @@
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <GeomAdaptor_Surface.hxx>
 #include <Poly_Triangulation.hxx>
-#include <TColgp_Array2OfPnt.hxx>
 #include <algorithm>
 #include <cmath>
 
@@ -137,7 +138,7 @@ Metrics measure(const Loop&                         l,
                 std::function<double(const gp_Pnt&)> deviation)
 {
   Metrics            m;
-  Handle(Geom_Surface) g = BRep_Tool::Surface(patch);
+  occ::handle<Geom_Surface> g = BRep_Tool::Surface(patch);
   GeomAdaptor_Surface  ga(g);
   for (size_t i = 0; i < l.edges.size(); ++i)
   {
@@ -310,14 +311,14 @@ int main()
   }
   // A bumpy B-spline sheet with 3-, 5- and 6-sided vertical prisms cut through it.
   {
-    TColgp_Array2OfPnt grid(1, 9, 1, 9);
+    NCollection_Array2<gp_Pnt> grid(1, 9, 1, 9);
     for (int i = 1; i <= 9; ++i)
       for (int j = 1; j <= 9; ++j)
       {
         double x = -40 + 10 * (i - 1), y = -40 + 10 * (j - 1);
         grid(i, j) = gp_Pnt(x, y, 6 * sin(x / 25) * cos(y / 30) + 0.004 * x * y);
       }
-    Handle(Geom_Surface) sheet = GeomAPI_PointsToBSplineSurface(grid).Surface();
+    occ::handle<Geom_Surface> sheet = GeomAPI_PointsToBSplineSurface(grid).Surface();
     auto                 face  = BRepBuilderAPI_MakeFace(sheet, 1e-7).Face();
     auto                 dev   = [sheet](const gp_Pnt& p) {
       GeomAPI_ProjectPointOnSurf proj(p, sheet);

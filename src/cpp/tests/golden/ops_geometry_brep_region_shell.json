@@ -7,22 +7,22 @@
     ],
     "faces": [
       {
-        "artifact_sha256": "sha256:86d16996cf6c3dd21020d35ab1e3633d5849f7b0747fc05e4a22a823bc1b1593",
+        "artifact_sha256": "sha256:9654bfd48165c3d372582e18d7445a6efc849649e2bce98775b34e1df4c43fd8",
         "construction": "exact_transcription",
-        "profile": "scadbrep-1-ocp-7.9.3.1-bintools-v4-no-mesh",
+        "profile": "scadbrep-1-ocp-8.0.2-bintools-v4-no-mesh",
         "runtime_dependency": "embedded_target_derived",
         "source_face_id": "face:5",
         "source_face_ids": [
           "face:5"
         ],
         "source_name": "box.step",
-        "source_sha256": "sha256:9b90a81f9be03a4934feac6ba12459c646fa61ffb010e904b2aa42ef26af3e42",
+        "source_sha256": "sha256:60d456699b0ae227fa67a55f1ae7b137602ea14944f77968bbbc5416db66fc06",
         "topology_origin": "retained"
       }
     ],
     "region": {
-      "artifact_sha256": "sha256:86d16996cf6c3dd21020d35ab1e3633d5849f7b0747fc05e4a22a823bc1b1593",
-      "profile": "scadbrep-1-ocp-7.9.3.1-bintools-v4-no-mesh",
+      "artifact_sha256": "sha256:9654bfd48165c3d372582e18d7445a6efc849649e2bce98775b34e1df4c43fd8",
+      "profile": "scadbrep-1-ocp-8.0.2-bintools-v4-no-mesh",
       "provenance": {
         "construction": "exact_transcription",
         "evidence_origin": "copied",

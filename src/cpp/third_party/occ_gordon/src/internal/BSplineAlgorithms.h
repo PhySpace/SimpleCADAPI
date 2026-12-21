@@ -8,15 +8,14 @@
 #ifndef BSPLINEALGORITHMS_H
 #define BSPLINEALGORITHMS_H
 
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
+#include <gp_Pnt.hxx>
 #include "ApproxResult.h"
 
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
-#include <TColgp_Array1OfPnt.hxx>
-#include <TColgp_Array2OfPnt.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColStd_HArray1OfReal.hxx>
 
 #include <utility>
 #include <vector>
@@ -53,7 +52,7 @@ public:
      * @param alpha:
      *          Exponent for the computation of the parameters; alpha=0.5 means, that this method uses the centripetal method
      */
-    static std::vector<double> computeParamsBSplineCurve(const Handle(TColgp_HArray1OfPnt)& points, double alpha=0.5);
+    static std::vector<double> computeParamsBSplineCurve(const occ::handle<NCollection_HArray1<gp_Pnt>>& points, double alpha=0.5);
 
     /**
      * @brief computeParamsBSplineCurve:
@@ -67,7 +66,7 @@ public:
      * @param umax:
      *          Last parameter of the curve
      */
-    static std::vector<double> computeParamsBSplineCurve(const Handle(TColgp_HArray1OfPnt)& points, double umin, double umax, double alpha=0.5);
+    static std::vector<double> computeParamsBSplineCurve(const occ::handle<NCollection_HArray1<gp_Pnt>>& points, double umin, double umax, double alpha=0.5);
     
     /**
      * @brief Computes a full blown bspline basis matrix of size (params.Length(), flatKnots.Length() + degree + 1)
@@ -76,7 +75,7 @@ public:
      * @param params    Parameters of B-Spline evaluation
      * @return          The B-spline matrix
      */
-    static math_Matrix bsplineBasisMat(int degree, const TColStd_Array1OfReal& flatKnots, const TColStd_Array1OfReal& params, unsigned int derivOrder=0);
+    static math_Matrix bsplineBasisMat(int degree, const NCollection_Array1<double>& flatKnots, const NCollection_Array1<double>& params, unsigned int derivOrder=0);
 
     /**
      * @brief computeParamsBSplineSurf:
@@ -85,24 +84,24 @@ public:
      *          Given points where new parameters are computed at
      * @param alpha:
      *          Exponent for the computation of the parameters; alpha=0.5 means, that this method uses the centripetal method
-     * @return  a std::pair of Handle(TColStd_HArray1OfReal) of the parameters in u- and in v-direction
+     * @return  a std::pair of occ::handle<NCollection_HArray1<double>> of the parameters in u- and in v-direction
      */
     static std::pair<std::vector<double>, std::vector<double> >
-    computeParamsBSplineSurf(const TColgp_Array2OfPnt& points, double alpha=0.5);
+    computeParamsBSplineSurf(const NCollection_Array2<gp_Pnt>& points, double alpha=0.5);
 
     /**
      * @brief Matches the parameter range of all b-splines to the parameter range of the first b-spline
      *
      * @param bsplines The splines to be matched (in/out)
      */
-    static void matchParameterRange(const std::vector<Handle(Geom_BSplineCurve) >& bsplines, double tolerance=1e-15);
+    static void matchParameterRange(const std::vector<occ::handle<Geom_BSplineCurve> >& bsplines, double tolerance=1e-15);
 
     /**
      * @brief Matches the degree of all b-splines by raising the degree to the maximum degree
      * 
      * @param bsplines The splines to be matched (in/out)
      */
-    static void matchDegree(const std::vector<Handle(Geom_BSplineCurve) >& bsplines);
+    static void matchDegree(const std::vector<occ::handle<Geom_BSplineCurve> >& bsplines);
     
     /**
      * @brief createCommonKnotsVectorCurve:
@@ -112,7 +111,7 @@ public:
      *          vector of B-splines that could have a different knot vector
      * @return the given vector of B-splines with a common knot vector, the B-spline geometry isn't changed
      */
-    static std::vector<Handle(Geom_BSplineCurve)> createCommonKnotsVectorCurve(const std::vector<Handle(Geom_BSplineCurve)>& splines_vector, double tol);
+    static std::vector<occ::handle<Geom_BSplineCurve>> createCommonKnotsVectorCurve(const std::vector<occ::handle<Geom_BSplineCurve>>& splines_vector, double tol);
 
     /**
      * @brief createCommonKnotsVectorSurface:
@@ -129,7 +128,7 @@ public:
      *          the given vector of B-spline surfaces, now with a common knot vector
      *          The B-spline surface geometry remains the same.
      */
-    static std::vector<Handle(Geom_BSplineSurface) > createCommonKnotsVectorSurface(const std::vector<Handle(Geom_BSplineSurface)>& old_surfaces_vector, SurfaceDirection dir);
+    static std::vector<occ::handle<Geom_BSplineSurface> > createCommonKnotsVectorSurface(const std::vector<occ::handle<Geom_BSplineSurface>>& old_surfaces_vector, SurfaceDirection dir);
 
     /**
      * Changes the parameter range of the b-spline curve
@@ -148,7 +147,7 @@ public:
      * @return
      *          the continuously reparametrized given B-spline
      */
-    static ApproxResult reparametrizeBSplineContinuouslyApprox(const Handle(Geom_BSplineCurve) spline, const std::vector<double>& old_parameters,
+    static ApproxResult reparametrizeBSplineContinuouslyApprox(const occ::handle<Geom_BSplineCurve> spline, const std::vector<double>& old_parameters,
                                                                                 const std::vector<double>& new_parameters, size_t n_control_pnts);
 
     /**
@@ -159,7 +158,7 @@ public:
      * @return
      *          the given surface, but flipped
      */
-    static Handle(Geom_BSplineSurface) flipSurface(const Handle(Geom_BSplineSurface) surface);
+    static occ::handle<Geom_BSplineSurface> flipSurface(const occ::handle<Geom_BSplineSurface> surface);
 
     /**
      * @brief pointsToSurface:
@@ -178,7 +177,7 @@ public:
      * @return
      *          B-spline surface which interpolates the given points with the given parameters
      */
-    static Handle(Geom_BSplineSurface) pointsToSurface(const TColgp_Array2OfPnt& points,
+    static occ::handle<Geom_BSplineSurface> pointsToSurface(const NCollection_Array2<gp_Pnt>& points,
                                                                    const std::vector<double>& uParams,
                                                                    const std::vector<double>& vParams,
                                                                    bool uContinuousIfClosed, bool vContinuousIfClosed);
@@ -195,7 +194,7 @@ public:
      * @return:
      *          intersections of spline1 with spline2 as a vector of (parameter of spline1, parameter of spline2)-pairs
      */
-    static std::vector<std::pair<double, double> > intersections(const Handle(Geom_BSplineCurve) spline1, const Handle(Geom_BSplineCurve) spline2, double tolerance=3e-4);
+    static std::vector<std::pair<double, double> > intersections(const occ::handle<Geom_BSplineCurve> spline1, const occ::handle<Geom_BSplineCurve> spline2, double tolerance=3e-4);
 
     /**
      * @brief scale:
@@ -205,7 +204,7 @@ public:
      * @return:
      *          the scale
      */
-    static double scale(const std::vector<Handle(Geom_BSplineCurve)>& splines_vector);
+    static double scale(const std::vector<occ::handle<Geom_BSplineCurve>>& splines_vector);
 
     /**
      * @brief scale:
@@ -215,18 +214,18 @@ public:
      * @return:
      *          the scale
      */
-    static double scale(const Handle(Geom_BSplineCurve)& spline);
+    static double scale(const occ::handle<Geom_BSplineCurve>& spline);
 
     /// Returns the scale of the point matrix
-    static double scale(const TColgp_Array2OfPnt& points);
+    static double scale(const NCollection_Array2<gp_Pnt>& points);
 
     /// Returns the scale of the point list by searching for the largest distance between two points
-    static double scale(const TColgp_Array1OfPnt& points);
+    static double scale(const NCollection_Array1<gp_Pnt>& points);
 
     /**
      * Returns positions, where the curve has kinks (C1 Discontinuities)
      */
-    static std::vector<double> getKinkParameters(const Handle(Geom_BSplineCurve)& curve);
+    static std::vector<double> getKinkParameters(const occ::handle<Geom_BSplineCurve>& curve);
 
     struct SurfaceKinks{
         std::vector<double> u;
@@ -236,14 +235,14 @@ public:
     /**
      * Returns positions, where the surface has kinks (C1 Discontinuities)
      */
-    static SurfaceKinks getKinkParameters(const Handle(Geom_BSplineSurface)& surface);
+    static SurfaceKinks getKinkParameters(const occ::handle<Geom_BSplineSurface>& surface);
 
 
     /// Checks, whether the point matrix points is closed in u direction
-    static bool isUDirClosed(const TColgp_Array2OfPnt& points, double tolerance);
+    static bool isUDirClosed(const NCollection_Array2<gp_Pnt>& points, double tolerance);
 
     /// Checks, whether the point matrix points is closed in u direction
-    static bool isVDirClosed(const TColgp_Array2OfPnt& points, double tolerance);
+    static bool isVDirClosed(const NCollection_Array2<gp_Pnt>& points, double tolerance);
 
     /**
      * Computes the knot vector for curve interpolation using parameter averaging
@@ -252,10 +251,10 @@ public:
     static std::vector<double> knotsFromCurveParameters(std::vector<double>& params, unsigned int degree, bool closedCurve);
 
     /// Trims a bspline curve
-    static Handle(Geom_BSplineCurve) trimCurve(const Handle(Geom_BSplineCurve)& curve, double umin, double umax);
+    static occ::handle<Geom_BSplineCurve> trimCurve(const occ::handle<Geom_BSplineCurve>& curve, double umin, double umax);
 
     // Converts a curve array into a b-spline array
-    static std::vector<Handle(Geom_BSplineCurve)> toBSplines(const std::vector<Handle(Geom_Curve)>& curves);
+    static std::vector<occ::handle<Geom_BSplineCurve>> toBSplines(const std::vector<occ::handle<Geom_Curve>>& curves);
 };
 } // namespace occ_gordon_internal
 

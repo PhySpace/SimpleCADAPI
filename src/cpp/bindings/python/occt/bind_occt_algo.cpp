@@ -1,4 +1,6 @@
 // Construction: booleans, shape builders, primitives, fillets, transform/copy, meshing, HLR, shape upgrade.
+#include <NCollection_List.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BOPAlgo_GlueEnum.hxx>
 #include <BRepAlgoAPI_Algo.hxx>
 #include <StlAPI_Writer.hxx>
@@ -33,9 +35,10 @@
 #include <HLRBRep_Algo.hxx>
 #include <HLRBRep_HLRToShape.hxx>
 #include <HLRBRep_InternalAlgo.hxx>
+#include <HLRBRep_PolyAlgo.hxx>
+#include <HLRBRep_PolyHLRToShape.hxx>
 #include <ShapeUpgrade_ShapeDivide.hxx>
 #include <ShapeUpgrade_ShapeDivideContinuity.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
 #include <TopoDS_Shell.hxx>
@@ -133,10 +136,10 @@ void bind_algo(py::module_& m) {
       .def(py::init<const gp_Circ&, double, double>())
       .def(py::init<const gp_Elips&>())
       .def(py::init<const gp_Elips&, double, double>())
-      .def(py::init<const opencascade::handle<Geom_Curve>&>())
-      .def(py::init<const opencascade::handle<Geom_Curve>&, double, double>())
-      .def(py::init<const opencascade::handle<Geom_Curve>&, const gp_Pnt&, const gp_Pnt&>())
-      .def(py::init<const opencascade::handle<Geom_Curve>&, const TopoDS_Vertex&, const TopoDS_Vertex&>())
+      .def(py::init<const occ::handle<Geom_Curve>&>())
+      .def(py::init<const occ::handle<Geom_Curve>&, double, double>())
+      .def(py::init<const occ::handle<Geom_Curve>&, const gp_Pnt&, const gp_Pnt&>())
+      .def(py::init<const occ::handle<Geom_Curve>&, const TopoDS_Vertex&, const TopoDS_Vertex&>())
       .def("Edge", [](BRepBuilderAPI_MakeEdge& e) { return e.Edge(); })
       .def("Vertex1", [](const BRepBuilderAPI_MakeEdge& e) { return e.Vertex1(); })
       .def("Vertex2", [](const BRepBuilderAPI_MakeEdge& e) { return e.Vertex2(); })
@@ -168,11 +171,11 @@ void bind_algo(py::module_& m) {
            py::arg("VMin"), py::arg("VMax"))
       .def(py::init<const gp_Pln&, double, double, double, double>(), py::arg("P"), py::arg("UMin"), py::arg("UMax"),
            py::arg("VMin"), py::arg("VMax"))
-      .def(py::init<const opencascade::handle<Geom_Surface>&, double, double, double, double, double>(), py::arg("S"),
+      .def(py::init<const occ::handle<Geom_Surface>&, double, double, double, double, double>(), py::arg("S"),
            py::arg("UMin"), py::arg("UMax"), py::arg("VMin"), py::arg("VMax"), py::arg("TolDegen"))
       .def(py::init<const TopoDS_Wire&, bool>(), py::arg("W"), py::arg("OnlyPlane") = false)
-      .def(py::init<const opencascade::handle<Geom_Surface>&, double>(), py::arg("S"), py::arg("TolDegen"))
-      .def(py::init<const opencascade::handle<Geom_Surface>&, const TopoDS_Wire&, bool>(), py::arg("S"), py::arg("W"),
+      .def(py::init<const occ::handle<Geom_Surface>&, double>(), py::arg("S"), py::arg("TolDegen"))
+      .def(py::init<const occ::handle<Geom_Surface>&, const TopoDS_Wire&, bool>(), py::arg("S"), py::arg("W"),
            py::arg("Inside") = true)
       .def(py::init<const TopoDS_Face&, const TopoDS_Wire&>())
       .def("Add", [](BRepBuilderAPI_MakeFace& f, const TopoDS_Wire& w) { f.Add(w); })
@@ -196,7 +199,8 @@ void bind_algo(py::module_& m) {
       .def("SetUseOBB", [](BRepAlgoAPI_BuilderAlgo& a, bool v) { a.SetUseOBB(v); })
       .def("SetNonDestructive", [](BRepAlgoAPI_BuilderAlgo& a, bool v) { a.SetNonDestructive(v); })
       .def("SetGlue", [](BRepAlgoAPI_BuilderAlgo& a, BOPAlgo_GlueEnum g) { a.SetGlue(g); })
-      .def("SetArguments", [](BRepAlgoAPI_BuilderAlgo& a, const TopTools_ListOfShape& l) { a.SetArguments(l); })
+      .def("SetArguments",
+           [](BRepAlgoAPI_BuilderAlgo& a, const NCollection_List<TopoDS_Shape>& l) { a.SetArguments(l); })
       .def("Arguments", [](const BRepAlgoAPI_BuilderAlgo& a) { return a.Arguments(); })
       .def("SetToFillHistory", [](BRepAlgoAPI_BuilderAlgo& a, bool v) { a.SetToFillHistory(v); })
       .def("HasHistory", [](const BRepAlgoAPI_BuilderAlgo& a) { return a.HasHistory(); })
@@ -215,7 +219,7 @@ void bind_algo(py::module_& m) {
       .def("HasDeleted", [](const BRepAlgoAPI_BuilderAlgo& a) { return a.HasDeleted(); });
 
   py::class_<BRepAlgoAPI_BooleanOperation, BRepAlgoAPI_BuilderAlgo>(m, "BRepAlgoAPI_BooleanOperation")
-      .def("SetTools", [](BRepAlgoAPI_BooleanOperation& a, const TopTools_ListOfShape& l) { a.SetTools(l); })
+      .def("SetTools", [](BRepAlgoAPI_BooleanOperation& a, const NCollection_List<TopoDS_Shape>& l) { a.SetTools(l); })
       .def("Tools", [](const BRepAlgoAPI_BooleanOperation& a) { return a.Tools(); })
       .def("Shape1", [](const BRepAlgoAPI_BooleanOperation& a) { return a.Shape1(); })
       .def("Shape2", [](const BRepAlgoAPI_BooleanOperation& a) { return a.Shape2(); })
@@ -295,18 +299,28 @@ void bind_algo(py::module_& m) {
       .def(py::init<const gp_Ax2&>())
       .def(py::init<const gp_Ax2&, double>());
 
-  py::class_<HLRBRep_InternalAlgo, opencascade::handle<HLRBRep_InternalAlgo>>(m, "HLRBRep_InternalAlgo")
+  m.def("_polygonal_hlr", [](const TopoDS_Shape& mesh, const HLRAlgo_Projector& projector) {
+    occ::handle<HLRBRep_PolyAlgo> algo = new HLRBRep_PolyAlgo();
+    algo->Load(mesh);
+    algo->Projector(projector);
+    algo->Update();
+    HLRBRep_PolyHLRToShape output;
+    output.Update(algo);
+    return py::make_tuple(output.VCompound(), output.OutLineVCompound(), output.HCompound(), output.OutLineHCompound());
+  });
+
+  py::class_<HLRBRep_InternalAlgo, occ::handle<HLRBRep_InternalAlgo>>(m, "HLRBRep_InternalAlgo")
       .def("Projector", [](HLRBRep_InternalAlgo& a, const HLRAlgo_Projector& p) { a.Projector(p); })
       .def("Update", [](HLRBRep_InternalAlgo& a) { a.Update(); })
       .def("Hide", [](HLRBRep_InternalAlgo& a) { a.Hide(); });
-  py::class_<HLRBRep_Algo, opencascade::handle<HLRBRep_Algo>, HLRBRep_InternalAlgo>(m, "HLRBRep_Algo")
+  py::class_<HLRBRep_Algo, occ::handle<HLRBRep_Algo>, HLRBRep_InternalAlgo>(m, "HLRBRep_Algo")
       .def(py::init<>())
       .def(
           "Add", [](HLRBRep_Algo& a, const TopoDS_Shape& s, int nbIso) { a.Add(s, nbIso); }, py::arg("S"),
           py::arg("nbIso") = 0);
 
   py::class_<HLRBRep_HLRToShape>(m, "HLRBRep_HLRToShape")
-      .def(py::init<const opencascade::handle<HLRBRep_Algo>&>())
+      .def(py::init<const occ::handle<HLRBRep_Algo>&>())
       .def("VCompound", [](HLRBRep_HLRToShape& h) { return h.VCompound(); })
       .def("Rg1LineVCompound", [](HLRBRep_HLRToShape& h) { return h.Rg1LineVCompound(); })
       .def("RgNLineVCompound", [](HLRBRep_HLRToShape& h) { return h.RgNLineVCompound(); })

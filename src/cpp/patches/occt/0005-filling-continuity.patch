@@ -1,0 +1,52 @@
+diff --git a/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx b/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx
+--- a/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx
++++ b/src/ModelingAlgorithms/TKBool/BRepFill/BRepFill_Filling.cxx
+@@ -61,6 +61,13 @@
+ #include <TopoDS_Wire.hxx>
+ #include <Geom_Surface.hxx>
+-
++
++// GeomPlate takes the derivative order. The GeomAbs_G2 enumerator is 3
++// because GeomAbs_C1 comes between G1 and G2.
++static int PlateOrder(const GeomAbs_Shape theOrder)
++{
++  return theOrder == GeomAbs_G2 ? 2 : static_cast<int>(theOrder);
++}
++
+ static gp_Vec MakeFinVec(const TopoDS_Wire& aWire, const TopoDS_Vertex& aVertex)
+ {
+   TopoDS_Vertex          Vfirst, Vlast, Origin;
+@@ -289,7 +296,7 @@
+     new GeomPlate_PointConstraint(U,
+                                   V,
+                                   BRep_Tool::Surface(HSurf->Face()),
+-                                  Order,
++                                  PlateOrder(Order),
+                                   myTol3d,
+                                   myTolAng,
+                                   myTolCurv);
+@@ -305,7 +312,7 @@
+ {
+   TopoDS_Edge   CurEdge;
+   TopoDS_Face   CurFace;
+-  GeomAbs_Shape CurOrder;
++  int         CurOrder;
+-
++
+   occ::handle<GeomPlate_CurveConstraint> Constr;
+   int                                    i;
+@@ -313,11 +320,11 @@
+   {
+     CurEdge  = SeqOfConstraints(i).myEdge;
+     CurFace  = SeqOfConstraints(i).myFace;
+-    CurOrder = SeqOfConstraints(i).myOrder;
++    CurOrder = PlateOrder(SeqOfConstraints(i).myOrder);
+-
++
+     if (CurFace.IsNull())
+     {
+-      if (CurOrder == GeomAbs_C0)
++      if (CurOrder == 0)
+       {
+         occ::handle<BRepAdaptor_Curve> HCurve = new BRepAdaptor_Curve();
+         HCurve->Initialize(CurEdge);

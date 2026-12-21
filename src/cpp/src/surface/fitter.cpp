@@ -1,4 +1,6 @@
 // The default SurfaceFitter (OpenCASCADE) and the provider registry.
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include "scad/surface/fitter.hpp"
 
 #include <algorithm>
@@ -7,18 +9,11 @@
 #include <BRepOffsetAPI_MakeFilling.hxx>
 #include <GeomAPI_PointsToBSplineSurface.hxx>
 #include <GeomAbs_Shape.hxx>
-#include <TColgp_Array2OfPnt.hxx>
 #include <TopoDS.hxx>
 
 #include <vector>
 
-// The patched kernel (src/cpp/patches/occt) installs the graph patch as a separate entry point.
-#if __has_include(<BRepOffsetAPI_GraphPatch.hxx>)
 #include <BRepOffsetAPI_GraphPatch.hxx>
-#define SCAD_KERNEL_GRAPH_PATCH 1
-#else
-#define SCAD_KERNEL_GRAPH_PATCH 0
-#endif
 
 #include "gordon.hpp"
 #include "internal.hpp"
@@ -42,10 +37,10 @@ GeomAbs_Shape order_of(const std::string& continuity) {
 
 class OcctSurfaceFitter final : public SurfaceFitter {
  public:
-  Handle(Geom_BSplineSurface) fit_point_grid(const PointGrid& points, const GridFit& options) const override {
+  occ::handle<Geom_BSplineSurface> fit_point_grid(const PointGrid& points, const GridFit& options) const override {
     const int rows = static_cast<int>(points.size());
     const int columns = static_cast<int>(points.front().size());
-    TColgp_Array2OfPnt poles(1, rows, 1, columns);
+    NCollection_Array2<gp_Pnt> poles(1, rows, 1, columns);
     for (int row = 0; row < rows; ++row)
       for (int column = 0; column < columns; ++column)
         poles.SetValue(row + 1, column + 1,
@@ -90,7 +85,6 @@ class OcctSurfaceFitter final : public SurfaceFitter {
   // The ordered loop as BRepOffsetAPI_GraphPatch takes it: each edge from its support face, with
   // its continuity as the numeric order 0/1/2 (GeomAbs_G2 is not the integer 2).
   static TopoDS_Face graph_patch(const FillingProblem& problem) {
-#if SCAD_KERNEL_GRAPH_PATCH
     const std::size_t count = problem.boundaries.size();
     if (count < 3 || count > 64)
       throw ValueError("strategy_graph_patch takes one ordered loop of 3 to 64 boundaries, got " +
@@ -122,16 +116,11 @@ class OcctSurfaceFitter final : public SurfaceFitter {
           "over one plane, or no degree-8 graph meets its supports within 1e-3 mm, 1e-3 rad (G1) "
           "and 5% of their curvature (G2)");
     return face;
-#else
-    (void)problem;
-    throw ValueError(
-        "strategy_graph_patch needs an OpenCASCADE kernel built with the SimpleCADAPI patch set "
-        "fillet-robustness-4 (src/cpp/patches/occt); this build links one without it");
-#endif
   }
 
-  Handle(Geom_BSplineSurface) gordon(const std::vector<Handle(Geom_Curve)>& profiles,
-                                     const std::vector<Handle(Geom_Curve)>& guides, double tolerance) const override {
+  occ::handle<Geom_BSplineSurface> gordon(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                                          const std::vector<occ::handle<Geom_Curve>>& guides,
+                                          double tolerance) const override {
     return detail::interpolate_curve_network(profiles, guides, tolerance);
   }
 };
@@ -154,7 +143,7 @@ std::shared_ptr<const SurfaceFitter> occt_surface_fitter() {
 }
 
 bool kernel_has_graph_patch() {
-  return SCAD_KERNEL_GRAPH_PATCH != 0;
+  return true;
 }
 
 std::shared_ptr<const SurfaceFitter> surface_fitter() {

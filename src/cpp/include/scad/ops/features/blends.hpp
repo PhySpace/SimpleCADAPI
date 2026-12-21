@@ -14,7 +14,7 @@ namespace scad {
 
 // Kernel strategies a fillet may use instead of the standard rolling-ball algorithm.
 struct FilletOptions {
-  // Y transition (kernel patch set fillet-robustness-4, BRepFilletAPI_YPatch): where a concave
+  // Y transition (kernel patch set surfacing-6, BRepFilletAPI_YPatch): where a concave
   // and a convex selected edge meet tangentially or nearly so between two (nearly) tangent
   // supports, both bands stop where they touch the common face and two G1 ribbons join them.
   // On: the transition first at every such junction (the standard algorithm when it fails its

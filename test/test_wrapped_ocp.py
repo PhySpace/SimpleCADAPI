@@ -1,4 +1,5 @@
-"""``shape.wrapped`` is an OCP shape when OCP is installed, so the OCCT code an agent knows runs as written."""
+"""Explicit external OCP views preserve the concrete shape type."""
+
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ from simplecadapi._glue import bridge
 
 @pytest.fixture(autouse=True)
 def ocp_view(monkeypatch):
-    monkeypatch.delenv("SCA_WRAPPED", raising=False)  # (the suite's default is the native view)
+    monkeypatch.setenv("SCA_WRAPPED", "ocp")
 
 
 def box():
@@ -46,7 +47,8 @@ def test_the_code_an_agent_writes_for_cadquery_runs_as_written() -> None:
     assert props.Mass() == pytest.approx(solid.get_volume(), rel=1e-9)
     bounds = Bnd_Box()
     BRepBndLib.Add_s(solid.wrapped, bounds)
-    xmin, ymin, zmin, xmax, ymax, zmax = bounds.Get()
+    xmin, ymin, zmin = bounds.CornerMin().Coord()
+    xmax, ymax, zmax = bounds.CornerMax().Coord()
     assert (xmax - xmin, ymax - ymin, zmax - zmin) == pytest.approx((2.0, 3.0, 4.0), abs=1e-6)
     assert BRepCheck_Analyzer(solid.wrapped).IsValid()
     edge = ql.select(ql.edges().resolve(solid)).all()[0]
@@ -77,8 +79,8 @@ def test_the_choice_can_be_made_either_way(monkeypatch) -> None:
     assert type(box()._native_wrapped).__module__.endswith("_occt")
 
 
-def test_without_ocp_the_view_is_the_native_one(monkeypatch) -> None:
-    monkeypatch.setattr(bridge, "_ocp_present", False)
+def test_the_default_view_is_native_even_with_ocp_installed(monkeypatch) -> None:
+    monkeypatch.delenv("SCA_WRAPPED", raising=False)
     assert bridge.wrapped_mode() == "native"
     assert type(box().wrapped).__module__.endswith("_occt")
 
@@ -139,7 +141,7 @@ def test_a_moved_and_turned_solid_keeps_its_place_and_the_orientation_of_its_fac
     explorer = TopExp_Explorer(shape, TopAbs_FACE)
     reversed_faces = faces = 0
     while explorer.More():
-        face = TopoDS.Face_s(explorer.Current())
+        face = TopoDS.Face(explorer.Current())
         faces += 1
         reversed_faces += face.Orientation() == TopAbs_REVERSED
         u0, u1, v0, v1 = BRepTools.UVBounds_s(face)
@@ -155,4 +157,4 @@ def test_a_moved_and_turned_solid_keeps_its_place_and_the_orientation_of_its_fac
     assert faces == 6 and 0 < reversed_faces < 6  # (a box built by the kernel has both)
     bounds = Bnd_Box()
     BRepBndLib.Add_s(shape, bounds)
-    assert bounds.Get()[0] > -20.0 and bounds.Get()[3] < 20.0
+    assert bounds.GetXMin() > -20.0 and bounds.GetXMax() < 20.0

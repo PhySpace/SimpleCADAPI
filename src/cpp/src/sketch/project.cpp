@@ -4,11 +4,13 @@
 // P being the world position of a point of the source (a source sketch is solved first and placed through its own
 // frame).  A projected entity is a copy that is construction by default and fixed at its projected coordinates, so the
 // sketch can be constrained to it.  Nothing is guessed: an entity that cannot be projected exactly is refused by name.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRep_Tool.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <gp_Circ.hxx>
 
@@ -294,7 +296,7 @@ class SketchProjection {
         continue;
       }
       occt_guard([&] {
-        TopTools_IndexedMapOfShape edges;
+        NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> edges;
         TopExp::MapShapes(shape.wrapped(), TopAbs_EDGE, edges);
         if (edges.Extent() == 0)
           throw ValueError("a " + std::string(kind_name(shape.kind())) + " source has no edges to project");

@@ -1,3 +1,6 @@
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include <Geom_BSplineSurface.hxx>
 #include <GeomAPI_PointsToBSplineSurface.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
@@ -7,10 +10,6 @@
 #include <TopoDS_Face.hxx>
 #include <TopoDS.hxx>
 #include <GProp_GProps.hxx>
-#include <TColgp_Array2OfPnt.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array2OfReal.hxx>
 #include <chrono>
 #include <tuple>
 #include <cmath>
@@ -21,7 +20,7 @@ static double surf_fn(double x, double y) {  // a wavy, mildly sharp-featured he
   return 0.35 * std::sin(1.7 * x) * std::cos(1.3 * y) + 0.15 * std::exp(-((x - 1) * (x - 1) + (y + 0.5) * (y + 0.5)) * 6.0);
 }
 
-static void report(const char* name, const Handle(Geom_BSplineSurface)& s, const std::vector<double>& xyz, double ms) {
+static void report(const char* name, const occ::handle<Geom_BSplineSurface>& s, const std::vector<double>& xyz, double ms) {
   double maxd = 0, sum = 0; int n = 0;
   for (size_t i = 0; i < xyz.size(); i += 3) {
     GeomAPI_ProjectPointOnSurf proj(gp_Pnt(xyz[i], xyz[i + 1], xyz[i + 2]), s);
@@ -35,17 +34,17 @@ static void report(const char* name, const Handle(Geom_BSplineSurface)& s, const
               (int)BRepCheck_Analyzer(f).IsValid(), ms);
 }
 
-static Handle(Geom_BSplineSurface) to_occt(const NurbsSurfaceData& d) {
-  TColgp_Array2OfPnt poles(1, d.nu, 1, d.nv);
-  TColStd_Array2OfReal w(1, d.nu, 1, d.nv);
+static occ::handle<Geom_BSplineSurface> to_occt(const NurbsSurfaceData& d) {
+  NCollection_Array2<gp_Pnt> poles(1, d.nu, 1, d.nv);
+  NCollection_Array2<double> w(1, d.nu, 1, d.nv);
   for (int i = 0; i < d.nu; ++i)
     for (int j = 0; j < d.nv; ++j) {
       const size_t k = ((size_t)i * d.nv + j) * 3;
       poles(i + 1, j + 1) = gp_Pnt(d.poles[k], d.poles[k + 1], d.poles[k + 2]);
       w(i + 1, j + 1) = d.weights.empty() ? 1.0 : d.weights[(size_t)i * d.nv + j];
     }
-  TColStd_Array1OfReal uk(1, (int)d.uknots.size()), vk(1, (int)d.vknots.size());
-  TColStd_Array1OfInteger um(1, (int)d.umults.size()), vm(1, (int)d.vmults.size());
+  NCollection_Array1<double> uk(1, (int)d.uknots.size()), vk(1, (int)d.vknots.size());
+  NCollection_Array1<int> um(1, (int)d.umults.size()), vm(1, (int)d.vmults.size());
   for (size_t i = 0; i < d.uknots.size(); ++i) { uk((int)i + 1) = d.uknots[i]; um((int)i + 1) = d.umults[i]; }
   for (size_t i = 0; i < d.vknots.size(); ++i) { vk((int)i + 1) = d.vknots[i]; vm((int)i + 1) = d.vmults[i]; }
   return new Geom_BSplineSurface(poles, w, uk, vk, um, vm, d.udeg, d.vdeg);
@@ -87,24 +86,24 @@ int main(int argc, char** argv) {
   double sm_ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
   std::printf("SMLib status=%ld ok=%d  %dx%d poles, degree %d/%d, rational=%d\n", d.status, (int)d.ok, d.nu, d.nv, d.udeg, d.vdeg, (int)!d.weights.empty());
   if (d.ok) {
-    TColgp_Array2OfPnt poles(1, d.nu, 1, d.nv);
-    TColStd_Array2OfReal w(1, d.nu, 1, d.nv);
+    NCollection_Array2<gp_Pnt> poles(1, d.nu, 1, d.nv);
+    NCollection_Array2<double> w(1, d.nu, 1, d.nv);
     for (int i = 0; i < d.nu; ++i)
       for (int j = 0; j < d.nv; ++j) {
         const size_t k = ((size_t)i * d.nv + j) * 3;  // (u-major) assumption: verified by deviation below
         poles(i + 1, j + 1) = gp_Pnt(d.poles[k], d.poles[k + 1], d.poles[k + 2]);
         w(i + 1, j + 1) = d.weights.empty() ? 1.0 : d.weights[(size_t)i * d.nv + j];
       }
-    TColStd_Array1OfReal uk(1, (int)d.uknots.size()), vk(1, (int)d.vknots.size());
-    TColStd_Array1OfInteger um(1, (int)d.umults.size()), vm(1, (int)d.vmults.size());
+    NCollection_Array1<double> uk(1, (int)d.uknots.size()), vk(1, (int)d.vknots.size());
+    NCollection_Array1<int> um(1, (int)d.umults.size()), vm(1, (int)d.vmults.size());
     for (size_t i = 0; i < d.uknots.size(); ++i) { uk((int)i + 1) = d.uknots[i]; um((int)i + 1) = d.umults[i]; }
     for (size_t i = 0; i < d.vknots.size(); ++i) { vk((int)i + 1) = d.vknots[i]; vm((int)i + 1) = d.vmults[i]; }
-    Handle(Geom_BSplineSurface) s = new Geom_BSplineSurface(poles, w, uk, vk, um, vm, d.udeg, d.vdeg);
+    occ::handle<Geom_BSplineSurface> s = new Geom_BSplineSurface(poles, w, uk, vk, um, vm, d.udeg, d.vdeg);
     report("SMLib interpolate", s, xyz, sm_ms);
   }
 
   // --- OCCT baselines on identical data.
-  TColgp_Array2OfPnt grid(1, N, 1, N);
+  NCollection_Array2<gp_Pnt> grid(1, N, 1, N);
   for (int i = 0; i < N; ++i)
     for (int j = 0; j < N; ++j) { const size_t k = ((size_t)i * N + j) * 3; grid(i + 1, j + 1) = gp_Pnt(xyz[k], xyz[k + 1], xyz[k + 2]); }
   for (double tol : {1e-3, 1e-5}) {

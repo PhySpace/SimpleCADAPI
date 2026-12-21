@@ -6,20 +6,21 @@
 *                with Merlin Pelz   <Merlin.Pelz@dlr.de>
 */
 
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include "GordonSurfaceBuilder.h"
 
 #include "internal/Error.h"
 
 #include <BSplineAlgorithms.h>
 #include <CurvesToSurface.h>
-#include <TColgp_Array2OfPnt.hxx>
 
 #include <algorithm>
 #include <cassert>
 
 namespace
 {
-    void assertRange(const Handle(Geom_Curve)& curve, double umin, double umax, double tol=1e-7)
+    void assertRange(const occ::handle<Geom_Curve>& curve, double umin, double umax, double tol=1e-7)
     {
         if (std::abs(curve->FirstParameter() - umin) > tol || std::abs(curve->LastParameter() - umax) > tol) {
             throw occ_gordon_internal::error("Curve not in range [" + std::to_string(umin) + ", " + std::to_string(umax) + "].");
@@ -43,7 +44,7 @@ GordonSurfaceBuilder::GordonSurfaceBuilder(const CurveArray &profiles, const Cur
 {
 }
 
-Handle(Geom_BSplineSurface) GordonSurfaceBuilder::SurfaceGordon()
+occ::handle<Geom_BSplineSurface> GordonSurfaceBuilder::SurfaceGordon()
 {
     Perform();
 
@@ -51,21 +52,21 @@ Handle(Geom_BSplineSurface) GordonSurfaceBuilder::SurfaceGordon()
 }
 
 
-Handle(Geom_BSplineSurface) GordonSurfaceBuilder::SurfaceProfiles()
+occ::handle<Geom_BSplineSurface> GordonSurfaceBuilder::SurfaceProfiles()
 {
     Perform();
     
     return m_skinningSurfProfiles;
 }
 
-Handle(Geom_BSplineSurface) GordonSurfaceBuilder::SurfaceGuides()
+occ::handle<Geom_BSplineSurface> GordonSurfaceBuilder::SurfaceGuides()
 {
     Perform();
     
     return m_skinningSurfGuides;
 }
 
-Handle(Geom_BSplineSurface) GordonSurfaceBuilder::SurfaceIntersections()
+occ::handle<Geom_BSplineSurface> GordonSurfaceBuilder::SurfaceIntersections()
 {
     Perform();
     
@@ -83,8 +84,8 @@ void GordonSurfaceBuilder::Perform()
     m_hasPerformed = true;
 }
 
-void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSplineCurve) >& profiles,
-                                                    const std::vector<Handle(Geom_BSplineCurve) >& guides,
+void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<occ::handle<Geom_BSplineCurve> >& profiles,
+                                                    const std::vector<occ::handle<Geom_BSplineCurve> >& guides,
                                                     const std::vector<double>& intersection_params_spline_u,
                                                     const std::vector<double>& intersection_params_spline_v)
 {
@@ -120,16 +121,16 @@ void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSp
 
     // setting everything up for creating Tensor Product Surface by interpolating intersection points of profiles and guides with B-Spline surface
     // find the intersection points:
-    TColgp_Array2OfPnt intersection_pnts(1, static_cast<Standard_Integer>(intersection_params_spline_u.size()),
-                                         1, static_cast<Standard_Integer>(intersection_params_spline_v.size()));
+    NCollection_Array2<gp_Pnt> intersection_pnts(1, static_cast<int>(intersection_params_spline_u.size()),
+                                         1, static_cast<int>(intersection_params_spline_v.size()));
 
     // use splines in u-direction to get intersection points
     for (size_t spline_idx = 0; spline_idx < profiles.size(); ++spline_idx) {
         for (size_t intersection_idx = 0; intersection_idx < intersection_params_spline_u.size(); ++intersection_idx) {
-            Handle(Geom_BSplineCurve) spline_u = profiles[spline_idx];
+            occ::handle<Geom_BSplineCurve> spline_u = profiles[spline_idx];
             double parameter = intersection_params_spline_u[intersection_idx];
-            intersection_pnts(static_cast<Standard_Integer>(intersection_idx + 1),
-                              static_cast<Standard_Integer>(spline_idx + 1)) = spline_u->Value(parameter);
+            intersection_pnts(static_cast<int>(intersection_idx + 1),
+                              static_cast<int>(spline_idx + 1)) = spline_u->Value(parameter);
         }
     }
 
@@ -142,13 +143,13 @@ void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSp
     bool makeVClosed = BSplineAlgorithms::isVDirClosed(intersection_pnts, tp_tolerance) && profiles.front()->IsEqual(profiles.back(), curve_v_tolerance);
 
     // Skinning in v-direction with u directional B-Splines
-    CurvesToSurface surfProfilesSkinner(std::vector<Handle(Geom_Curve)>(profiles.begin(), profiles.end()), intersection_params_spline_v, makeVClosed);
-    Handle(Geom_BSplineSurface) surfProfiles = surfProfilesSkinner.Surface();
+    CurvesToSurface surfProfilesSkinner(std::vector<occ::handle<Geom_Curve>>(profiles.begin(), profiles.end()), intersection_params_spline_v, makeVClosed);
+    occ::handle<Geom_BSplineSurface> surfProfiles = surfProfilesSkinner.Surface();
     // therefore reparametrization before this method
 
     // Skinning in u-direction with v directional B-Splines
-    CurvesToSurface surfGuidesSkinner(std::vector<Handle(Geom_Curve)>(guides.begin(), guides.end()), intersection_params_spline_u, makeUClosed);
-    Handle(Geom_BSplineSurface) surfGuides = surfGuidesSkinner.Surface();
+    CurvesToSurface surfGuidesSkinner(std::vector<occ::handle<Geom_Curve>>(guides.begin(), guides.end()), intersection_params_spline_u, makeUClosed);
+    occ::handle<Geom_BSplineSurface> surfGuides = surfGuidesSkinner.Surface();
 
     // flipping of the surface in v-direction; flipping is redundant here, therefore the next line is a comment!
     surfGuides = BSplineAlgorithms::flipSurface(surfGuides);
@@ -156,15 +157,15 @@ void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSp
     // if there are too little points for degree in u-direction = 3 and degree in v-direction=3 creating an interpolation B-spline surface isn't possible in Open CASCADE
 
     // Open CASCADE doesn't have a B-spline surface interpolation method where one can give the u- and v-directional parameters as arguments
-    Handle(Geom_BSplineSurface) tensorProdSurf = BSplineAlgorithms::pointsToSurface(intersection_pnts,
+    occ::handle<Geom_BSplineSurface> tensorProdSurf = BSplineAlgorithms::pointsToSurface(intersection_pnts,
                                                                                          intersection_params_spline_u, intersection_params_spline_v,
                                                                                          makeUClosed, makeVClosed);
     // match degree of all three surfaces
-    Standard_Integer degreeU = std::max(std::max(surfGuides->UDegree(),
+    int degreeU = std::max(std::max(surfGuides->UDegree(),
                                                  surfProfiles->UDegree()),
                                                  tensorProdSurf->UDegree());
 
-    Standard_Integer degreeV = std::max(std::max(surfGuides->VDegree(),
+    int degreeV = std::max(std::max(surfGuides->VDegree(),
                                                  surfProfiles->VDegree()),
                                                  tensorProdSurf->VDegree());
 
@@ -173,13 +174,13 @@ void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSp
     surfProfiles->IncreaseDegree(degreeU, degreeV);
     tensorProdSurf->IncreaseDegree(degreeU, degreeV);
 
-    std::vector<Handle(Geom_BSplineSurface)> surfaces_vector_unmod;
+    std::vector<occ::handle<Geom_BSplineSurface>> surfaces_vector_unmod;
     surfaces_vector_unmod.push_back(surfGuides);
     surfaces_vector_unmod.push_back(surfProfiles);
     surfaces_vector_unmod.push_back(tensorProdSurf);
 
     // create common knot vector for all three surfaces
-    std::vector<Handle(Geom_BSplineSurface)> surfaces_vector = BSplineAlgorithms::createCommonKnotsVectorSurface(surfaces_vector_unmod,
+    std::vector<occ::handle<Geom_BSplineSurface>> surfaces_vector = BSplineAlgorithms::createCommonKnotsVectorSurface(surfaces_vector_unmod,
                                                                                                                       SurfaceDirection::both);
 
     assert(surfaces_vector.size() == 3);
@@ -191,7 +192,7 @@ void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSp
     assert(m_skinningSurfGuides->NbUPoles() == m_skinningSurfProfiles->NbUPoles() && m_skinningSurfProfiles->NbUPoles() == m_tensorProdSurf->NbUPoles());
     assert(m_skinningSurfGuides->NbVPoles() == m_skinningSurfProfiles->NbVPoles() && m_skinningSurfProfiles->NbVPoles() == m_tensorProdSurf->NbVPoles());
 
-    m_gordonSurf = Handle(Geom_BSplineSurface)::DownCast(m_skinningSurfProfiles->Copy());
+    m_gordonSurf = occ::handle<Geom_BSplineSurface>::DownCast(m_skinningSurfProfiles->Copy());
 
     // creating the Gordon Surface = s_u + s_v - tps by adding the control points
     for (int cp_u_idx = 1; cp_u_idx <= m_gordonSurf->NbUPoles(); ++cp_u_idx) {
@@ -205,8 +206,8 @@ void GordonSurfaceBuilder::CreateGordonSurface(const std::vector<Handle(Geom_BSp
     }
 }
 
-void GordonSurfaceBuilder::CheckCurveNetworkCompatibility(const std::vector<Handle(Geom_BSplineCurve) >& profiles,
-                                                               const std::vector<Handle(Geom_BSplineCurve) >& guides,
+void GordonSurfaceBuilder::CheckCurveNetworkCompatibility(const std::vector<occ::handle<Geom_BSplineCurve> >& profiles,
+                                                               const std::vector<occ::handle<Geom_BSplineCurve> >& guides,
                                                                const std::vector<double>& intersection_params_spline_u,
                                                                const std::vector<double>& intersection_params_spline_v,
                                                                double tol)
@@ -225,9 +226,9 @@ void GordonSurfaceBuilder::CheckCurveNetworkCompatibility(const std::vector<Hand
     // check compatibilty of network
     for (size_t u_param_idx = 0; u_param_idx < intersection_params_spline_u.size(); ++u_param_idx) {
         double spline_u_param = intersection_params_spline_u[u_param_idx];
-        const Handle(Geom_BSplineCurve)& spline_v = guides[u_param_idx];
+        const occ::handle<Geom_BSplineCurve>& spline_v = guides[u_param_idx];
         for (size_t v_param_idx = 0; v_param_idx < intersection_params_spline_v.size(); ++v_param_idx) {
-            const Handle(Geom_BSplineCurve)& spline_u = profiles[v_param_idx];
+            const occ::handle<Geom_BSplineCurve>& spline_u = profiles[v_param_idx];
             double spline_v_param = intersection_params_spline_v[v_param_idx];
 
             gp_Pnt p_prof = spline_u->Value(spline_u_param);

@@ -1,6 +1,11 @@
 // Internals shared by the src/topo translation units.  Not installed.
 #pragma once
 
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -11,9 +16,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
 #include <TopoDS_Wire.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopAbs_ShapeEnum.hxx>
 
 #include "scad/core/packed_value.hpp"
@@ -283,7 +286,8 @@ class Registry {
 
   // Ancestor relations of the root, built on first use: for each `child`
   // sub-shape the `parent`-kind shapes that contain it.
-  const TopTools_IndexedDataMapOfShapeListOfShape& ancestors(Kind child, Kind parent);
+  const NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher>& ancestors(
+      Kind child, Kind parent);
 
   // The entity of `shape` if it already exists (no entity is created).
   std::shared_ptr<Entity> peek(Kind kind, const TopoDS_Shape& shape);
@@ -314,7 +318,7 @@ class Registry {
   };
   struct AncestorTable {
     Kind child, parent;
-    TopTools_IndexedDataMapOfShapeListOfShape map;
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> map;
   };
 
   TopoDS_Shape root_;

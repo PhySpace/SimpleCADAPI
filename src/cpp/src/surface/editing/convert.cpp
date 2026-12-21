@@ -1,6 +1,8 @@
 // convert_to_bspline_redge / convert_to_bspline_rface: the explicit step that turns analytic geometry into the
 // B-splines the edits work on (BRepBuilderAPI_NurbsConvert), and inspect_curve_rcurvedata /
 // inspect_surface_rsurfacedata, which report what an edit would work on.
+#include <NCollection_List.hxx>
+#include <TopoDS_Shape.hxx>
 #include <cmath>
 
 #include <BRepBuilderAPI_NurbsConvert.hxx>
@@ -10,7 +12,6 @@
 #include <Geom2d_Curve.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 
 #include "access.hpp"
@@ -29,10 +30,10 @@ struct Converted {
 };
 
 Converted nurbs_convert(const TopoDS_Shape& input, const char* what) {
-  BRepBuilderAPI_NurbsConvert converter(input, Standard_True);
+  BRepBuilderAPI_NurbsConvert converter(input, true);
   if (!converter.IsDone() || converter.Shape().IsNull())
     throw ValueError(std::string("the kernel could not convert the ") + what + " to a B-spline");
-  TopTools_ListOfShape arguments;
+  NCollection_List<TopoDS_Shape> arguments;
   arguments.Append(input);
   return {converter.Shape(), BRepTools_History(arguments, converter)};
 }
@@ -48,7 +49,7 @@ TopoDS_Shape first_of(const TopoDS_Shape& shape, TopAbs_ShapeEnum type) {
 // bounds inside the domain, or a loop edge that does not run along one side of the domain (u or v constant at a
 // domain bound; a seam of a periodic surface is such a side too).  Judged on samples of the pcurves, so a side that a
 // converter turned into a 2D B-spline still counts as a side.
-bool is_trimmed(const TopoDS_Face& face, const Handle(Geom_Surface) & surface) {
+bool is_trimmed(const TopoDS_Face& face, const occ::handle<Geom_Surface>& surface) {
   int wires = 0;
   for (TopExp_Explorer it(face, TopAbs_WIRE); it.More(); it.Next())
     ++wires;
@@ -62,7 +63,7 @@ bool is_trimmed(const TopoDS_Face& face, const Handle(Geom_Surface) & surface) {
     return true;
   for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
     double first = 0, last = 0;
-    const Handle(Geom2d_Curve) pcurve = BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()), face, first, last);
+    const occ::handle<Geom2d_Curve> pcurve = BRep_Tool::CurveOnSurface(TopoDS::Edge(it.Current()), face, first, last);
     if (pcurve.IsNull())
       return true;
     bool on[4] = {true, true, true, true};  // u = u1, u = u2, v = v1, v = v2 at every sample
@@ -124,7 +125,7 @@ Value inspect_curve_rcurvedata(const Edge& edge) {
     const CurveRep rep = curve_rep(e);
     const std::string type = curve_type_name(rep.curve);
     const bool freeform = is_freeform(type);
-    Handle(Geom_BSplineCurve) bspline = bspline_copy(rep.curve);
+    occ::handle<Geom_BSplineCurve> bspline = bspline_copy(rep.curve);
     CurveRep read = rep;
     if (bspline.IsNull()) {  // what convert_to_bspline_redge would make of it
       read = curve_rep(TopoDS::Edge(first_of(nurbs_convert(e, "edge").shape, TopAbs_EDGE)));
@@ -158,7 +159,7 @@ Value inspect_surface_rsurfacedata(const Face& face) {
     const SurfaceRep rep = surface_rep(f);
     const std::string type = surface_type_name(rep.surface);
     const bool freeform = is_freeform(type);
-    Handle(Geom_BSplineSurface) bspline = bspline_copy(rep.surface);
+    occ::handle<Geom_BSplineSurface> bspline = bspline_copy(rep.surface);
     SurfaceRep read = rep;
     if (bspline.IsNull()) {  // what convert_to_bspline_rface would make of it
       f = TopoDS::Face(first_of(nurbs_convert(f, "face").shape, TopAbs_FACE));

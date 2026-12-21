@@ -126,8 +126,8 @@ tree of `StepNode` (name, body, placement relative to the parent, surface colour
 
 `Shape.to_brep()` is **BinTools format version 4, geometry only** (no triangulation, no normals):
 `BinTools::Write(shape, stream, false, false, BinTools_FormatVersion_VERSION_4)`.  Every double is
-bit-exact; the bytes begin `"\nOpen CASCADE Topology V4, (c) Open Cascade\n"`.  Every OCCT from 7.3
-reads it, so in the cadquery-ocp wheel:
+bit-exact; the bytes begin `"\nOpen CASCADE Topology V4, (c) Open Cascade\n"`.  The optional OCP 8
+verifier can exchange these bytes with the SDK.
 
 ```python
 data = shape.to_brep()
@@ -195,10 +195,10 @@ Python file **byte for byte** for the same STEP-derived solid (tested against a 
 reference SDK).
 
 Differences, all deliberate:
-* The manifest names the OCP build (`profile`, `generator.ocp_version`, e.g. `7.9.3.1`).  A reader
-  here accepts any version whose major.minor equals this OCCT's; a writer stamps
-  `default_ocp_version()` (`7.9.3`) unless told otherwise -- pass `"7.9.3.1"` for a file the Python SDK
-  will accept (it requires an exact match with its own wheel).
+* Both Python and C++ require the built-in kernel release, `8.0.2`, in the manifest
+  profile and `generator.ocp_version`. Regenerate older snapshots from their STEP
+  sources and update the pinned SHA-256 digests. Changing the version string alone
+  invalidates the artifact.
 * Volume, face area and centroid in the manifest are compared with relative tolerance 1e-9 (the Python
   reader compares for exact equality, which breaks across CPUs).
 * Replay confinement (`read_artifact(..., replay_root)`) resolves the path inside the root and refuses

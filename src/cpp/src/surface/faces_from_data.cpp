@@ -1,5 +1,7 @@
 // make_bezier_surface_rface, make_cylindrical_surface_rface, fit_point_grid_rface:
 // faces built from numbers.
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include <algorithm>
 #include <cmath>
 
@@ -7,8 +9,6 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Geom_CylindricalSurface.hxx>
-#include <TColStd_Array2OfReal.hxx>
-#include <TColgp_Array2OfPnt.hxx>
 #include <gp_Ax2.hxx>
 #include <gp_Ax3.hxx>
 
@@ -33,14 +33,14 @@ namespace {
 TopoDS_Face bezier_face(const PointGrid& points, const std::optional<WeightGrid>& weights) {
   const int rows = static_cast<int>(points.size());
   const int columns = static_cast<int>(points.front().size());
-  TColgp_Array2OfPnt poles(1, rows, 1, columns);
+  NCollection_Array2<gp_Pnt> poles(1, rows, 1, columns);
   for (int r = 0; r < rows; ++r)
     for (int c = 0; c < columns; ++c)
       poles.SetValue(r + 1, c + 1, kernel::to_pnt(points[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)]));
   if (!weights)
     return face_from_surface(new Geom_BezierSurface(poles));
 
-  TColStd_Array2OfReal grid(1, rows, 1, columns);
+  NCollection_Array2<double> grid(1, rows, 1, columns);
   for (int r = 0; r < rows; ++r)
     for (int c = 0; c < columns; ++c)
       grid.SetValue(r + 1, c + 1, (*weights)[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)]);
@@ -111,7 +111,7 @@ Vec3 default_plane_x_direction(const Vec3& normal) {
 
 TopoDS_Face cylindrical_face(double radius, const std::pair<double, double>& u, const std::pair<double, double>& v,
                              const Vec3& origin, const Vec3& axis, const Vec3& x_direction, double tolerance) {
-  const Handle(Geom_CylindricalSurface) surface =
+  const occ::handle<Geom_CylindricalSurface> surface =
       new Geom_CylindricalSurface(gp_Ax3(kernel::to_pnt(origin), gp_Dir(axis.x, axis.y, axis.z),
                                          gp_Dir(x_direction.x, x_direction.y, x_direction.z)),
                                   radius);
@@ -269,7 +269,7 @@ Face fit_point_grid_rface(const PointGrid& points, const FitPointGridOptions& op
     const PointGrid local = checked_point_grid(points);
     const PointGrid global = to_global(local);
 
-    const Handle(Geom_BSplineSurface) fitted =
+    const occ::handle<Geom_BSplineSurface> fitted =
         surface::surface_fitter()->fit_point_grid(global, {.tolerance = tolerance,
                                                            .degree_min = options.degree_min,
                                                            .degree_max = options.degree_max,

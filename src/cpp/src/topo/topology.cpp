@@ -3,11 +3,12 @@
 // Orderings follow the Python SDK (core.py), because users pick sub-shapes by
 // index: faces in TopExp_Explorer order, a face's outer wire before its inner
 // wires, a solid's unique edges in face order.
+#include <NCollection_List.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <ShapeAnalysis_FreeBounds.hxx>
 #include <TopExp.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
 #include <TopoDS.hxx>
 
 #include <algorithm>
@@ -85,7 +86,7 @@ std::vector<Edge> Vertex::incident_edges() const {
   const int index = map.FindIndex(wrapped());
   if (index == 0)
     return out;
-  for (TopTools_ListIteratorOfListOfShape it(map.FindFromIndex(index)); it.More(); it.Next())
+  for (NCollection_List<TopoDS_Shape>::Iterator it(map.FindFromIndex(index)); it.More(); it.Next())
     out.emplace_back(ancestor(it.Value(), Kind::Edge));
   return out;
 }
@@ -122,7 +123,7 @@ std::vector<Face> Edge::incident_faces() const {
   const int index = map.FindIndex(wrapped());
   if (index == 0)
     return out;
-  for (TopTools_ListIteratorOfListOfShape it(map.FindFromIndex(index)); it.More(); it.Next())
+  for (NCollection_List<TopoDS_Shape>::Iterator it(map.FindFromIndex(index)); it.More(); it.Next())
     out.emplace_back(ancestor(it.Value(), Kind::Face));
   return out;
 }

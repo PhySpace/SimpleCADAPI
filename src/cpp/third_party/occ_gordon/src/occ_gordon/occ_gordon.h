@@ -32,9 +32,9 @@ namespace occ_gordon
  *                must intersect the ucurves
  * @param tolerance Tolerance, in which the u- and v-curves need to intersect each other
  */
-OCC_GORDON_EXPORT Handle(Geom_BSplineSurface)
-    interpolate_curve_network(const std::vector<Handle(Geom_Curve)>& ucurves,
-                              const std::vector<Handle(Geom_Curve)>& vcurves,
+OCC_GORDON_EXPORT occ::handle<Geom_BSplineSurface>
+    interpolate_curve_network(const std::vector<occ::handle<Geom_Curve>>& ucurves,
+                              const std::vector<occ::handle<Geom_Curve>>& vcurves,
                               double tolerance);
 
 /**
@@ -53,9 +53,9 @@ OCC_GORDON_EXPORT Handle(Geom_BSplineSurface)
  *                must intersect the ucurves
  * @param tolerance Tolerance, in which the u- and v-curves need to intersect each other
  */
-OCC_GORDON_EXPORT Handle(Geom_BSplineSurface)
-    interpolate_curve_network(const std::vector<Handle(Geom_BSplineCurve)>& ucurves,
-                              const std::vector<Handle(Geom_BSplineCurve)>& vcurves,
+OCC_GORDON_EXPORT occ::handle<Geom_BSplineSurface>
+    interpolate_curve_network(const std::vector<occ::handle<Geom_BSplineCurve>>& ucurves,
+                              const std::vector<occ::handle<Geom_BSplineCurve>>& vcurves,
                               double tolerance);
 
 } // namespace geoml

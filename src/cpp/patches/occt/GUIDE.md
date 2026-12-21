@@ -2,7 +2,7 @@
 
 This is the working method for SimpleCADAPI's modifications of OpenCASCADE (OCCT): where files go, how a geometric
 special case becomes a strategy branch, how it is exposed to the SDK, and how it is verified and shipped. It comes from
-the `fillet-robustness-4` patch set (Y transition, pinch corner, graph patch); the reasons behind each decision are in
+the `surfacing-6` patch set (Y transition, pinch corner, graph patch); the reasons behind each decision are in
 `design-docs/y-patch-and-graph-patch.md`.
 
 ## 1. Principles
@@ -24,15 +24,15 @@ the `fillet-robustness-4` patch set (Y transition, pinch corner, graph patch); t
 | --- | --- |
 | `src/cpp/patches/occt/000N-<topic>.patch` | unified diffs of existing OCCT files, applied in number order |
 | `src/cpp/patches/occt/manifest.json` | base version (tag, commit, archive sha256), patch-set name, patch list, before/after sha256 of every patched file |
-| `src/cpp/patches/occt/overlay/<Package>_<Class>.{hxx,cxx}` | new classes; installed into OCCT's `src/<Package>/` (the part of the file name before the first `_`) and registered in that package's `FILES` |
-| `src/cpp/patches/occt/tests/` | kernel-level check tools (a standalone CMake project): `cases` (Y/pinch family), `graphpatch`, `yfillet`, `check`, `inspect`, `shellfillet`, `sidetail`, `wires`, `fixsmall` |
+| `src/cpp/patches/occt/overlay/<Package>_<Class>.{hxx,cxx}` | new classes; installed into OCCT's `src/ModelingAlgorithms/<Toolkit>/<Package>/` and registered in `FILES.cmake` |
+| `src/cpp/patches/occt/tests/` | kernel-level check tools (a standalone CMake project): `cases` (Y/pinch family), `graphpatch`, `surfacing`, `check`, `inspect`, `shellfillet`, `sidetail`, `wires`, `fixsmall` |
 | `src/cpp/patches/occt/README.md` | what each patch changes and why |
 | `src/cpp/tools/occt_patches.py` | verifies hashes, applies patches exactly (no fuzz, idempotent), installs the overlay; `recipe()` fingerprints the whole set |
 | `src/cpp/tools/build_occt.py` | builds static OCCT from source into a prefix and writes the fingerprint to `share/simplecadapi/occt-recipe.sha256` |
 | `src/cpp/cmake/ScadOcct.cmake` | the toolkits the SDK links |
 | `.github/workflows/ci.yml`, `release.yml` | CI and releases build the kernel from this patch set with `build_occt.py`; the cache key includes `src/cpp/patches/occt/**`, so a patch change rebuilds it |
 
-When overlay code needs a new toolkit dependency, append it to that toolkit's `EXTERNLIB` in
+When overlay code needs a new toolkit dependency, append it to that toolkit's `EXTERNLIB.cmake` in
 `occt_patches.install_overlay()` (see how `TKPrim` is added to `TKFillet`).
 
 ## 3. Writing a strategy branch
@@ -64,8 +64,8 @@ The order of several strategies is written in the entry point, never implied by 
 
 ## 4. Exposing a strategy in the SDK
 
-- Detect at compile time with `#if __has_include(<BRepFilletAPI_YPatch.hxx>)`. The SDK must still compile against
-  stock OCCT; requesting a strategy the kernel lacks raises `ValueError` naming the patch set, never silently ignores it.
+- Require the strategy in the patched 8.0.2 kernel and include its public header directly.
+  CMake checks the exact release, the required headers and every linked toolkit.
 - Use an explicit named boolean parameter, default `False` (`strategy_auto_y_patch`, `strategy_graph_patch`).
 - Record it in the operation graph only when true, so records of the standard path stay as they were; replay it in
   `src/simplecadapi/recording/serializer.py` and in the C++ `executors.cpp`.
@@ -83,14 +83,12 @@ Keep intermediate products outside the repository (e.g. `D:/occt-kernel/`).
    `-DYPATCH_DEV=ON`; it compiles the checkout's overlay sources into the tools, shadowing the prefix's copies. When
    the patched `MakeFillet` changes too, add `-DYPATCH_MAKEFILLET=<dir of the patched MakeFillet>`. A build-and-test
    round takes seconds.
-2. **Regenerate a patch**: pristine files under `a/src/<Package>/`, edited ones under `b/src/<Package>/`; one
+2. **Regenerate a patch**: pristine files under `a/src/<Module>/<Toolkit>/<Package>/`, edited ones under `b/src/<Module>/<Toolkit>/<Package>/`; one
    `diff --git` line per file, then `diff -u --label a/src/... --label b/src/...` (no timestamps in the labels, or
    `occt_patches` reads a wrong file name); update the file's before/after hashes in `manifest.json`.
-3. **Rebuild the prefix incrementally**: restore the pristine versions of patched files in the source tree first (the
-   new after-hash makes `apply()` reject the old patched state); `occt_patches.install_overlay(<tree>)`; in the build
-   directory `cmake --build . --target install` (only the changed toolkits recompile); write `occt_patches.recipe()`
-   into the prefix's `occt-recipe.sha256`. Install a new kernel into a new prefix (e.g. `C:/OCCT-modified/static-ypatch`)
-   and keep the previous one as the control.
+3. **Rebuild the prefix** with `build_occt.py`. Use a fresh work directory for a new patch
+   or restore pristine versions of changed upstream files before reusing the work directory.
+   The builder verifies the postimages and records the recipe after installation.
 4. **Rebuild the SDK**: a separate build directory (e.g. `out/ypatch-build`) configured with
    `-DSCAD_OCCT_PREFIX=<prefix> -DOpenCASCADE_DIR=<prefix>/lib/cmake/opencascade`. The `.pyd` lands in
    `src/simplecadapi/_cpp/`; rename the module loaded in `.venv` first, then copy the new one (a loaded DLL cannot be

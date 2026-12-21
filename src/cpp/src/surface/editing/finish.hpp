@@ -20,9 +20,9 @@ namespace scad::surface::editing {
 // `curve` / `surface` is in the representation frame `location` of the source and keeps its parametrisation.
 // `params` are the recorded parameters (tag_prefix is added here).
 Edge finish_edge(const Edge& source, const std::string& op, Value params, const TagPrefix& tag_prefix,
-                 const Handle(Geom_Curve) & curve, const TopLoc_Location& location);
+                 const occ::handle<Geom_Curve>& curve, const TopLoc_Location& location);
 Face finish_face(const Face& source, const std::string& op, Value params, const TagPrefix& tag_prefix,
-                 const Handle(Geom_Surface) & surface, const TopLoc_Location& location);
+                 const occ::handle<Geom_Surface>& surface, const TopLoc_Location& location);
 
 // A result that some kernel builder made (the explicit conversions): `history` maps source -> result.
 Edge finish_built_edge(const Edge& source, const std::string& op, Value params, const TagPrefix& tag_prefix,

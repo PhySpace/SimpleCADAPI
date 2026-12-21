@@ -1,8 +1,8 @@
-# OCCT fillet-robustness-4
+# OCCT surfacing-6
 
 How to modify the kernel systematically (layout, strategy branches, SDK exposure, workflow, pitfalls): [GUIDE.md](GUIDE.md).
 
-Base: OCCT V7_9_3, commit `a016080bf6738d6aeae020badee4e888ad1540a5`.
+The only supported base is OCCT `V8_0_2` at `83f9abe9477af36e4ca218e1468068aed052779f`.
 
 `0001-tangent-end.patch` backports the algorithm changes published in [OCCT PR 1642](https://github.com/Open-Cascade-SAS/OCCT/pull/1642) by Angelo Bartolomé: classify exactly one tangent endpoint edge as `OnSame`, recenter periodic coordinates, and ignore seam endpoint touches/parallel extrema. It does not claim to fix the limitations listed in that PR. OCCT source remains under its LGPL-2.1-with-exception terms; see the upstream LICENSE_LGPL_21.txt and OCCT_LGPL_EXCEPTION.txt delivered with the source. No source from solidcore is copied.
 
@@ -32,7 +32,15 @@ first), a default fallback (standard algorithm first; at a detected concave/conv
 result fails, is invalid or self-intersects, the junction strategy replaces it), `NbYPatches`, `YPatchJunction`,
 `YPatchFallback`, and history (`Generated`/`Modified`/`IsDeleted`) answered from the strategy's own history.
 
-Overlay classes (compiled into their toolkits by `occt_patches.install_overlay`):
+`0005-filling-continuity.patch` maps G2 to derivative order 2 before handing point and curve
+constraints to GeomPlate. The enum value 3 includes C1. Passing it through as the order
+breaks default filling on both planar and cylindrical supports.
+
+`0006-mingw-exceptions.patch` keeps native C++ unwinding on MinGW. The setjmp signal bridge
+can fault when a standard fillet rejects a tangent junction. The first regression is
+`cases =flush-r1`. Other toolchains retain the upstream signal handling.
+
+The overlay adds the following classes through `occt_patches.install_overlay`.
 
 | Class | Toolkit | Role |
 | --- | --- | --- |
@@ -51,4 +59,9 @@ Build the full kernel into a fresh prefix:
 python src/cpp/tools/build_occt.py --prefix <NEW_PREFIX> --work <BUILD_DIR> --jobs 4
 ```
 
-Use `--unpatched` only to build the control kernel. The install records `share/simplecadapi/occt-build.json`; a prefix with another patch identity is rejected unless `--force` is specified. No existing system prefix is silently replaced.
+The install records `share/simplecadapi/occt-recipe.sha256`. A mismatched prefix
+requires a fresh directory or an intentional rebuild with `--force`.
+Run `cases` from a scratch directory because it writes the source and result BREPs.
+The `surfacing` probe covers variable-radius fillet removal, exact re-trimming on a known
+support and C0/G1/G2 plate filling. Exact re-trimming is a separate geometric test.
+GraphPatch retains its degree-eight fit and its own continuity checks.

@@ -1,4 +1,5 @@
 // The editable geometry behind an Edge / Face, the frames, and the plain-data views; see access.hpp.
+#include <NCollection_Array1.hxx>
 #include "access.hpp"
 
 #include <cmath>
@@ -11,8 +12,6 @@
 #include <Geom_BezierSurface.hxx>
 #include <Geom_RectangularTrimmedSurface.hxx>
 #include <Geom_TrimmedCurve.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
 #include <TopoDS.hxx>
 #include <gp_Mat.hxx>
 
@@ -23,14 +22,14 @@ namespace scad::surface::editing {
 
 namespace {
 
-Value numbers(const TColStd_Array1OfReal& values) {
+Value numbers(const NCollection_Array1<double>& values) {
   Value::Array out;
   for (int i = values.Lower(); i <= values.Upper(); ++i)
     out.emplace_back(values(i));
   return Value(std::move(out));
 }
 
-Value integers(const TColStd_Array1OfInteger& values) {
+Value integers(const NCollection_Array1<int>& values) {
   Value::Array out;
   for (int i = values.Lower(); i <= values.Upper(); ++i)
     out.emplace_back(values(i));
@@ -43,7 +42,7 @@ Value range(double a, double b) {
 
 }  // namespace
 
-std::string curve_type_name(const Handle(Geom_Curve) & curve) {
+std::string curve_type_name(const occ::handle<Geom_Curve>& curve) {
   switch (GeomAdaptor_Curve(curve).GetType()) {
     case GeomAbs_Line:
       return "line";
@@ -66,7 +65,7 @@ std::string curve_type_name(const Handle(Geom_Curve) & curve) {
   }
 }
 
-std::string surface_type_name(const Handle(Geom_Surface) & surface) {
+std::string surface_type_name(const occ::handle<Geom_Surface>& surface) {
   switch (GeomAdaptor_Surface(surface).GetType()) {
     case GeomAbs_Plane:
       return "plane";
@@ -113,25 +112,26 @@ SurfaceRep surface_rep(const TopoDS_Face& face) {
   return rep;
 }
 
-Handle(Geom_BSplineCurve) bspline_copy(const Handle(Geom_Curve) & curve) {
-  Handle(Geom_Curve) basis = curve;
-  while (const Handle(Geom_TrimmedCurve) trimmed = Handle(Geom_TrimmedCurve)::DownCast(basis))
+occ::handle<Geom_BSplineCurve> bspline_copy(const occ::handle<Geom_Curve>& curve) {
+  occ::handle<Geom_Curve> basis = curve;
+  while (const occ::handle<Geom_TrimmedCurve> trimmed = occ::handle<Geom_TrimmedCurve>::DownCast(basis))
     basis = trimmed->BasisCurve();
-  if (const Handle(Geom_BSplineCurve) bspline = Handle(Geom_BSplineCurve)::DownCast(basis))
-    return Handle(Geom_BSplineCurve)::DownCast(bspline->Copy());
-  if (const Handle(Geom_BezierCurve) bezier = Handle(Geom_BezierCurve)::DownCast(basis))
-    return GeomConvert::CurveToBSplineCurve(Handle(Geom_BezierCurve)::DownCast(bezier->Copy()));
+  if (const occ::handle<Geom_BSplineCurve> bspline = occ::handle<Geom_BSplineCurve>::DownCast(basis))
+    return occ::handle<Geom_BSplineCurve>::DownCast(bspline->Copy());
+  if (const occ::handle<Geom_BezierCurve> bezier = occ::handle<Geom_BezierCurve>::DownCast(basis))
+    return GeomConvert::CurveToBSplineCurve(occ::handle<Geom_BezierCurve>::DownCast(bezier->Copy()));
   return {};
 }
 
-Handle(Geom_BSplineSurface) bspline_copy(const Handle(Geom_Surface) & surface) {
-  Handle(Geom_Surface) basis = surface;
-  while (const Handle(Geom_RectangularTrimmedSurface) trimmed = Handle(Geom_RectangularTrimmedSurface)::DownCast(basis))
+occ::handle<Geom_BSplineSurface> bspline_copy(const occ::handle<Geom_Surface>& surface) {
+  occ::handle<Geom_Surface> basis = surface;
+  while (const occ::handle<Geom_RectangularTrimmedSurface> trimmed =
+             occ::handle<Geom_RectangularTrimmedSurface>::DownCast(basis))
     basis = trimmed->BasisSurface();
-  if (const Handle(Geom_BSplineSurface) bspline = Handle(Geom_BSplineSurface)::DownCast(basis))
-    return Handle(Geom_BSplineSurface)::DownCast(bspline->Copy());
-  if (const Handle(Geom_BezierSurface) bezier = Handle(Geom_BezierSurface)::DownCast(basis))
-    return GeomConvert::SurfaceToBSplineSurface(Handle(Geom_BezierSurface)::DownCast(bezier->Copy()));
+  if (const occ::handle<Geom_BSplineSurface> bspline = occ::handle<Geom_BSplineSurface>::DownCast(basis))
+    return occ::handle<Geom_BSplineSurface>::DownCast(bspline->Copy());
+  if (const occ::handle<Geom_BezierSurface> bezier = occ::handle<Geom_BezierSurface>::DownCast(basis))
+    return GeomConvert::SurfaceToBSplineSurface(occ::handle<Geom_BezierSurface>::DownCast(bezier->Copy()));
   return {};
 }
 
@@ -139,7 +139,7 @@ EditableCurve editable_curve(const Edge& edge) {
   if (edge.wrapped().IsNull())
     throw ValueError("edge must not be null");
   const CurveRep rep = curve_rep(TopoDS::Edge(edge.wrapped()));
-  const Handle(Geom_BSplineCurve) copy = bspline_copy(rep.curve);
+  const occ::handle<Geom_BSplineCurve> copy = bspline_copy(rep.curve);
   if (copy.IsNull())
     throw ValueError("the edge carries a " + curve_type_name(rep.curve) +
                      " curve, not a B-spline; convert it explicitly with convert_to_bspline_redge first");
@@ -150,7 +150,7 @@ EditableSurface editable_surface(const Face& face) {
   if (face.wrapped().IsNull())
     throw ValueError("face must not be null");
   const SurfaceRep rep = surface_rep(TopoDS::Face(face.wrapped()));
-  const Handle(Geom_BSplineSurface) copy = bspline_copy(rep.surface);
+  const occ::handle<Geom_BSplineSurface> copy = bspline_copy(rep.surface);
   if (copy.IsNull())
     throw ValueError("the face carries a " + surface_type_name(rep.surface) +
                      " surface, not a B-spline; convert it explicitly with convert_to_bspline_rface first");
@@ -199,7 +199,7 @@ Value point_value(const Vec3& point) {
   return Value(Value::Array{point.x, point.y, point.z});
 }
 
-Value curve_data(const Handle(Geom_BSplineCurve) & curve, const TopLoc_Location& location) {
+Value curve_data(const occ::handle<Geom_BSplineCurve>& curve, const TopLoc_Location& location) {
   Value out = Value::object();
   out.set("degree", curve->Degree());
   Value::Array poles, weights;
@@ -218,7 +218,7 @@ Value curve_data(const Handle(Geom_BSplineCurve) & curve, const TopLoc_Location&
   return out;
 }
 
-Value surface_data(const Handle(Geom_BSplineSurface) & surface, const TopLoc_Location& location) {
+Value surface_data(const occ::handle<Geom_BSplineSurface>& surface, const TopLoc_Location& location) {
   Value out = Value::object();
   out.set("u_degree", surface->UDegree());
   out.set("v_degree", surface->VDegree());

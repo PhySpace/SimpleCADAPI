@@ -23,9 +23,9 @@ namespace scad::surface::editing {
 
 // ---- naming ------------------------------------------------------------------------------------------------------
 // "line", "circle", "ellipse", "hyperbola", "parabola", "bezier", "bspline", "offset", "other".
-std::string curve_type_name(const Handle(Geom_Curve) & curve);
+std::string curve_type_name(const occ::handle<Geom_Curve>& curve);
 // "plane", "cylinder", "cone", "sphere", "torus", "bezier", "bspline", "revolution", "extrusion", "offset", "other".
-std::string surface_type_name(const Handle(Geom_Surface) & surface);
+std::string surface_type_name(const occ::handle<Geom_Surface>& surface);
 // B-spline and Bezier geometry is edited; everything else is analytic (or derived) and needs an explicit conversion.
 bool is_freeform(const std::string& type_name);
 
@@ -33,33 +33,33 @@ bool is_freeform(const std::string& type_name);
 // An edge's 3D curve as stored: the curve in its representation frame, that frame (`location`, absolute), the edge's
 // parameter range.  ValueError for an edge without a 3D curve (a degenerated edge).
 struct CurveRep {
-  Handle(Geom_Curve) curve;
+  occ::handle<Geom_Curve> curve;
   TopLoc_Location location;
   double first = 0.0, last = 0.0;
 };
 CurveRep curve_rep(const TopoDS_Edge& edge);
 
 struct SurfaceRep {
-  Handle(Geom_Surface) surface;
+  occ::handle<Geom_Surface> surface;
   TopLoc_Location location;
 };
 SurfaceRep surface_rep(const TopoDS_Face& face);
 
 // A private B-spline copy of a curve / surface with the same parametrisation (trimmed wrappers unwrapped, a Bezier
 // converted exactly); null when the geometry is not B-spline or Bezier.
-Handle(Geom_BSplineCurve) bspline_copy(const Handle(Geom_Curve) & curve);
-Handle(Geom_BSplineSurface) bspline_copy(const Handle(Geom_Surface) & surface);
+occ::handle<Geom_BSplineCurve> bspline_copy(const occ::handle<Geom_Curve>& curve);
+occ::handle<Geom_BSplineSurface> bspline_copy(const occ::handle<Geom_Surface>& surface);
 
 // The editable B-spline of an edge / face; ValueError naming the explicit conversion for anything else.
 struct EditableCurve {
-  Handle(Geom_BSplineCurve) curve;  // a private copy: safe to edit
+  occ::handle<Geom_BSplineCurve> curve;  // a private copy: safe to edit
   TopLoc_Location location;
   double first = 0.0, last = 0.0;
 };
 EditableCurve editable_curve(const Edge& edge);
 
 struct EditableSurface {
-  Handle(Geom_BSplineSurface) surface;  // a private copy: safe to edit
+  occ::handle<Geom_BSplineSurface> surface;  // a private copy: safe to edit
   TopLoc_Location location;
 };
 EditableSurface editable_surface(const Face& face);
@@ -77,9 +77,9 @@ void require_finite(const Vec3& point, const std::string& label);
 Value point_value(const Vec3& point);
 // {degree, poles, weights, knots, multiplicities, periodic, rational, closed, domain} of a curve (poles in the user
 // frame through `location`).
-Value curve_data(const Handle(Geom_BSplineCurve) & curve, const TopLoc_Location& location);
+Value curve_data(const occ::handle<Geom_BSplineCurve>& curve, const TopLoc_Location& location);
 // {u_degree, v_degree, poles, weights, u_knots, v_knots, u_multiplicities, v_multiplicities, u_periodic, v_periodic,
 // rational, domain} of a surface.
-Value surface_data(const Handle(Geom_BSplineSurface) & surface, const TopLoc_Location& location);
+Value surface_data(const occ::handle<Geom_BSplineSurface>& surface, const TopLoc_Location& location);
 
 }  // namespace scad::surface::editing

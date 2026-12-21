@@ -48,43 +48,43 @@ public:
      * @param spatialTolerance:
      *          Maximum allowed distance between each guide and profile (in theory they must intersect)
      */
-    GordonSurfaceBuilder(const std::vector<Handle(Geom_BSplineCurve)>& profiles,
-                              const std::vector<Handle(Geom_BSplineCurve)>& guides,
+    GordonSurfaceBuilder(const std::vector<occ::handle<Geom_BSplineCurve>>& profiles,
+                              const std::vector<occ::handle<Geom_BSplineCurve>>& guides,
                               const std::vector<double>& intersectParamsOnProfiles,
                               const std::vector<double>& intersectParamsOnGuides,
                               double spatialTolerance);
     
     /// Returns the interpolation surface
-    Handle(Geom_BSplineSurface) SurfaceGordon();
+    occ::handle<Geom_BSplineSurface> SurfaceGordon();
 
     /// Returns the surface that interpolates the profiles
-    Handle(Geom_BSplineSurface) SurfaceProfiles();
+    occ::handle<Geom_BSplineSurface> SurfaceProfiles();
     
     /// Returns the surface that interpolates the guides
-    Handle(Geom_BSplineSurface) SurfaceGuides();
+    occ::handle<Geom_BSplineSurface> SurfaceGuides();
     
     /// Returns the Surface that interpolations the intersection point of both surfaces
-    Handle(Geom_BSplineSurface) SurfaceIntersections();
+    occ::handle<Geom_BSplineSurface> SurfaceIntersections();
     
 private:
     void Perform();
 
-    void CheckCurveNetworkCompatibility(const std::vector<Handle(Geom_BSplineCurve) >& profiles,
-                                        const std::vector<Handle(Geom_BSplineCurve) >& guides,
+    void CheckCurveNetworkCompatibility(const std::vector<occ::handle<Geom_BSplineCurve> >& profiles,
+                                        const std::vector<occ::handle<Geom_BSplineCurve> >& guides,
                                         const std::vector<double>& intersection_params_spline_u,
                                         const std::vector<double>& intersection_params_spline_v,
                                         double tol);
 
-    void CreateGordonSurface(const std::vector<Handle(Geom_BSplineCurve)>& profiles,
-                             const std::vector<Handle(Geom_BSplineCurve)>& guides,
+    void CreateGordonSurface(const std::vector<occ::handle<Geom_BSplineCurve>>& profiles,
+                             const std::vector<occ::handle<Geom_BSplineCurve>>& guides,
                              const std::vector<double>& intersection_params_spline_u,
                              const std::vector<double>& intersection_params_spline_v);
 
-    typedef std::vector<Handle(Geom_BSplineCurve)> CurveArray;
+    typedef std::vector<occ::handle<Geom_BSplineCurve>> CurveArray;
     CurveArray m_profiles;
     CurveArray m_guides;
     const std::vector<double>& m_intersection_params_spline_u, m_intersection_params_spline_v;
-    Handle(Geom_BSplineSurface) m_skinningSurfProfiles, m_skinningSurfGuides, m_tensorProdSurf, m_gordonSurf;
+    occ::handle<Geom_BSplineSurface> m_skinningSurfProfiles, m_skinningSurfGuides, m_tensorProdSurf, m_gordonSurf;
     bool m_hasPerformed;
     double m_tol;
 };

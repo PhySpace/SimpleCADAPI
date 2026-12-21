@@ -4,6 +4,8 @@
 // the kernel's history, the target's boundary faces that actually touch it; those are sewn into
 // contact surfaces, one is chosen by the termination mode, and the prism is split on it and the
 // part on the requested side kept.
+#include <NCollection_List.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepAlgoAPI_Common.hxx>
 #include <BRepAlgoAPI_Splitter.hxx>
 #include <BRepBuilderAPI_Sewing.hxx>
@@ -84,7 +86,7 @@ std::vector<TopoDS_Shape> contact_surfaces(const TopoDS_Shape& target, const Top
   if (intersection_faces.empty())
     throw ValueError("No intersection: extrusion does not contact target");
 
-  const opencascade::handle<BRepTools_History> history = common.History();
+  const occ::handle<BRepTools_History> history = common.History();
   std::vector<TopoDS_Face> touched;
   for (const TopoDS_Face& face : kernel::faces_of(target)) {
     bool modified = false;
@@ -123,7 +125,7 @@ std::vector<TopoDS_Shape> contact_surfaces(const TopoDS_Shape& target, const Top
 // The parts of the prism on one side of `surface`: the near (`keep_top`) or the far one.
 // occt_guard: the caller extrude_until_rsolid runs this inside occt_guard.
 std::vector<TopoDS_Solid> split_on_surface(const TopoDS_Shape& prism, const TopoDS_Shape& surface, bool keep_top) {
-  TopTools_ListOfShape arguments, tools;
+  NCollection_List<TopoDS_Shape> arguments, tools;
   arguments.Append(prism);
   tools.Append(surface);
   BRepAlgoAPI_Splitter splitter;

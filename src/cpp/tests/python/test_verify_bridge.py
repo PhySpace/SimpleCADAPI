@@ -1,7 +1,7 @@
 """simplecadapi.verify: SDK shapes to OCP and back, for verifier scripts.
 
-Runs only where OCP is installed (``uv run --with cadquery-ocp pytest ...``); the SDK and the rest of the suite never
-need it.  The verifier recipes of the skill (docs/skill/references/workflows/verifier-scripts.md) are run here too.
+Requires the optional OCP 8 verifier on Python 3.11+. The executable recipes
+come from docs/skill/references/discipline/verifier-scripts.md.
 """
 
 from __future__ import annotations
@@ -41,15 +41,17 @@ def volume(shape):
 
 
 def test_the_sdks_own_binding_is_not_an_ocp_shape(monkeypatch):
-    """The SDK's own OCCT binding (what `.wrapped` was before it became an OCP shape) is rejected by OCP functions."""
+    """The SDK's own OCCT binding (the default raw view) is rejected by OCP functions."""
     monkeypatch.setenv("SCA_WRAPPED", "native")
     with pytest.raises(TypeError, match="incompatible"):
         BRepGProp.VolumeProperties_s(part().wrapped, GProp_GProps())
 
 
-def test_wrapped_is_an_ocp_shape_when_ocp_is_installed(monkeypatch):
+def test_wrapped_uses_ocp_only_on_request(monkeypatch):
     monkeypatch.delenv("SCA_WRAPPED", raising=False)
     solid = part()
+    assert type(solid.wrapped) is type(solid._native_wrapped)
+    monkeypatch.setenv("SCA_WRAPPED", "ocp")
     assert math.isclose(volume(solid.wrapped), solid.get_volume(), rel_tol=1e-12)
 
 
@@ -60,14 +62,15 @@ def test_to_ocp_measures_like_the_sdk():
     assert BRepCheck_Analyzer(shape).IsValid()
     box = Bnd_Box()
     BRepBndLib.Add_s(shape, box)
-    assert [round(v, 6) for v in box.Get()] == [-5.0, -10.0, 0.0, 5.0, 10.0, 30.0]
+    limits = (*box.CornerMin().Coord(), *box.CornerMax().Coord())
+    assert [round(v, 6) for v in limits] == [-5.0, -10.0, 0.0, 5.0, 10.0, 30.0]
 
 
 def test_recipes_point_in_solid_distance_and_overlap():
     solid = verify.to_ocp(part())
-    classify = BRepClass3d_SolidClassifier(TopoDS.Solid_s(solid), gp_Pnt(4, 5, 6), 1e-6)
+    classify = BRepClass3d_SolidClassifier(TopoDS.Solid(solid), gp_Pnt(4, 5, 6), 1e-6)
     assert classify.State() == TopAbs_IN
-    in_hole = BRepClass3d_SolidClassifier(TopoDS.Solid_s(solid), gp_Pnt(0, 0, 15), 1e-6)
+    in_hole = BRepClass3d_SolidClassifier(TopoDS.Solid(solid), gp_Pnt(0, 0, 15), 1e-6)
     assert in_hole.State() != TopAbs_IN and in_hole.State() != TopAbs_ON
 
     other = verify.to_ocp(scad.make_box_rsolid(2, 2, 2, bottom_face_center=(20, 0, 0)))
@@ -133,14 +136,21 @@ def test_the_skill_page_code_runs(monkeypatch):
     assert namespace["checks"] and all(namespace["checks"]), namespace["checks"]
     # every recipe answers on the part
     shape = namespace["shape"]
-    assert namespace["contains"](TopoDS.Solid_s(shape), 4, 5, 6)
+    assert namespace["contains"](TopoDS.Solid(shape), 4, 5, 6)
     assert namespace["gap"](shape, verify.to_ocp(scad.make_box_rsolid(2, 2, 2, bottom_face_center=(20, 0, 0)))) == pytest.approx(14.0)
+
+
+def test_wrong_verifier_generation_is_rejected(monkeypatch):
+    monkeypatch.setattr(ocp, "__version__", "7.9.3.1")
+    assert not verify.ocp_available()
+    with pytest.raises(ImportError, match="OCP 8"):
+        verify.to_ocp(part())
 
 
 @pytest.mark.parametrize("wrapped", ["ocp", "native"])
 def test_the_drawing_engine_takes_a_solid_and_its_wrapped_shape_of_either_kind(monkeypatch, wrapped):
     """The drawing engine works on the SDK's own OCCT, as `inspect` and the translators do, so a view takes the solid, its
-    `.wrapped` (an OCP shape with the extra installed) or an explicit OCP shape: none of them may break it.
+    `.wrapped` (an OCP shape in explicit verifier mode) or an explicit OCP shape: none of them may break it.
     (`SCA_WRAPPED` only simulates the user's environment here; the engine reads nothing from it.)"""
     from simplecadapi import ql
     from simplecadapi.dxf_engine import DimDecl, SheetDecl, SheetPlan, ViewDecl

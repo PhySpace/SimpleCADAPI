@@ -23,6 +23,7 @@ gives 6886.08 and cannot reproduce a straight edge exactly; with the patches bel
 | P2 | `InterpolateCurveNetwork.cpp` | skip the refit of a non-rational, non-periodic curve whose intersection parameters already equal the targets (keeps straight edges exact) |
 | P3 | `InterpolateCurveNetwork.cpp` | duplicate-curve test at `PConfusion` (was `Confusion`); control-point cap 120 (was 80) |
 | P4 | `BSplineAlgorithms.cpp` | `Geom2dAPI_Interpolate` coincidence tolerance 1e-6 (was 1e-15) |
+| P5 | All kernel-facing files | Target OCCT 8.0.2 directly using typed handles, NCollection containers, native scalar types and the OCCT 8 exception interface. The interpolation rules above stay in effect. |
 
 Not carried over from `ocp_gordon`: zero-length (point) profiles and guides.  The SDK's public
 `make_gordon_surface_rface` only accepts `Edge` objects, so it never passes one.

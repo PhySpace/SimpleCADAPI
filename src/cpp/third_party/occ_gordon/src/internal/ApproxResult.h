@@ -15,7 +15,7 @@ namespace occ_gordon_internal
 
 struct ApproxResult
 {
-    Handle(Geom_BSplineCurve) curve;
+    occ::handle<Geom_BSplineCurve> curve;
     double error;
 };
 

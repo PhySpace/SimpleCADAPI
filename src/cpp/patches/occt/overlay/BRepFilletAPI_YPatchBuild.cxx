@@ -1,5 +1,16 @@
 // SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
 // Construction of the Y transition (see BRepFilletAPI_YPatch.hxx).
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_DynamicArray.hxx>
+#include <NCollection_HArray1.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <NCollection_Map.hxx>
+#include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
 #include <BRepFilletAPI_YPatch.hxx>
 #include <BRepFilletAPI_YPatchGeom.hxx>
 
@@ -16,7 +27,6 @@
 #include <BRepLib.hxx>
 #include <ShapeBuild_ReShape.hxx>
 #include <ShapeFix_Wireframe.hxx>
-#include <TopTools_DataMapOfShapeShape.hxx>
 #include <BRepBuilderAPI_Copy.hxx>
 #include <Geom2d_Line.hxx>
 #include <Geom_ElementarySurface.hxx>
@@ -31,7 +41,6 @@
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <BRepTools_ReShape.hxx>
 #include <TopoDS_Iterator.hxx>
-#include <TopTools_MapOfOrientedShape.hxx>
 #include <TopoDS_Wire.hxx>
 #include <BRepTools.hxx>
 #include <BRepAdaptor_Curve.hxx>
@@ -41,7 +50,6 @@
 #include <GCE2d_MakeSegment.hxx>
 #include <Geom2dAPI_Interpolate.hxx>
 #include <Geom2d_BSplineCurve.hxx>
-#include <TColgp_HArray1OfPnt2d.hxx>
 #include <GeomAPI_ProjectPointOnSurf.hxx>
 #include <Extrema_ExtPC.hxx>
 #include <functional>
@@ -49,15 +57,8 @@
 #include <Geom_BSplineSurface.hxx>
 #include <Geom_Curve.hxx>
 #include <Standard_Failure.hxx>
-#include <TColgp_Array2OfPnt.hxx>
-#include <TColStd_Array2OfReal.hxx>
-#include <TColStd_Array1OfInteger.hxx>
-#include <TColStd_Array1OfReal.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_IndexedDataMapOfShapeListOfShape.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Shell.hxx>
 #include <TopoDS_Solid.hxx>
@@ -178,7 +179,7 @@ std::vector<double> nodes()
 //! Four-sided G1 ribbon: reference positions ref[i][j] at (t[i], t[j]) and the target normal
 //! of each side (u=0, u=1 along v; v=0, v=1 along u).  Cross-boundary derivatives are
 //! projected into the target tangent planes; corner twists are averaged.
-Handle(Geom_BSplineSurface) ribbon(const std::vector<double>& t,
+occ::handle<Geom_BSplineSurface> ribbon(const std::vector<double>& t,
                                    const Net&                 ref,
                                    const std::array<Row, 4>&  normal,
                                    const V&                   seam0,
@@ -217,7 +218,7 @@ Handle(Geom_BSplineSurface) ribbon(const std::vector<double>& t,
       tw[j] = (basic.jet(basic.fit(der[j]), end) + basic.jet(d, j)) * .5;
     dv[end] = herm.fit(der[2 + end], tw[0], tw[1]);
   }
-  TColgp_Array2OfPnt poles(1, n + 2, 1, n + 2);
+  NCollection_Array2<gp_Pnt> poles(1, n + 2, 1, n + 2);
   for (int i = 0; i < n + 2; ++i)
   {
     Row col(n);
@@ -227,8 +228,8 @@ Handle(Geom_BSplineSurface) ribbon(const std::vector<double>& t,
     for (int j = 0; j < n + 2; ++j)
       poles(i + 1, j + 1) = gp_Pnt(p[j]);
   }
-  TColStd_Array1OfReal    knots(1, n);
-  TColStd_Array1OfInteger mult(1, n);
+  NCollection_Array1<double>    knots(1, n);
+  NCollection_Array1<int> mult(1, n);
   for (int i = 0; i < n; ++i)
   {
     knots(i + 1) = t[i];
@@ -271,11 +272,11 @@ struct Work
   double                                l1 = 0, l2 = 0;
   std::vector<double>                   t;
   std::vector<Ball>                     in, out; // at the u nodes
-  Handle(Geom_BSplineSurface)           rib[2];  // 0: convex side (B), 1: concave side (A)
+  occ::handle<Geom_BSplineSurface>           rib[2];  // 0: convex side (B), 1: concave side (A)
   Net                                   refs[2];  // their collocation data
   std::array<Row, 4>                    nrms[2];
   V                                     seam0, seam1;
-  Handle(Geom_Surface)                  bandSurf[2]; // the band each ribbon was fitted to (if refitted)
+  occ::handle<Geom_Surface>                  bandSurf[2]; // the band each ribbon was fitted to (if refitted)
   double                                endGap = 0;  // pinch: canal end section vs the band end built
   gp_Pnt2d                              keepOutT, keepOutA, keepOutB;
   std::vector<TopoDS_Edge>              cuts;
@@ -555,7 +556,7 @@ struct Work
   // quadratic.  Only 1D data are interpolated along u (the homogeneous rows: both contacts,
   // and weight * middle pole with the weight), so nothing folds where the radius vanishes;
   // the side u = 0 is the apex V.
-  Handle(Geom_BSplineSurface) Canal(int k) const
+  occ::handle<Geom_BSplineSurface> Canal(int k) const
   {
     const std::vector<Ball>& bs = k ? in : out;
     const Support&           X  = k ? A : B;
@@ -589,8 +590,8 @@ struct Work
     Spline basic(t, false);
     const Row c0 = basic.fit(P0), c1 = basic.fit(WP1), c2 = basic.fit(P2), cw = basic.fit(W);
     const int m = int(c0.size());
-    TColgp_Array2OfPnt   poles(1, m, 1, 3);
-    TColStd_Array2OfReal weights(1, m, 1, 3);
+    NCollection_Array2<gp_Pnt>   poles(1, m, 1, 3);
+    NCollection_Array2<double> weights(1, m, 1, 3);
     for (int i = 0; i < m; ++i)
     {
       const double w = cw[i].X();
@@ -612,8 +613,8 @@ struct Work
     }
     ku.push_back(1.);
     mu.push_back(4);
-    TColStd_Array1OfReal    uk(1, int(ku.size())), vk(1, 2);
-    TColStd_Array1OfInteger um(1, int(mu.size())), vm(1, 2);
+    NCollection_Array1<double>    uk(1, int(ku.size())), vk(1, 2);
+    NCollection_Array1<int> um(1, int(mu.size())), vm(1, 2);
     for (int j = 0; j < int(ku.size()); ++j)
     {
       uk(j + 1) = ku[j];
@@ -837,7 +838,7 @@ struct Work
       // (circle through their ends and middle; one common point on T), and rebuild the fillers
       // along the new contact lines.
       {
-        TopTools_IndexedDataMapOfShapeListOfShape ef;
+        NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef;
         TopExp::MapShapesAndAncestors(filleted, TopAbs_EDGE, TopAbs_FACE, ef);
         gp_Pnt foot[2], top[2], middle[2];
         bool   found[2] = {false, false};
@@ -899,21 +900,21 @@ struct Work
               continue;
             const Support&        X = k ? A : B;
             const std::vector<Ball>& bs = k ? in : out;
-            Handle(Geom_Curve)    C = rib[k]->VIso(0.);
+            occ::handle<Geom_Curve>    C = rib[k]->VIso(0.);
             const auto&           o = marginOffset[k];
             const int             m = int(o.size());
             std::vector<gp_Pnt2d> c(m);
             for (int i = 0; i < m; ++i)
               c[i] = X.UVNear(C->Value(double(i) / (m - 1)), bs[std::min(n - 1, int(double(i) / (m - 1) * (n - 1)))].uvX);
-            auto onX = [&](const Handle(Geom2d_Curve)& cv) {
+            auto onX = [&](const occ::handle<Geom2d_Curve>& cv) {
               TopoDS_Edge e = BRepBuilderAPI_MakeEdge(cv, BRep_Tool::Surface(X.face)).Edge();
               BRepLib::BuildCurves3d(e);
               return e;
             };
-            Handle(TColgp_HArray1OfPnt2d) h = new TColgp_HArray1OfPnt2d(1, m);
+            occ::handle<NCollection_HArray1<gp_Pnt2d>> h = new NCollection_HArray1<gp_Pnt2d>(1, m);
             for (int i = 0; i < m; ++i)
               h->SetValue(i + 1, c[i]);
-            Geom2dAPI_Interpolate ip(h, Standard_False, 1e-12);
+            Geom2dAPI_Interpolate ip(h, false, 1e-12);
             ip.Perform();
             require(ip.IsDone(), "YPatch: pinch filler curve");
             BRepBuilderAPI_MakeWire mw;
@@ -922,7 +923,7 @@ struct Work
             mw.Add(marginCut[k]);
             mw.Add(onX(GCE2d_MakeSegment(o[0], c[0]).Value()));
             require(mw.IsDone(), "YPatch: pinch filler wire");
-            TopoDS_Face f = BRepBuilderAPI_MakeFace(BRep_Tool::Surface(X.face), mw.Wire(), Standard_True).Face();
+            TopoDS_Face f = BRepBuilderAPI_MakeFace(BRep_Tool::Surface(X.face), mw.Wire(), true).Face();
             ShapeFix_Face fix(f);
             fix.Perform();
             fillers[fillerIndex[k]] = fix.Face();
@@ -935,7 +936,7 @@ struct Work
       for (int k = 0; k < 2; ++k)
       {
         // distance of the canal's end section to the shell built: the band end is on it
-        Handle(Geom_Curve) end = rib[k]->UIso(1.);
+        occ::handle<Geom_Curve> end = rib[k]->UIso(1.);
         for (int j = 0; j <= 16; ++j)
         {
           BRepExtrema_DistShapeShape d(BRepBuilderAPI_MakeVertex(end->Value(j / 16.)).Vertex(), filleted);
@@ -948,7 +949,7 @@ struct Work
 #endif
       return;
     }
-    TopTools_IndexedDataMapOfShapeListOfShape ef;
+    NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef;
     TopExp::MapShapesAndAncestors(filleted, TopAbs_EDGE, TopAbs_FACE, ef);
     const gp_Pnt split = in[n - 1].pT;
     for (int k = 0; k < 2; ++k)
@@ -985,7 +986,7 @@ struct Work
       BRepAdaptor_Curve c(best);
       const bool        forward = c.Value(c.FirstParameter()).Distance(foot) < c.Value(c.LastParameter()).Distance(foot);
       const double      length  = GCPnts_AbscissaPoint::Length(c);
-      Handle(Geom_Surface) surf = BRep_Tool::Surface(band);
+      occ::handle<Geom_Surface> surf = BRep_Tool::Surface(band);
       for (int j = 1; j < n - 1; ++j)
       {
         const double             d = length * s[j] / s[n - 1];
@@ -1017,7 +1018,7 @@ struct Work
     cuts.clear();
     fillers.clear();
     fillerOf.clear();
-    auto onFace = [](const Support& S, const Handle(Geom2d_Curve)& c) {
+    auto onFace = [](const Support& S, const occ::handle<Geom2d_Curve>& c) {
       TopoDS_Edge e = BRepBuilderAPI_MakeEdge(c, BRep_Tool::Surface(S.face)).Edge();
       BRepLib::BuildCurves3d(e);
       return e;
@@ -1026,16 +1027,16 @@ struct Work
       return onFace(S, GCE2d_MakeSegment(a, b).Value());
     };
     auto through = [&](const Support& S, const std::vector<gp_Pnt2d>& pts) {
-      Handle(TColgp_HArray1OfPnt2d) h = new TColgp_HArray1OfPnt2d(1, int(pts.size()));
+      occ::handle<NCollection_HArray1<gp_Pnt2d>> h = new NCollection_HArray1<gp_Pnt2d>(1, int(pts.size()));
       for (std::size_t i = 0; i < pts.size(); ++i)
         h->SetValue(int(i) + 1, pts[i]);
-      Geom2dAPI_Interpolate ip(h, Standard_False, 1e-12);
+      Geom2dAPI_Interpolate ip(h, false, 1e-12);
       ip.Perform();
       require(ip.IsDone(), "YPatch: margin curve");
-      Handle(Geom2d_Curve) c = ip.Curve();
+      occ::handle<Geom2d_Curve> c = ip.Curve();
       return onFace(S, c);
     };
-    auto iso = [](const Handle(Geom_Curve)& c) {
+    auto iso = [](const occ::handle<Geom_Curve>& c) {
       return BRepBuilderAPI_MakeEdge(c).Edge();
     };
     const Ball& a = in[n - 1];
@@ -1055,7 +1056,7 @@ struct Work
         // that the cut need not be found by intersection there
         for (int k = 1; k >= 0; --k)
         {
-          Handle(Geom_Curve) C = rib[k]->VIso(0.);
+          occ::handle<Geom_Curve> C = rib[k]->VIso(0.);
           cuts.push_back(BRepBuilderAPI_MakeEdge(C, j.Vertex, BRepBuilderAPI_MakeVertex(C->Value(1.)).Vertex()).Edge());
         }
       }
@@ -1077,7 +1078,7 @@ struct Work
         const Rail&              rail = k ? ri : ro;
         const double             l = k ? l1 : l2, d = 0.1 * (k ? bi.r : bo.r);
         const std::vector<Ball>& bs   = k ? in : out;
-        Handle(Geom_Curve)       C    = rib[k]->VIso(0.);
+        occ::handle<Geom_Curve>       C    = rib[k]->VIso(0.);
         const int                m    = 33;
         std::vector<gp_Pnt2d>    c(m), o(m);
         gp_XY                    lastAway; // (a pinch's contact meets its edge at V)
@@ -1130,7 +1131,7 @@ struct Work
         mw.Add(cuts[cuts.size() - (pinch ? 2 : 3)]);
         mw.Add(segment(X, o[0], c[0]));
         require(mw.IsDone(), "YPatch: margin wire");
-        TopoDS_Face f = BRepBuilderAPI_MakeFace(BRep_Tool::Surface(X.face), mw.Wire(), Standard_True).Face();
+        TopoDS_Face f = BRepBuilderAPI_MakeFace(BRep_Tool::Surface(X.face), mw.Wire(), true).Face();
         ShapeFix_Face fix(f);
         fix.Perform();
         fillerIndex[k] = int(fillers.size());
@@ -1154,7 +1155,7 @@ struct Work
 
 // Largest angle between the unit normals of s1 at (u1, v1) and s2 at (u2, v2) on sampled
 // matching boundary parameters, ignoring orientation.
-double boundaryAngle(const Handle(Geom_Surface)& s,
+double boundaryAngle(const occ::handle<Geom_Surface>& s,
                      bool                         alongU,
                      double                       fixed,
                      const std::function<gp_Vec(const gp_Pnt&)>& target,
@@ -1195,20 +1196,20 @@ bool inFace(const TopoDS_Face& f, const gp_Pnt2d& uv)
 } // namespace
 
 // The Y patch on a shape whose periodic supports have their seams clear of the bands.
-static Standard_Boolean performOn(const TopoDS_Shape&                                 theShape,
-                                  const TopTools_DataMapOfShapeReal&                  theRadii,
+static bool performOn(const TopoDS_Shape&                                 theShape,
+                                  const NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>&                  theRadii,
                                   TopoDS_Shape&                                       theResult,
-                                  Handle(BRepTools_History)&                          theHistory,
-                                  NCollection_Vector<BRepFilletAPI_YPatch::Junction>& theReport,
-                                  const Standard_Boolean                              thePinch,
+                                  occ::handle<BRepTools_History>&                          theHistory,
+                                  NCollection_DynamicArray<BRepFilletAPI_YPatch::Junction>& theReport,
+                                  const bool                              thePinch,
                                   const int                                           thePinchDir)
 {
   using Junction = BRepFilletAPI_YPatch::Junction;
   try
   {
-    NCollection_Vector<Junction> js = BRepFilletAPI_YPatch::Detect(theShape, theRadii);
+    NCollection_DynamicArray<Junction> js = BRepFilletAPI_YPatch::Detect(theShape, theRadii);
     if (js.IsEmpty())
-      return Standard_False;
+      return false;
     std::vector<std::unique_ptr<Work>> works;
     for (const Junction& j : js)
     {
@@ -1229,7 +1230,7 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       {
     // 1. Cut each wedge out of the boundary.
     BRepAlgoAPI_Splitter split;
-    TopTools_ListOfShape args, tools;
+    NCollection_List<TopoDS_Shape> args, tools;
     args.Append(theShape);
     for (auto& w : works)
       w->Cuts(margin);
@@ -1242,20 +1243,20 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
     split.Build();
     require(split.IsDone() && !split.HasErrors(), "YPatch: splitting the supports failed");
     auto image = [&](const TopoDS_Shape& s) {
-      TopTools_ListOfShape l = split.Modified(s);
+      NCollection_List<TopoDS_Shape> l = split.Modified(s);
       if (l.IsEmpty() && !split.IsDeleted(s))
         l.Append(s);
       return l;
     };
-    TopTools_MapOfShape drop;
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> drop;
     for (auto& w : works)
     {
       const std::pair<const Support*, gp_Pnt2d> probes[] = {{&w->T, w->keepOutT}, {&w->A, w->keepOutA}, {&w->B, w->keepOutB}};
       for (const auto& pr : probes)
       {
         int                        hits = 0;
-        const TopTools_ListOfShape pieces = image(pr.first->face);
-        for (TopTools_ListOfShape::Iterator it(pieces); it.More(); it.Next())
+        const NCollection_List<TopoDS_Shape> pieces = image(pr.first->face);
+        for (NCollection_List<TopoDS_Shape>::Iterator it(pieces); it.More(); it.Next())
           if (inFace(TopoDS::Face(it.Value()), pr.second))
           {
             drop.Add(it.Value());
@@ -1279,11 +1280,11 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
 #ifdef YPATCH_TRACE
     BRepTools::Write(shell, "trace-shell.brep");
 #endif
-    TopTools_MapOfShape late; // pieces of the junctions' convex edges
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> late; // pieces of the junctions' convex edges
     for (auto& w : works)
     {
-      const TopTools_ListOfShape pieces = image(w->j.Convex);
-      for (TopTools_ListOfShape::Iterator p(pieces); p.More(); p.Next())
+      const NCollection_List<TopoDS_Shape> pieces = image(w->j.Convex);
+      for (NCollection_List<TopoDS_Shape>::Iterator p(pieces); p.More(); p.Next())
         late.Add(p.Value());
     }
     // the requested pieces still bounding two faces, as instances of `of`
@@ -1295,12 +1296,12 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
     };
     std::vector<Seed> seeds[2];
     {
-      TopTools_IndexedDataMapOfShapeListOfShape ef;
+      NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef;
       TopExp::MapShapesAndAncestors(shell, TopAbs_EDGE, TopAbs_FACE, ef);
-      for (TopTools_DataMapOfShapeReal::Iterator it(theRadii); it.More(); it.Next())
+      for (NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>::Iterator it(theRadii); it.More(); it.Next())
       {
-        const TopTools_ListOfShape pieces = image(it.Key());
-        for (TopTools_ListOfShape::Iterator p(pieces); p.More(); p.Next())
+        const NCollection_List<TopoDS_Shape> pieces = image(it.Key());
+        for (NCollection_List<TopoDS_Shape>::Iterator p(pieces); p.More(); p.Next())
         {
           const int index = ef.FindIndex(p.Value());
           if (index == 0 || ef(index).Extent() != 2)
@@ -1320,17 +1321,17 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       }
     }
     std::unique_ptr<BRepFilletAPI_MakeFillet> pass[2];
-    TopTools_IndexedMapOfShape                kept[2]; // sub-shapes of each pass's result
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>                kept[2]; // sub-shapes of each pass's result
     TopoDS_Shape                              current = shell;
     // the images of s (a sub-shape of the input of pass k) in its result
     auto passImage = [&](int k, const TopoDS_Shape& s) {
       if (!pass[k])
       {
-        TopTools_ListOfShape l;
+        NCollection_List<TopoDS_Shape> l;
         l.Append(s);
         return l;
       }
-      TopTools_ListOfShape l = pass[k]->Modified(s); // IsDeleted answers for faces only
+      NCollection_List<TopoDS_Shape> l = pass[k]->Modified(s); // IsDeleted answers for faces only
       if (l.IsEmpty() && kept[k].Contains(s))
         l.Append(s);
       return l;
@@ -1340,14 +1341,14 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       if (seeds[k].empty())
         continue;
       pass[k] = std::make_unique<BRepFilletAPI_MakeFillet>(current);
-      TopTools_IndexedDataMapOfShapeListOfShape ef;
+      NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> ef;
       TopExp::MapShapesAndAncestors(current, TopAbs_EDGE, TopAbs_FACE, ef);
       for (Seed& s : seeds[k])
       {
         TopoDS_Edge e = s.piece;
         if (k == 1 && pass[0])
         {
-          const TopTools_ListOfShape now = passImage(0, e);
+          const NCollection_List<TopoDS_Shape> now = passImage(0, e);
           require(now.Extent() == 1, "YPatch: a convex band edge was changed by the first pass");
           e = TopoDS::Edge(now.First());
         }
@@ -1403,12 +1404,12 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
     for (auto& w : works)
       for (int k = 0; k < 2; ++k)
         ribbons.push_back(BRepBuilderAPI_MakeFace(w->rib[k], 1e-7).Face());
-    Handle(BRepTools_ReShape) reshape = new BRepTools_ReShape();
+    occ::handle<BRepTools_ReShape> reshape = new BRepTools_ReShape();
     TopoDS_Shape              filleted = current;
     {
-      TopTools_IndexedDataMapOfShapeListOfShape fe;
+      NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> fe;
       TopExp::MapShapesAndAncestors(filleted, TopAbs_EDGE, TopAbs_FACE, fe);
-      TopTools_MapOfShape stray;
+      NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> stray;
       for (int i = 1; i <= fe.Extent(); ++i)
       {
         if (fe(i).Extent() != 1)
@@ -1437,13 +1438,13 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       }
       // Also seen on a periodic support cut by the wedge: a wire holding the same edge twice
       // with the same orientation (only a seam may appear twice, and then reversed).
-      TopTools_IndexedMapOfShape faces;
-      for (TopTools_MapOfShape::Iterator it(stray); it.More(); it.Next())
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
+      for (NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>::Iterator it(stray); it.More(); it.Next())
         faces.Add(fe.FindFromKey(it.Value()).First());
       for (TopExp_Explorer fx(filleted, TopAbs_FACE); fx.More(); fx.Next())
         for (TopoDS_Iterator wi(fx.Current()); wi.More(); wi.Next())
         {
-          TopTools_MapOfOrientedShape seen;
+          NCollection_Map<TopoDS_Shape> seen;
           for (TopoDS_Iterator ei(wi.Value()); ei.More(); ei.Next())
             if (!seen.Add(ei.Value()))
               faces.Add(fx.Current());
@@ -1456,7 +1457,7 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
         for (TopoDS_Iterator wi(f); wi.More(); wi.Next())
         {
           TopoDS_Wire                 w2 = TopoDS::Wire(wi.Value().EmptyCopied());
-          TopTools_MapOfOrientedShape seen;
+          NCollection_Map<TopoDS_Shape> seen;
           for (TopoDS_Iterator ei(wi.Value()); ei.More(); ei.Next())
             if (!stray.Contains(ei.Value()) && seen.Add(ei.Value()))
               bb.Add(w2, ei.Value());
@@ -1522,8 +1523,8 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
     require(BRepLib::OrientClosedSolid(solid), "YPatch: cannot orient the solid");
     // A pinch sewn at the looser tolerance (approximated band ends) can leave an edge shorter
     // than that tolerance where a band end meets the shared point: merge it.
-    Handle(ShapeBuild_ReShape) fixContext = new ShapeBuild_ReShape();
-    TopTools_DataMapOfShapeShape fixedFace; // faces the fix rebuilt (it records edges only)
+    occ::handle<ShapeBuild_ReShape> fixContext = new ShapeBuild_ReShape();
+    NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> fixedFace; // faces the fix rebuilt (it records edges only)
     auto interferes = [](const TopoDS_Shape& x) {
       BOPAlgo_CheckerSI c;
       c.SetLevelOfCheck(5);
@@ -1539,26 +1540,26 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       fix.SetContext(fixContext);
       fix.SetPrecision(sewTol);
       fix.SetMaxTolerance(sewTol);
-      fix.ModeDropSmallEdges() = Standard_True;
+      fix.ModeDropSmallEdges() = true;
       fix.FixSmallEdges();
       TopExp_Explorer one(fix.Shape(), TopAbs_SOLID);
       require(one.More(), "YPatch: small-edge fix lost the solid");
       solid = TopoDS::Solid(one.Current());
       // a face before -> the face after with the same surface sharing an untouched edge
-      TopTools_IndexedDataMapOfShapeListOfShape edgeFaces;
+      NCollection_IndexedDataMap<TopoDS_Shape, NCollection_List<TopoDS_Shape>, TopTools_ShapeMapHasher> edgeFaces;
       TopExp::MapShapesAndAncestors(solid, TopAbs_EDGE, TopAbs_FACE, edgeFaces);
-      TopTools_IndexedMapOfShape afterFaces;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> afterFaces;
       TopExp::MapShapes(solid, TopAbs_FACE, afterFaces);
       for (TopExp_Explorer f(before, TopAbs_FACE); f.More(); f.Next())
       {
-        const Handle(Geom_Surface) sf = BRep_Tool::Surface(TopoDS::Face(f.Current()));
+        const occ::handle<Geom_Surface> sf = BRep_Tool::Surface(TopoDS::Face(f.Current()));
         if (afterFaces.Contains(f.Current()))
           continue; // untouched
         for (TopExp_Explorer e(f.Current(), TopAbs_EDGE); e.More() && !fixedFace.IsBound(f.Current()); e.Next())
         {
           if (!edgeFaces.Contains(e.Current()))
             continue;
-          for (TopTools_ListOfShape::Iterator g(edgeFaces.FindFromKey(e.Current())); g.More(); g.Next())
+          for (NCollection_List<TopoDS_Shape>::Iterator g(edgeFaces.FindFromKey(e.Current())); g.More(); g.Next())
             if (BRep_Tool::Surface(TopoDS::Face(g.Value())) == sf)
             {
               fixedFace.Bind(f.Current(), g.Value());
@@ -1620,7 +1621,7 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       {
         const Support& X  = k ? w->A : w->B;
         const gp_Pnt   c1 = (k ? w->in : w->out)[n - 1].c;
-        const Handle(Geom_Surface)& bs = w->bandSurf[k];
+        const occ::handle<Geom_Surface>& bs = w->bandSurf[k];
         j.EndAngle[k] = boundaryAngle(w->rib[k], false, 1., [&](const gp_Pnt& p) {
           if (bs.IsNull())
             return gp_Vec(c1, p);
@@ -1638,12 +1639,12 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       theReport.Append(j);
     }
     // 5. History: splitter, then fillet, then sewing.
-    Handle(BRepTools_History) h = new BRepTools_History();
-    TopTools_IndexedMapOfShape inputs;
+    occ::handle<BRepTools_History> h = new BRepTools_History();
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> inputs;
     TopExp::MapShapes(theShape, TopAbs_FACE, inputs);
     TopExp::MapShapes(theShape, TopAbs_EDGE, inputs);
     TopExp::MapShapes(theShape, TopAbs_VERTEX, inputs);
-    TopTools_IndexedMapOfShape outputs;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> outputs;
     TopExp::MapShapes(solid, outputs);
     auto after = [&](const TopoDS_Shape& x) {
       const TopoDS_Shape y = reshape->Value(x);
@@ -1654,20 +1655,20 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       return f.IsNull() ? z : f;
     };
     // through both passes, the stray-edge cleanup and the sewing, into the solid
-    auto finalOf = [&](const TopoDS_Shape& s, int from, TopTools_ListOfShape& to) {
-      TopTools_ListOfShape mids;
+    auto finalOf = [&](const TopoDS_Shape& s, int from, NCollection_List<TopoDS_Shape>& to) {
+      NCollection_List<TopoDS_Shape> mids;
       mids.Append(s);
       for (int k = from; k < 2; ++k)
       {
-        TopTools_ListOfShape next;
-        for (TopTools_ListOfShape::Iterator it(mids); it.More(); it.Next())
+        NCollection_List<TopoDS_Shape> next;
+        for (NCollection_List<TopoDS_Shape>::Iterator it(mids); it.More(); it.Next())
         {
-          TopTools_ListOfShape l = passImage(k, it.Value());
+          NCollection_List<TopoDS_Shape> l = passImage(k, it.Value());
           next.Append(l);
         }
         mids = next;
       }
-      for (TopTools_ListOfShape::Iterator it(mids); it.More(); it.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator it(mids); it.More(); it.Next())
       {
         TopoDS_Shape r = after(it.Value());
         if (outputs.Contains(r))
@@ -1677,14 +1678,14 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
     for (int i = 1; i <= inputs.Extent(); ++i)
     {
       const TopoDS_Shape&        s = inputs(i);
-      TopTools_ListOfShape       result;
-      const TopTools_ListOfShape pieces = image(s);
-      for (TopTools_ListOfShape::Iterator it(pieces); it.More(); it.Next())
+      NCollection_List<TopoDS_Shape>       result;
+      const NCollection_List<TopoDS_Shape> pieces = image(s);
+      for (NCollection_List<TopoDS_Shape>::Iterator it(pieces); it.More(); it.Next())
         finalOf(it.Value(), 0, result);
       if (result.IsEmpty())
         h->Remove(s);
       else if (!(result.Extent() == 1 && result.First().IsSame(s)))
-        for (TopTools_ListOfShape::Iterator it(result); it.More(); it.Next())
+        for (NCollection_List<TopoDS_Shape>::Iterator it(result); it.More(); it.Next())
           h->AddModified(s, it.Value());
     }
     // Bands: every edge of every contour (a seed drags its tangent chain along), credited to
@@ -1695,23 +1696,23 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
         continue;
       // the input edge of each edge of this pass's input
       NCollection_DataMap<TopoDS_Shape, TopoDS_Shape, TopTools_ShapeMapHasher> origin;
-      TopTools_IndexedMapOfShape                                               inputEdges;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>                                               inputEdges;
       TopExp::MapShapes(theShape, TopAbs_EDGE, inputEdges);
       for (int i = 1; i <= inputEdges.Extent(); ++i)
       {
-        TopTools_ListOfShape       mids;
-        const TopTools_ListOfShape pieces = image(inputEdges(i));
-        for (TopTools_ListOfShape::Iterator it(pieces); it.More(); it.Next())
+        NCollection_List<TopoDS_Shape>       mids;
+        const NCollection_List<TopoDS_Shape> pieces = image(inputEdges(i));
+        for (NCollection_List<TopoDS_Shape>::Iterator it(pieces); it.More(); it.Next())
         {
           if (k == 0)
             mids.Append(it.Value());
           else
           {
-            TopTools_ListOfShape l = passImage(0, it.Value());
+            NCollection_List<TopoDS_Shape> l = passImage(0, it.Value());
             mids.Append(l);
           }
         }
-        for (TopTools_ListOfShape::Iterator it(mids); it.More(); it.Next())
+        for (NCollection_List<TopoDS_Shape>::Iterator it(mids); it.More(); it.Next())
           origin.Bind(it.Value().Oriented(TopAbs_FORWARD), inputEdges(i));
       }
       for (int ic = 1; ic <= pass[k]->NbContours(); ++ic)
@@ -1721,11 +1722,11 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
           const TopoDS_Shape key = e.Oriented(TopAbs_FORWARD);
           if (!origin.IsBound(key))
             continue;
-          for (TopTools_ListOfShape::Iterator g(pass[k]->Generated(e)); g.More(); g.Next())
+          for (NCollection_List<TopoDS_Shape>::Iterator g(pass[k]->Generated(e)); g.More(); g.Next())
           {
-            TopTools_ListOfShape result;
+            NCollection_List<TopoDS_Shape> result;
             finalOf(g.Value(), k + 1, result);
-            for (TopTools_ListOfShape::Iterator it(result); it.More(); it.Next())
+            for (NCollection_List<TopoDS_Shape>::Iterator it(result); it.More(); it.Next())
               h->AddGenerated(origin(key), it.Value());
           }
         }
@@ -1753,7 +1754,7 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
       catch (const Standard_Failure& ex)
       {
 #ifdef YPATCH_TRACE
-        std::printf("YPatch (margin %d): %s\n", int(margin), ex.GetMessageString());
+        std::printf("YPatch (margin %d): %s\n", int(margin), ex.what());
 #endif
         (void)ex;
         return false;
@@ -1765,10 +1766,10 @@ static Standard_Boolean performOn(const TopoDS_Shape&                           
   catch (const Standard_Failure& ex)
   {
 #ifdef YPATCH_TRACE
-    std::printf("YPatch: %s\n", ex.GetMessageString());
+    std::printf("YPatch: %s\n", ex.what());
 #endif
     (void)ex;
-    return Standard_False;
+    return false;
   }
 }
 
@@ -1782,36 +1783,36 @@ namespace
 struct Reseated
 {
   TopoDS_Shape                shape;
-  TopTools_DataMapOfShapeReal radii;
-  Handle(BRepTools_History)   history;
+  NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher> radii;
+  occ::handle<BRepTools_History>   history;
 };
 
 // S turned by phi about its axis such that S'(u, v) = S(u + phi, v); null when S is not a
 // surface of revolution about a fixed axis.
-Handle(Geom_Surface) turned(const Handle(Geom_Surface)& S, const double phi)
+occ::handle<Geom_Surface> turned(const occ::handle<Geom_Surface>& S, const double phi)
 {
   gp_Ax1 axis;
-  if (Handle(Geom_ElementarySurface) e = Handle(Geom_ElementarySurface)::DownCast(S))
+  if (occ::handle<Geom_ElementarySurface> e = occ::handle<Geom_ElementarySurface>::DownCast(S))
     axis = e->Position().Axis();
-  else if (Handle(Geom_SurfaceOfRevolution) r = Handle(Geom_SurfaceOfRevolution)::DownCast(S))
+  else if (occ::handle<Geom_SurfaceOfRevolution> r = occ::handle<Geom_SurfaceOfRevolution>::DownCast(S))
     axis = r->Axis();
   else
-    return Handle(Geom_Surface)();
+    return occ::handle<Geom_Surface>();
   for (const double sign : {1., -1.})
   {
-    Handle(Geom_Surface) T = Handle(Geom_Surface)::DownCast(S->Rotated(axis, sign * phi));
+    occ::handle<Geom_Surface> T = occ::handle<Geom_Surface>::DownCast(S->Rotated(axis, sign * phi));
     if (T->Value(0.3, 0.37).Distance(S->Value(0.3 + phi, 0.37)) < 1e-9
         && T->Value(1.7, 0.37).Distance(S->Value(1.7 + phi, 0.37)) < 1e-9)
       return T;
   }
-  return Handle(Geom_Surface)();
+  return occ::handle<Geom_Surface>();
 }
 
 // One edge of a re-seated face, in its wire orientation.
 struct Use
 {
   TopoDS_Edge          edge;
-  Handle(Geom2d_Curve) pc; // on the turned surface
+  occ::handle<Geom2d_Curve> pc; // on the turned surface
   double               f = 0, l = 0;
 
   gp_Pnt2d Start() const { return pc->Value(edge.Orientation() == TopAbs_REVERSED ? l : f); }
@@ -1819,19 +1820,19 @@ struct Use
   gp_Pnt2d End() const { return pc->Value(edge.Orientation() == TopAbs_REVERSED ? f : l); }
 };
 
-bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii, Reseated& out)
+bool reseat(const TopoDS_Shape& input, const NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>& radii, Reseated& out)
 {
-  TopTools_IndexedMapOfShape selectedVertices;
-  for (TopTools_DataMapOfShapeReal::Iterator it(radii); it.More(); it.Next())
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> selectedVertices;
+  for (NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>::Iterator it(radii); it.More(); it.Next())
     TopExp::MapShapes(it.Key(), TopAbs_VERTEX, selectedVertices);
   // the faces to re-seat and the parameter of their new seam
   std::vector<std::pair<TopoDS_Face, double>> todo;
-  TopTools_IndexedMapOfShape                  faces;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher>                  faces;
   TopExp::MapShapes(input, TopAbs_FACE, faces);
   for (int i = 1; i <= faces.Extent(); ++i)
   {
     const TopoDS_Face          F = TopoDS::Face(faces(i));
-    const Handle(Geom_Surface) S = BRep_Tool::Surface(F);
+    const occ::handle<Geom_Surface> S = BRep_Tool::Surface(F);
     if (S.IsNull() || !S->IsUPeriodic())
       continue;
     bool touched = false;
@@ -1856,7 +1857,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
       if (!radii.IsBound(ex.Current()))
         continue;
       double               f, l;
-      Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(TopoDS::Edge(ex.Current()), F, f, l);
+      occ::handle<Geom2d_Curve> pc = BRep_Tool::CurveOnSurface(TopoDS::Edge(ex.Current()), F, f, l);
       if (pc.IsNull())
         continue;
       for (int k = 0; k < 64; ++k)
@@ -1890,7 +1891,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
     return false;
   // 1. split each face along its new seam line
   BRepAlgoAPI_Splitter     split;
-  TopTools_ListOfShape     args, tools;
+  NCollection_List<TopoDS_Shape>     args, tools;
   std::vector<TopoDS_Edge> rulings;
   args.Append(input);
   for (auto& item : todo)
@@ -1903,7 +1904,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
     double       u = phi + P * std::floor((umin - phi) / P);
     if (u < umin)
       u += P;
-    Handle(Geom2d_Curve) line = new Geom2d_Line(gp_Pnt2d(u, 0.), gp_Dir2d(0., 1.));
+    occ::handle<Geom2d_Curve> line = new Geom2d_Line(gp_Pnt2d(u, 0.), gp_Dir2d(0., 1.));
     TopoDS_Edge          e    = BRepBuilderAPI_MakeEdge(line, BRep_Tool::Surface(F), vmin, vmax).Edge();
     BRepLib::BuildCurves3d(e);
     rulings.push_back(e);
@@ -1915,43 +1916,43 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
   if (!split.IsDone() || split.HasErrors())
     return false;
   // 2. a copy: re-binding pcurves must not touch the input's edges
-  BRepBuilderAPI_Copy       copy(split.Shape(), Standard_True, Standard_False);
-  TopTools_ListOfShape      copied;
+  BRepBuilderAPI_Copy       copy(split.Shape(), true, false);
+  NCollection_List<TopoDS_Shape>      copied;
   copied.Append(split.Shape());
-  Handle(BRepTools_History) hc = new BRepTools_History(copied, copy);
+  occ::handle<BRepTools_History> hc = new BRepTools_History(copied, copy);
   auto copyOf = [&](const TopoDS_Shape& s) { // (Copy::Modified throws for a foreign shape)
-    const TopTools_ListOfShape& l = hc->Modified(s);
+    const NCollection_List<TopoDS_Shape>& l = hc->Modified(s);
     return l.IsEmpty() ? s : l.First();
   };
   auto image = [&](const TopoDS_Shape& s) { // input -> split -> copy
-    TopTools_ListOfShape l;
+    NCollection_List<TopoDS_Shape> l;
     if (split.IsDeleted(s))
       return l;
-    TopTools_ListOfShape pieces = split.Modified(s);
+    NCollection_List<TopoDS_Shape> pieces = split.Modified(s);
     if (pieces.IsEmpty())
       pieces.Append(s);
-    for (TopTools_ListOfShape::Iterator it(pieces); it.More(); it.Next())
+    for (NCollection_List<TopoDS_Shape>::Iterator it(pieces); it.More(); it.Next())
       l.Append(copyOf(it.Value()));
     return l;
   };
-  Handle(BRepTools_ReShape) rs = new BRepTools_ReShape();
+  occ::handle<BRepTools_ReShape> rs = new BRepTools_ReShape();
   BRep_Builder              bb;
-  TopTools_MapOfShape       seamVertices; // the old seams' vertices, in the copy
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher>       seamVertices; // the old seams' vertices, in the copy
   for (std::size_t t = 0; t < todo.size(); ++t)
   {
     const TopoDS_Face&         F   = todo[t].first;
     const double               phi = todo[t].second;
-    const Handle(Geom_Surface) S   = BRep_Tool::Surface(F);
-    const Handle(Geom_Surface) S2  = turned(S, phi);
+    const occ::handle<Geom_Surface> S   = BRep_Tool::Surface(F);
+    const occ::handle<Geom_Surface> S2  = turned(S, phi);
     if (S2.IsNull())
       return false;
     const double        P = S->UPeriod();
-    TopTools_MapOfShape oldSeams, newSeams;
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> oldSeams, newSeams;
     for (TopExp_Explorer ex(F, TopAbs_EDGE); ex.More(); ex.Next())
       if (BRep_Tool::IsClosed(TopoDS::Edge(ex.Current()), F))
       {
-        const TopTools_ListOfShape l = image(ex.Current());
-        for (TopTools_ListOfShape::Iterator it(l); it.More(); it.Next())
+        const NCollection_List<TopoDS_Shape> l = image(ex.Current());
+        for (NCollection_List<TopoDS_Shape>::Iterator it(l); it.More(); it.Next())
         {
           oldSeams.Add(it.Value());
           for (TopExp_Explorer vx(it.Value(), TopAbs_VERTEX); vx.More(); vx.Next())
@@ -1959,17 +1960,17 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
         }
       }
     {
-      const TopTools_ListOfShape l = split.Modified(rulings[t]);
-      for (TopTools_ListOfShape::Iterator it(l); it.More(); it.Next())
+      const NCollection_List<TopoDS_Shape> l = split.Modified(rulings[t]);
+      for (NCollection_List<TopoDS_Shape>::Iterator it(l); it.More(); it.Next())
         newSeams.Add(copyOf(it.Value()));
     }
-    const TopTools_ListOfShape pieces = image(F);
+    const NCollection_List<TopoDS_Shape> pieces = image(F);
     if (pieces.Extent() < 2)
       return false;
     // an old seam piece becomes interior only where the pieces meet across it (it is used
     // twice); used once, it is a boundary that merely lay on the old seam line
     NCollection_DataMap<TopoDS_Shape, int, TopTools_ShapeMapHasher> seamUses;
-    for (TopTools_ListOfShape::Iterator pit(pieces); pit.More(); pit.Next())
+    for (NCollection_List<TopoDS_Shape>::Iterator pit(pieces); pit.More(); pit.Next())
       for (TopExp_Explorer ex(pit.Value(), TopAbs_EDGE); ex.More(); ex.Next())
         if (oldSeams.Contains(ex.Current()))
         {
@@ -1979,8 +1980,8 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
           seamUses(key) += 1;
         }
     std::vector<Use>                                                                  uses;
-    NCollection_DataMap<TopoDS_Shape, Handle(Geom2d_Curve), TopTools_ShapeMapHasher> seamF, seamR;
-    for (TopTools_ListOfShape::Iterator pit(pieces); pit.More(); pit.Next())
+    NCollection_DataMap<TopoDS_Shape, occ::handle<Geom2d_Curve>, TopTools_ShapeMapHasher> seamF, seamR;
+    for (NCollection_List<TopoDS_Shape>::Iterator pit(pieces); pit.More(); pit.Next())
     {
       const TopoDS_Face p = TopoDS::Face(pit.Value().Oriented(TopAbs_FORWARD));
       double            umin, umax, vmin, vmax;
@@ -1995,7 +1996,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
           continue;
         Use use;
         use.edge                = e;
-        Handle(Geom2d_Curve) pc = BRep_Tool::CurveOnSurface(e, p, use.f, use.l);
+        occ::handle<Geom2d_Curve> pc = BRep_Tool::CurveOnSurface(e, p, use.f, use.l);
         if (pc.IsNull())
           return false;
         double shift = -phi;
@@ -2003,7 +2004,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
           shift += (side < P / 2 ? 0. : P) - P * std::round((pc->Value(use.f).X() - phi) / P);
         else
           shift -= P * std::floor((pc->Value((use.f + use.l) / 2).X() - phi) / P);
-        use.pc = Handle(Geom2d_Curve)::DownCast(pc->Translated(gp_Vec2d(shift, 0.)));
+        use.pc = occ::handle<Geom2d_Curve>::DownCast(pc->Translated(gp_Vec2d(shift, 0.)));
         if (newSeams.Contains(e))
           (e.Orientation() == TopAbs_REVERSED ? seamR : seamF).Bind(e.Oriented(TopAbs_FORWARD), use.pc);
         uses.push_back(use);
@@ -2061,7 +2062,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
         }
         cur = next;
       }
-      w.Closed(Standard_True);
+      w.Closed(true);
       bb.Add(F2, w);
     }
     if (!BRepCheck_Analyzer(F2).IsValid())
@@ -2072,7 +2073,7 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
       return false;
     }
     bool first = true;
-    for (TopTools_ListOfShape::Iterator pit(pieces); pit.More(); pit.Next())
+    for (NCollection_List<TopoDS_Shape>::Iterator pit(pieces); pit.More(); pit.Next())
     {
       if (first)
         rs->Replace(pit.Value(), F2.Oriented(pit.Value().Orientation()));
@@ -2085,9 +2086,9 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
   // free boundary and crosses one, which the standard algorithm handles badly for small
   // radii): merge the edges through them, and only through them.
   const TopoDS_Shape           reshaped = rs->Apply(copy.Shape());
-  ShapeUpgrade_UnifySameDomain usd(reshaped, Standard_True, Standard_False, Standard_False);
+  ShapeUpgrade_UnifySameDomain usd(reshaped, true, false, false);
   {
-    TopTools_IndexedMapOfShape verts;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> verts;
     TopExp::MapShapes(reshaped, TopAbs_VERTEX, verts);
     for (int i = 1; i <= verts.Extent(); ++i)
       if (!seamVertices.Contains(verts(i)))
@@ -2095,56 +2096,56 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
   }
   usd.Build();
   out.shape                     = usd.Shape();
-  Handle(BRepTools_History) hu = usd.History();
+  occ::handle<BRepTools_History> hu = usd.History();
   if (!BRepCheck_Analyzer(out.shape).IsValid())
     return false;
   // The history, sub-shape by sub-shape: split, copy, replacement, edge merging.  (Chained Merge calls
   // drop the copy of every shape the splitter left alone.)
-  TopTools_IndexedMapOfShape outs;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> outs;
   for (const TopAbs_ShapeEnum t : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX})
     TopExp::MapShapes(out.shape, t, outs);
   auto through = [&](const TopoDS_Shape& s) {
-    TopTools_ListOfShape result;
+    NCollection_List<TopoDS_Shape> result;
     if (split.IsDeleted(s))
       return result;
-    TopTools_ListOfShape pieces = split.Modified(s);
+    NCollection_List<TopoDS_Shape> pieces = split.Modified(s);
     if (pieces.IsEmpty())
       pieces.Append(s);
-    TopTools_MapOfShape seen;
-    for (TopTools_ListOfShape::Iterator it(pieces); it.More(); it.Next())
+    NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> seen;
+    for (NCollection_List<TopoDS_Shape>::Iterator it(pieces); it.More(); it.Next())
     {
       const TopoDS_Shape z = rs->Value(copyOf(it.Value()));
       if (z.IsNull() || hu->IsRemoved(z))
         continue;
-      TopTools_ListOfShape merged = hu->Modified(z);
+      NCollection_List<TopoDS_Shape> merged = hu->Modified(z);
       if (merged.IsEmpty())
         merged.Append(z);
-      for (TopTools_ListOfShape::Iterator m(merged); m.More(); m.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator m(merged); m.More(); m.Next())
         if (outs.Contains(m.Value()) && seen.Add(m.Value()))
           result.Append(m.Value());
     }
     return result;
   };
-  TopTools_IndexedMapOfShape inputs;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> inputs;
   for (const TopAbs_ShapeEnum t : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX})
     TopExp::MapShapes(input, t, inputs);
   out.history = new BRepTools_History();
   for (int i = 1; i <= inputs.Extent(); ++i)
   {
-    const TopTools_ListOfShape images = through(inputs(i));
+    const NCollection_List<TopoDS_Shape> images = through(inputs(i));
     if (images.IsEmpty())
       out.history->Remove(inputs(i));
     else if (!(images.Extent() == 1 && images.First().IsSame(inputs(i))))
-      for (TopTools_ListOfShape::Iterator it(images); it.More(); it.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator it(images); it.More(); it.Next())
         out.history->AddModified(inputs(i), it.Value());
   }
   out.radii.Clear();
-  for (TopTools_DataMapOfShapeReal::Iterator it(radii); it.More(); it.Next())
+  for (NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>::Iterator it(radii); it.More(); it.Next())
   {
-    const TopTools_ListOfShape images = through(it.Key());
+    const NCollection_List<TopoDS_Shape> images = through(it.Key());
     if (images.IsEmpty())
       return false;
-    for (TopTools_ListOfShape::Iterator e(images); e.More(); e.Next())
+    for (NCollection_List<TopoDS_Shape>::Iterator e(images); e.More(); e.Next())
       out.radii.Bind(e.Value(), it.Value());
   }
   return true;
@@ -2153,19 +2154,19 @@ bool reseat(const TopoDS_Shape& input, const TopTools_DataMapOfShapeReal& radii,
 
 // input -> h1 -> h2, for the faces, edges and vertices of `input`.  (BRepTools_History::Merge
 // does not carry a shape generated, in h2, from a modified image of an input shape.)
-static Handle(BRepTools_History) compose(const TopoDS_Shape&              input,
-                                         const Handle(BRepTools_History)& h1,
-                                         const Handle(BRepTools_History)& h2,
+static occ::handle<BRepTools_History> compose(const TopoDS_Shape&              input,
+                                         const occ::handle<BRepTools_History>& h1,
+                                         const occ::handle<BRepTools_History>& h2,
                                          const TopoDS_Shape&              result)
 {
-  TopTools_IndexedMapOfShape inputs, outputs;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> inputs, outputs;
   for (const TopAbs_ShapeEnum t : {TopAbs_FACE, TopAbs_EDGE, TopAbs_VERTEX})
   {
     TopExp::MapShapes(input, t, inputs);
     TopExp::MapShapes(result, t, outputs);
   }
-  auto images = [](const Handle(BRepTools_History)& h, const TopoDS_Shape& s) {
-    TopTools_ListOfShape l;
+  auto images = [](const occ::handle<BRepTools_History>& h, const TopoDS_Shape& s) {
+    NCollection_List<TopoDS_Shape> l;
     if (h->IsRemoved(s))
       return l;
     l = h->Modified(s);
@@ -2173,40 +2174,40 @@ static Handle(BRepTools_History) compose(const TopoDS_Shape&              input,
       l.Append(s);
     return l;
   };
-  Handle(BRepTools_History) out = new BRepTools_History();
+  occ::handle<BRepTools_History> out = new BRepTools_History();
   for (int i = 1; i <= inputs.Extent(); ++i)
   {
     const TopoDS_Shape&  s = inputs(i);
-    TopTools_ListOfShape modified, generated;
-    const TopTools_ListOfShape mids = images(h1, s);
-    for (TopTools_ListOfShape::Iterator m(mids); m.More(); m.Next())
+    NCollection_List<TopoDS_Shape> modified, generated;
+    const NCollection_List<TopoDS_Shape> mids = images(h1, s);
+    for (NCollection_List<TopoDS_Shape>::Iterator m(mids); m.More(); m.Next())
     {
-      const TopTools_ListOfShape fin = images(h2, m.Value());
-      for (TopTools_ListOfShape::Iterator f(fin); f.More(); f.Next())
+      const NCollection_List<TopoDS_Shape> fin = images(h2, m.Value());
+      for (NCollection_List<TopoDS_Shape>::Iterator f(fin); f.More(); f.Next())
         if (outputs.Contains(f.Value()))
           modified.Append(f.Value());
-      for (TopTools_ListOfShape::Iterator g(h2->Generated(m.Value())); g.More(); g.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator g(h2->Generated(m.Value())); g.More(); g.Next())
         if (outputs.Contains(g.Value()))
           generated.Append(g.Value());
     }
     if (modified.IsEmpty())
       out->Remove(s);
     else if (!(modified.Extent() == 1 && modified.First().IsSame(s)))
-      for (TopTools_ListOfShape::Iterator f(modified); f.More(); f.Next())
+      for (NCollection_List<TopoDS_Shape>::Iterator f(modified); f.More(); f.Next())
         out->AddModified(s, f.Value());
-    for (TopTools_ListOfShape::Iterator g(generated); g.More(); g.Next())
+    for (NCollection_List<TopoDS_Shape>::Iterator g(generated); g.More(); g.Next())
       out->AddGenerated(s, g.Value());
   }
   return out;
 }
 
 // One attempt with a given pinch law: periodic supports re-seated first, then the shape as it is.
-static Standard_Boolean attempt(const TopoDS_Shape&                                 theShape,
-                                const TopTools_DataMapOfShapeReal&                  theRadii,
+static bool attempt(const TopoDS_Shape&                                 theShape,
+                                const NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>&                  theRadii,
                                 TopoDS_Shape&                                       theResult,
-                                Handle(BRepTools_History)&                          theHistory,
-                                NCollection_Vector<BRepFilletAPI_YPatch::Junction>& theReport,
-                                const Standard_Boolean                              thePinch,
+                                occ::handle<BRepTools_History>&                          theHistory,
+                                NCollection_DynamicArray<BRepFilletAPI_YPatch::Junction>& theReport,
+                                const bool                              thePinch,
                                 const int                                           thePinchDir)
 {
   try
@@ -2215,8 +2216,8 @@ static Standard_Boolean attempt(const TopoDS_Shape&                             
     if (!BRepFilletAPI_YPatch::Detect(theShape, theRadii).IsEmpty() && reseat(theShape, theRadii, r))
     {
       TopoDS_Shape                                       result;
-      Handle(BRepTools_History)                          h;
-      NCollection_Vector<BRepFilletAPI_YPatch::Junction> report;
+      occ::handle<BRepTools_History>                          h;
+      NCollection_DynamicArray<BRepFilletAPI_YPatch::Junction> report;
 #ifdef YPATCH_TRACE
       std::printf("YPatch: periodic supports re-seated\n");
 #endif
@@ -2225,29 +2226,29 @@ static Standard_Boolean attempt(const TopoDS_Shape&                             
         theResult  = result;
         theHistory = compose(theShape, r.history, h, result);
         theReport  = report;
-        return Standard_True;
+        return true;
       }
     }
   }
   catch (const Standard_Failure& ex)
   {
 #ifdef YPATCH_TRACE
-    std::printf("YPatch: re-seat: %s\n", ex.GetMessageString());
+    std::printf("YPatch: re-seat: %s\n", ex.what());
 #endif
     (void)ex;
   }
   return performOn(theShape, theRadii, theResult, theHistory, theReport, thePinch, thePinchDir);
 }
 
-Standard_Boolean BRepFilletAPI_YPatch::Perform(const TopoDS_Shape&               theShape,
-                                               const TopTools_DataMapOfShapeReal& theRadii,
+bool BRepFilletAPI_YPatch::Perform(const TopoDS_Shape&               theShape,
+                                               const NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher>& theRadii,
                                                TopoDS_Shape&                      theResult,
-                                               Handle(BRepTools_History)&         theHistory,
-                                               NCollection_Vector<Junction>&      theReport,
-                                               const Standard_Boolean             thePinch)
+                                               occ::handle<BRepTools_History>&         theHistory,
+                                               NCollection_DynamicArray<Junction>&      theReport,
+                                               const bool             thePinch)
 {
   if (!thePinch)
-    return attempt(theShape, theRadii, theResult, theHistory, theReport, Standard_False, 0);
+    return attempt(theShape, theRadii, theResult, theHistory, theReport, false, 0);
   // The pinch: the convex band G1 at P*'s section first (Plasticity's layout); where the cusp is too
   // narrow for that law (r = 1 on a flush post, a curved side) or the crease it leaves on the other
   // side is unacceptable (an inclined common face measured 90 degrees), the balanced law.
@@ -2255,9 +2256,9 @@ Standard_Boolean BRepFilletAPI_YPatch::Perform(const TopoDS_Shape&              
   for (const int dir : {0, 1})
   {
     TopoDS_Shape                 result;
-    Handle(BRepTools_History)    history;
-    NCollection_Vector<Junction> report;
-    if (!attempt(theShape, theRadii, result, history, report, Standard_True, dir))
+    occ::handle<BRepTools_History>    history;
+    NCollection_DynamicArray<Junction> report;
+    if (!attempt(theShape, theRadii, result, history, report, true, dir))
       continue;
     bool creased = false;
     for (const Junction& j : report)
@@ -2271,7 +2272,7 @@ Standard_Boolean BRepFilletAPI_YPatch::Perform(const TopoDS_Shape&              
     theResult  = result;
     theHistory = history;
     theReport  = report;
-    return Standard_True;
+    return true;
   }
-  return Standard_False;
+  return false;
 }

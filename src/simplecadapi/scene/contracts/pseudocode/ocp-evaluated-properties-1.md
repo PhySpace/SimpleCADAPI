@@ -2,7 +2,7 @@
 
 This normative Phase A target defines the evaluated sidecar that the Phase B
 Scene compiler must produce. The repository does not yet contain that compiler.
-The named OCP calls exist in cadquery-ocp 7.9.3.1; SDK-derived selector and frame
+The named OCP calls use the SDK binding of OCCT 8.0.2. SDK-derived selector and frame
 algorithms name their concrete Python symbols.
 The existing serializer resolver accepts a score tie and the Product edge-frame
 helper falls back to +X for missing endpoints. Those helpers are not the Scene

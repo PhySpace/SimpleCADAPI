@@ -1,9 +1,22 @@
 """loft, sweep, twisted / helical / multi-section sweeps, taper and extrude-until against the reference SDK."""
 
+import math
+
 import pytest
 from ops_features_support import compare, parameter_names
 
 import simplecadapi._cpp as scad
+
+
+@pytest.mark.parametrize("angle", [0.0, 0.1, -17.8, 360.0, -405.0, 720.0])
+def test_twist_preserves_section_area_and_places_the_end_cap(angle):
+    profile = scad.make_rectangle_rface(4.0, 2.0, center=(3.0, 0.0, 0.0))
+    solid = scad.twisted_sweep_rsolid(profile, 10.0, angle)
+    assert solid.get_volume() == pytest.approx(profile.get_area() * 10, rel=1e-7)
+    end, = [face for face in solid.faces() if face.get_center().z > 9.999]
+    c = end.get_center()
+    a = math.radians(angle)
+    assert (c.x, c.y, c.z) == pytest.approx((3 * math.cos(a), 3 * math.sin(a), 10.0), abs=1e-7)
 
 
 def test_loft_with_tags_and_policies():

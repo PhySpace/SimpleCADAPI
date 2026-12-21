@@ -4113,13 +4113,21 @@ def _execute_graph(
                             ctx.fail(
                                 f"Graph node '{node.node_id}' ({op_name}) settings must be an object"
                             )
+                        # The recorder stores the plate defaults for both strategies.
+                        # GraphPatch owns its fit and rejects explicit plate settings.
+                        graph_patch = params.get("strategy_graph_patch", False)
+                        if not isinstance(graph_patch, bool):
+                            ctx.fail(f"Graph node '{node.node_id}' strategy_graph_patch must be a boolean")
+                        settings = ops.SurfaceFillingSettings(**settings_payload)
+                        if graph_patch and settings.as_dict() != ops.SurfaceFillingSettings().as_dict():
+                            ctx.fail(f"Graph node '{node.node_id}' GraphPatch cannot use custom filling settings")
                         result = ops.make_surface_patch_rface(
                             cast(Sequence[ops.SurfaceBoundary], boundaries),
                             points=cast(Sequence[Sequence[float]], params["points"]),
-                            settings=ops.SurfaceFillingSettings(**settings_payload),
+                            settings=None if graph_patch else settings,
                             holes=cast(Sequence[Wire], holes),
                             tag_prefix=cast(Optional[str], params.get("tag_prefix")),
-                            strategy_graph_patch=bool(params.get("strategy_graph_patch", False)),
+                            strategy_graph_patch=graph_patch,
                         )
                         _store_outputs(node, result)
                         continue

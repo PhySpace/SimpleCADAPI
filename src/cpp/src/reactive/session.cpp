@@ -1,3 +1,6 @@
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/reactive/session.hpp"
 #include "scad/reactive/tag_view.hpp"
 
@@ -10,7 +13,6 @@
 #include <unordered_set>
 
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include "internal.hpp"
 #include "scad/core/coordinate_system.hpp"
@@ -192,7 +194,7 @@ void index_entities(RefIndex& index, const Shape& root, const std::set<std::pair
     const auto first = wanted.lower_bound({kind, {}});
     if (first == wanted.end() || first->first != kind)
       continue;
-    TopTools_IndexedMapOfShape map;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
     TopExp::MapShapes(root.wrapped(), topabs(kind), map);
     for (int i = 1; i <= map.Extent(); ++i) {
       const std::pair<Kind, std::string> key{kind, kernel_id_of(map(i))};
@@ -482,7 +484,7 @@ TopoDelta resolve_recorded_delta(const TopoDelta& raw, const std::string& graph_
 
 void attach_topology(const Shape& root, const std::string& graph_id, const std::string& node_id, int slot) {
   for (const Kind kind : {Kind::Vertex, Kind::Edge, Kind::Wire, Kind::Face, Kind::Shell, Kind::Solid, Kind::Compound}) {
-    TopTools_IndexedMapOfShape map;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
     TopExp::MapShapes(root.wrapped(), topabs(kind), map);
     for (int i = 1; i <= map.Extent(); ++i) {
       const Shape sub = root.sub(map(i));
@@ -645,7 +647,7 @@ std::optional<Shape> Session::selection_source_for(const Shape& shape) {
     if (std::any_of(seen.begin(), seen.end(), [&](const Shape& s) { return s.same_entity(source); }))
       continue;
     seen.push_back(source);
-    TopTools_IndexedMapOfShape map;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
     TopExp::MapShapes(source.wrapped(), wanted, map);
     if (map.Contains(shape.wrapped()) && active_node_for(source))
       return source;
@@ -1081,7 +1083,7 @@ Shape Session::current(const Shape& shape) const {
     }
     const Shape& root = output(ref->node_id, ref->output_slot);
     const auto index = detail::topo_index(ref->topo_id);
-    TopTools_IndexedMapOfShape map;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
     TopExp::MapShapes(root.wrapped(), topabs(ref->kind), map);
     if (index && static_cast<int>(*index) < map.Extent())
       return root.sub(map(static_cast<int>(*index) + 1));

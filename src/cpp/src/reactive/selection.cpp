@@ -2,11 +2,13 @@
 // node of its own, so that what depends on the pick recomputes when its
 // source does.  The node records where the pick was (index among the source's
 // sub-shapes of that kind, centre, box) and re-finds it in the rebuilt source.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <cmath>
 #include <limits>
 
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include "internal.hpp"
 #include "scad/core/error.hpp"
@@ -207,7 +209,7 @@ std::optional<std::size_t> topo_index(std::string_view topo_id) {
 }
 
 std::optional<std::pair<std::int64_t, std::int64_t>> index_in_source(const Shape& source, const Shape& picked) {
-  TopTools_IndexedMapOfShape map;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
   TopExp::MapShapes(source.wrapped(), topabs(picked.kind()), map);
   const int found = map.FindIndex(picked.wrapped());
   if (found <= 0)
@@ -223,7 +225,7 @@ Shape resolve_geo_selector(const Shape& source, const Value& selector,
   if (kind_value == nullptr || !kind_value->is_string())
     throw ValueError("geometric selector has no kind");
   const Kind kind = kind_from_name(kind_value->as_string());
-  TopTools_IndexedMapOfShape map;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> map;
   TopExp::MapShapes(source.wrapped(), topabs(kind), map);
   if (map.Extent() == 0) {
     throw ValueError("the rebuilt source has no " + std::string(kind_name(kind)) + " left to select");

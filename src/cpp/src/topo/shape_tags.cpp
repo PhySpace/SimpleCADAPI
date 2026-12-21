@@ -11,9 +11,11 @@
 // entity, and its faces, wires, edges and vertices see the tag through their
 // ancestors.  While a root holds no downward binding at all, inheritance is not even
 // looked up.
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListIteratorOfListOfShape.hxx>
 
 #include <algorithm>
 #include <atomic>
@@ -67,7 +69,7 @@ std::vector<std::shared_ptr<Entity>> direct_parents(Registry& registry, const En
     const int index = map.FindIndex(entity.shape);
     if (index == 0)
       return found;
-    for (TopTools_ListIteratorOfListOfShape it(map.FindFromIndex(index)); it.More(); it.Next()) {
+    for (NCollection_List<TopoDS_Shape>::Iterator it(map.FindFromIndex(index)); it.More(); it.Next()) {
       add(registry.acquire(parent_kind, it.Value()));
       ++found;
     }
@@ -732,7 +734,7 @@ Shape Shape::clone_view() const {
   static constexpr Kind kinds[] = {Kind::Vertex, Kind::Edge,  Kind::Wire,    Kind::Face,
                                    Kind::Shell,  Kind::Solid, Kind::Compound};
   for (const Kind kind : kinds) {
-    TopTools_IndexedMapOfShape members;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> members;
     TopExp::MapShapes(shape_, to_topabs(kind), members);
     for (int i = 1; i <= members.Extent(); ++i) {
       const TopoDS_Shape& member = members(i);

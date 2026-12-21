@@ -8,7 +8,6 @@
 #include <BRep_Tool.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <ShapeAnalysis_Surface.hxx>
-#include <Standard_Failure.hxx>
 #include <TopAbs_Orientation.hxx>
 #include <TopExp.hxx>
 #include <TopoDS.hxx>
@@ -99,8 +98,6 @@ std::optional<ClosestApproach> closest_approach(const TopoDS_Shape& a, const Top
     return ClosestApproach{tool.Value(), vec_of(tool.PointOnShape1(1)), vec_of(tool.PointOnShape2(1))};
   } catch (const std::exception&) {
     return std::nullopt;
-  } catch (const Standard_Failure&) {
-    return std::nullopt;
   }
 }
 
@@ -117,8 +114,6 @@ std::optional<std::pair<Vec3, Vec3>> edge_endpoints(const TopoDS_Shape& edge) {
     return std::make_pair(points[0], points[1]);
   } catch (const std::exception&) {
     return std::nullopt;
-  } catch (const Standard_Failure&) {
-    return std::nullopt;
   }
 }
 
@@ -133,8 +128,6 @@ std::vector<Vec3> sample_edge_polyline(const TopoDS_Edge& edge, int samples) {
       points.push_back(vec_of(curve.Value(first + (last - first) * i / (count - 1))));
     return points;
   } catch (const std::exception&) {
-    return {};
-  } catch (const Standard_Failure&) {
     return {};
   }
 }
@@ -176,8 +169,6 @@ std::optional<double> face_extent_from_edge(const TopoDS_Shape& face, const Topo
     return best;
   } catch (const std::exception&) {
     return std::nullopt;
-  } catch (const Standard_Failure&) {
-    return std::nullopt;
   }
 }
 
@@ -190,8 +181,6 @@ std::optional<double> dihedral_angle_along_edge(const TopoDS_Face& a, const Topo
     const double dot = std::clamp(na->dot(*nb), -1.0, 1.0);
     return 180.0 - std::acos(dot) * kDegrees;
   } catch (const std::exception&) {
-    return std::nullopt;
-  } catch (const Standard_Failure&) {
     return std::nullopt;
   }
 }
@@ -209,8 +198,6 @@ std::optional<bool> edge_is_concave(const TopoDS_Solid& solid, const TopoDS_Face
       return std::nullopt;
     return inside(solid, offset_point(middle, bisector, 1e-3 / length));
   } catch (const std::exception&) {
-    return std::nullopt;
-  } catch (const Standard_Failure&) {
     return std::nullopt;
   }
 }
@@ -235,8 +222,6 @@ std::optional<bool> edge_is_concave_side_probe(const TopoDS_Solid& solid, const 
     }
     return false;
   } catch (const std::exception&) {
-    return std::nullopt;
-  } catch (const Standard_Failure&) {
     return std::nullopt;
   }
 }
@@ -269,8 +254,6 @@ bool edges_tangent_at_shared_vertex(const TopoDS_Edge& a, const TopoDS_Edge& b) 
     // Aligned or anti-aligned (a reversed chain): one smooth curve through the shared vertex.
     return angle <= 1.0 || angle >= 179.0;
   } catch (const std::exception&) {
-    return false;
-  } catch (const Standard_Failure&) {
     return false;
   }
 }

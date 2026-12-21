@@ -1,6 +1,7 @@
 // set_surface_poles_rface, move_surface_poles_rface, set_surface_weights_rface, insert_surface_knot_rface,
 // elevate_surface_degree_rface: edits of a face's B-spline surface that keep its parametrisation, so the face keeps
 // its trimming loops in (u, v).
+#include <NCollection_Array1.hxx>
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -28,7 +29,8 @@ std::string grid_text(int rows, int columns) {
   return std::to_string(rows) + " x " + std::to_string(columns);
 }
 
-int existing_multiplicity(const TColStd_Array1OfReal& knots, const TColStd_Array1OfInteger& mults, double parameter) {
+int existing_multiplicity(const NCollection_Array1<double>& knots, const NCollection_Array1<int>& mults,
+                          double parameter) {
   for (int i = knots.Lower(); i <= knots.Upper(); ++i)
     if (std::abs(knots(i) - parameter) <= 1e-9 * std::max(1.0, std::abs(parameter)))
       return mults(i);
@@ -138,9 +140,9 @@ Face insert_surface_knot_rface(const Face& face, const std::string& direction, d
       throw ValueError("multiplicity must be at least 1 and the knot's total multiplicity at most the " + direction +
                        " degree (" + std::to_string(degree) + ")");
     if (along_u)
-      s.surface->InsertUKnot(parameter, multiplicity, 1e-9, Standard_True);
+      s.surface->InsertUKnot(parameter, multiplicity, 1e-9, true);
     else
-      s.surface->InsertVKnot(parameter, multiplicity, 1e-9, Standard_True);
+      s.surface->InsertVKnot(parameter, multiplicity, 1e-9, true);
     Value params = Value::object();
     params.set("direction", direction);
     params.set("parameter", parameter);

@@ -340,9 +340,11 @@ jobs:
         run: |
           .venv/bin/python -m pytest test tests -q
           .venv/bin/python -m pytest src/cpp/tests/python -q
-          # Last: the verifier bridge needs OCP, which nothing above may find installed.
-          uv pip install --python .venv/bin/python "cadquery-ocp-novtk>=7.9.3.1,<8"
-          .venv/bin/python -m pytest src/cpp/tests/python/test_verify_bridge.py -q
+      - name: Verifier bridge (OCP)
+        if: matrix.python-version != '3.10'
+        run: |
+          uv pip install --python .venv/bin/python "cadquery-ocp-novtk>=8.0.1.1.0,<9"
+          .venv/bin/python -m pytest src/cpp/tests/python/test_verify_bridge.py test/test_wrapped_ocp.py -q
 
   release:
     name: Build the skill and publish the release

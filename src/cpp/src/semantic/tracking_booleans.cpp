@@ -3,8 +3,10 @@
 // A boolean's history is asked of the faces of every input; what a face became
 // (modified, generated edges, deleted) is only reported when it lands in the
 // result, so the filter is a hash lookup into the result, not a search.
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <TopAbs_ShapeEnum.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include "scad/core/error.hpp"
 #include "scad/kernel/booleans.hpp"
@@ -142,7 +144,7 @@ TrackedBooleanResult track_union_history(const std::vector<Solid>& solids, const
     }
 
     // The section edges that survive into the result, each once.
-    TopTools_IndexedMapOfShape seen;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> seen;
     for (const TopoDS_Shape& edge : section_edges) {
       if (!in_result.contains(edge))
         continue;

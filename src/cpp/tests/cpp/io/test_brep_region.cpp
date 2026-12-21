@@ -40,7 +40,7 @@ std::string base64_decode(const std::string& text) {
   return out;
 }
 
-// tests/golden/io_scadbrep_reference.json: artifacts written by the Python SDK on OCP 7.9.3.1.
+// tests/golden/io_scadbrep_reference.json: artifacts written by the Python SDK on OCCT 8.0.2.
 const Value& reference() {
   static const Value value = [] {
     const fs::path file = fs::path(__FILE__).parent_path() / ".." / ".." / "golden" / "io_scadbrep_reference.json";
@@ -86,7 +86,7 @@ TEST_CASE("brep_region: artifacts written by the Python SDK decode (box, cylinde
     CHECK(region.shape.ShapeType() == TopAbs_SOLID);
     CHECK(kernel::volume(region.shape) ==
           doctest::Approx(reference().find(name)->find("volume")->as_double()).epsilon(1e-9));
-    CHECK(region.manifest.find("profile")->as_string().rfind("scadbrep-1-ocp-7.9.3.1-", 0) == 0);
+    CHECK(region.manifest.find("profile")->as_string().rfind("scadbrep-1-ocp-8.0.2-", 0) == 0);
   }
   const DecodedRegion top = decode_artifact(artifact("box_top"), RegionRootKind::Shell);
   CHECK(top.shape.ShapeType() == TopAbs_SHELL);
@@ -104,7 +104,7 @@ TEST_CASE("brep_region: our writer's manifest has the Python manifest's shape") 
   source.byte_length = static_cast<std::size_t>(recorded.find("byte_length")->as_int());
   source.content_hash = recorded.find("content_hash")->as_string();
   source.transferred_root_count = static_cast<int>(recorded.find("transferred_root_count")->as_int());
-  const Bytes ours = make_region_artifact(python.shape, RegionRootKind::Solid, source, {}, "7.9.3.1");
+  const Bytes ours = make_region_artifact(python.shape, RegionRootKind::Solid, source, {}, "8.0.2");
   const DecodedRegion again = decode_artifact(ours);
   // Same document modulo the payload bytes: re-encoding the same shape is deterministic.
   CHECK(canonical_json(again.manifest) == canonical_json(python_manifest));
@@ -159,8 +159,14 @@ TEST_CASE("brep_region: tampering is rejected with a brep_region error") {
 
   rejects(with_manifest(good, [](Value& m) { m.set("extra", 1); }), "unknown manifest key");
   rejects(with_manifest(good, [](Value& m) { m.erase("provenance"); }), "missing key");
-  rejects(with_manifest(good, [](Value& m) { m.set("profile", "scadbrep-1-ocp-7.8.0-bintools-v4-no-mesh"); }),
-          "other OCCT minor");
+  for (const char* version : {"7.9.3", "8.0.1"}) {
+    rejects(with_manifest(good,
+                          [version](Value& m) {
+                            m.set("profile", region_profile(version));
+                            m.find("generator")->set("ocp_version", version);
+                          }),
+            "other OCCT release");
+  }
   rejects(with_manifest(good, [](Value& m) { m.find("shape")->set("volume", 5000.0); }), "descriptor drift");
   rejects(with_manifest(good, [](Value& m) { m.find("shape")->set("face_count", 7); }), "count drift");
   rejects(
@@ -228,7 +234,7 @@ TEST_CASE("brep_region: replay refuses a path through a symbolic link") {
 TEST_CASE("brep_region: copy_step_solid_region reproduces copy_step_region_rpath") {
   const TempDir dir;
   export_step_shapes({BRepPrimAPI_MakeBox(10, 20, 30).Solid()}, dir.path / "target.step");
-  const fs::path out = copy_step_solid_region(dir.path / "target.step", dir.path / "target.scadbrep", "7.9.3.1");
+  const fs::path out = copy_step_solid_region(dir.path / "target.step", dir.path / "target.scadbrep", "8.0.2");
   const Bytes data = read_file(out);
   const RegionFile file = read_artifact(out, sha256_tagged(data), RegionRootKind::Solid);
   CHECK(kernel::volume(file.shape) == doctest::Approx(6000.0));

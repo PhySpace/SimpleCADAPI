@@ -33,7 +33,7 @@ std::string count_text(int count) {
 }
 
 // The multiplicity `parameter` already has as a knot (0 when it is none).
-int existing_multiplicity(const Handle(Geom_BSplineCurve) & curve, double parameter) {
+int existing_multiplicity(const occ::handle<Geom_BSplineCurve>& curve, double parameter) {
   for (int i = 1; i <= curve->NbKnots(); ++i)
     if (std::abs(curve->Knot(i) - parameter) <= 1e-9 * std::max(1.0, std::abs(parameter)))
       return curve->Multiplicity(i);
@@ -111,7 +111,7 @@ Edge insert_curve_knot_redge(const Edge& edge, double parameter, int multiplicit
     if (multiplicity < 1 || multiplicity + existing_multiplicity(c.curve, parameter) > degree)
       throw ValueError("multiplicity must be at least 1 and the knot's total multiplicity at most the degree (" +
                        count_text(degree) + ")");
-    c.curve->InsertKnot(parameter, multiplicity, 1e-9, Standard_True);
+    c.curve->InsertKnot(parameter, multiplicity, 1e-9, true);
     Value params = Value::object();
     params.set("parameter", parameter);
     params.set("multiplicity", multiplicity);

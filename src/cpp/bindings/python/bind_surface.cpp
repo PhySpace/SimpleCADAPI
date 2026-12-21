@@ -4,6 +4,8 @@
 // Every name is also reachable as `simplecadapi._cpp.surface.<name>` (the same object), as in
 // the Python package.  This is also where the units hook of the surface area is wired to the
 // reactive area's dimension inference.
+#include <NCollection_HArray1.hxx>
+#include <gp_Pnt.hxx>
 #include "bindings.hpp"
 #include "scad/ops/geometry/wires.hpp"
 
@@ -20,7 +22,6 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GeomAPI_Interpolate.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Vertex.hxx>
@@ -98,7 +99,8 @@ void bind_surface_testing(py::module_& m) {
   t.def(
       "spline",
       [pnt](const std::vector<Vec3>& points, double tolerance) {
-        Handle(TColgp_HArray1OfPnt) array = new TColgp_HArray1OfPnt(1, static_cast<int>(points.size()));
+        occ::handle<NCollection_HArray1<gp_Pnt>> array =
+            new NCollection_HArray1<gp_Pnt>(1, static_cast<int>(points.size()));
         for (std::size_t i = 0; i < points.size(); ++i)
           array->SetValue(static_cast<int>(i) + 1, pnt(points[i]));
         GeomAPI_Interpolate interpolation(array, false, tolerance);

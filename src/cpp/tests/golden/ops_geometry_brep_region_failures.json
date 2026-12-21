@@ -70,6 +70,6 @@
     "operation": "brep_region",
     "possible_causes": [],
     "technical_details": null,
-    "what_happened": "BREP region snapshot SHA-256 mismatch: expected sha256:0000000000000000000000000000000000000000000000000000000000000000, got sha256:cb1bb097fe16a4fcf3e41b5d9d841eda4d6003b7a8c30d16c4edb3890c1354f2"
+    "what_happened": "BREP region snapshot SHA-256 mismatch: expected sha256:0000000000000000000000000000000000000000000000000000000000000000, got sha256:0e52302dbb7287beadeff4702f25394416a5591d6fbc836966c08f70061716e2"
   }
 }

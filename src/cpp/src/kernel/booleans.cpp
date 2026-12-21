@@ -1,3 +1,7 @@
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_List.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/kernel/booleans.hpp"
 
 #include <BOPAlgo_GlueEnum.hxx>
@@ -6,8 +10,6 @@
 #include <BRepCheck_Analyzer.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <Standard_Failure.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_ListOfShape.hxx>
 
 #include "scad/core/error.hpp"
 #include "scad/kernel/membership.hpp"
@@ -29,14 +31,14 @@ BOPAlgo_Operation bop_of(BooleanOp op) noexcept {
   return BOPAlgo_UNKNOWN;
 }
 
-TopTools_ListOfShape list_of(const TopoDS_Shape& shape) {
-  TopTools_ListOfShape out;
+NCollection_List<TopoDS_Shape> list_of(const TopoDS_Shape& shape) {
+  NCollection_List<TopoDS_Shape> out;
   out.Append(shape);
   return out;
 }
 
-TopTools_ListOfShape list_of(const std::vector<TopoDS_Shape>& shapes) {
-  TopTools_ListOfShape out;
+NCollection_List<TopoDS_Shape> list_of(const std::vector<TopoDS_Shape>& shapes) {
+  NCollection_List<TopoDS_Shape> out;
   for (const TopoDS_Shape& shape : shapes)
     out.Append(shape);
   return out;
@@ -55,16 +57,16 @@ std::vector<TopoDS_Shape> tail_of(const std::vector<TopoDS_Shape>& shapes) {
 }
 
 bool is_valid_shape(const TopoDS_Shape& shape) {
-  return !shape.IsNull() && BRepCheck_Analyzer(shape).IsValid() == Standard_True;
+  return !shape.IsNull() && BRepCheck_Analyzer(shape).IsValid() == true;
 }
 
 // Follow each section edge through a clean-up: it may have been merged into a longer edge or dropped with a removed
 // face.  Only the edges that are in `cleaned` survive, each once.
-std::vector<TopoDS_Shape> follow_section_edges(const opencascade::handle<BRepTools_History>& clean_history,
+std::vector<TopoDS_Shape> follow_section_edges(const occ::handle<BRepTools_History>& clean_history,
                                                const TopoDS_Shape& cleaned,
                                                const std::vector<TopoDS_Shape>& section_edges) {
   SubShapeIndex result(cleaned);
-  TopTools_IndexedMapOfShape seen;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> seen;
   std::vector<TopoDS_Shape> survivors;
   for (const TopoDS_Shape& edge : section_edges) {
     std::vector<TopoDS_Shape> candidates;
@@ -107,7 +109,7 @@ void unify_result(BooleanResult& result) {
         return;
     }
     if (!result.history.IsNull()) {
-      const opencascade::handle<BRepTools_History> clean_history = unifier.History();
+      const occ::handle<BRepTools_History> clean_history = unifier.History();
       result.history->Merge(clean_history);
       result.section_edges = follow_section_edges(clean_history, cleaned, result.section_edges);
     }
@@ -202,7 +204,7 @@ FuseHistoryResult fuse_shapes_with_history(const std::vector<TopoDS_Shape>& shap
     ShapeUpgrade_UnifySameDomain unifier(out.shape, true, true, true);
     unifier.Build();
     out.shape = unifier.Shape();
-    const opencascade::handle<BRepTools_History> clean_history = unifier.History();
+    const occ::handle<BRepTools_History> clean_history = unifier.History();
     out.history->Merge(clean_history);
 
     out.section_edges = follow_section_edges(clean_history, out.shape, out.section_edges);

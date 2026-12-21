@@ -95,13 +95,13 @@ namespace
     class BoundingBox
     {
     public:
-        BoundingBox(const Handle(Geom_BSplineCurve) curve)
+        BoundingBox(const occ::handle<Geom_BSplineCurve> curve)
             : range(curve->FirstParameter(), curve->LastParameter())
         {
             low = gp_Pnt(std::numeric_limits<double>::max(), std::numeric_limits<double>::max(), std::numeric_limits<double>::max());
             high = gp_Pnt(-std::numeric_limits<double>::max(), -std::numeric_limits<double>::max(), -std::numeric_limits<double>::max());
             // compute min / max from control points
-            for (Standard_Integer i = 1; i <= curve->NbPoles(); ++i) {
+            for (int i = 1; i <= curve->NbPoles(); ++i) {
                 gp_XYZ p = curve->Pole(i).XYZ();
                 low = minCoords(low, p);
                 high = maxCoords(high, p);
@@ -136,11 +136,11 @@ namespace
 
     // Computes the total curvature of the curve
     // A curvature of 1 is equivalent to a straight line
-    double curvature(const Handle(Geom_BSplineCurve)& curve)
+    double curvature(const occ::handle<Geom_BSplineCurve>& curve)
     {
         double len = curve->Pole(1).Distance(curve->Pole(curve->NbPoles()));
         double total = 0.;
-        for (Standard_Integer i = 1; i < curve->NbPoles(); ++i) {
+        for (int i = 1; i < curve->NbPoles(); ++i) {
             gp_Pnt p1 = curve->Pole(i);
             gp_Pnt p2 = curve->Pole(i+1);
             double dist = p1.Distance(p2);
@@ -161,7 +161,7 @@ namespace
 
     
     /// Computes possible ranges of intersections by a bracketing approach
-    std::list<BoundingBoxPair> getRangesOfIntersection(const Handle(Geom_BSplineCurve) curve1, const Handle(Geom_BSplineCurve) curve2, double tolerance)
+    std::list<BoundingBoxPair> getRangesOfIntersection(const occ::handle<Geom_BSplineCurve> curve1, const occ::handle<Geom_BSplineCurve> curve2, double tolerance)
     {
         BoundingBox h1(curve1);
         BoundingBox h2(curve2);
@@ -185,11 +185,11 @@ namespace
         
         if (c1_curvature > max_curvature && c2_curvature > max_curvature) {
             // Refine both curves by splitting them in the parametric center
-            Handle(Geom_BSplineCurve) c11 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1->FirstParameter(), curve1MidParm);
-            Handle(Geom_BSplineCurve) c12 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1MidParm, curve1->LastParameter());
+            occ::handle<Geom_BSplineCurve> c11 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1->FirstParameter(), curve1MidParm);
+            occ::handle<Geom_BSplineCurve> c12 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1MidParm, curve1->LastParameter());
 
-            Handle(Geom_BSplineCurve) c21 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2->FirstParameter(), curve2MidParm);
-            Handle(Geom_BSplineCurve) c22 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2MidParm, curve2->LastParameter());
+            occ::handle<Geom_BSplineCurve> c21 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2->FirstParameter(), curve2MidParm);
+            occ::handle<Geom_BSplineCurve> c22 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2MidParm, curve2->LastParameter());
             
             auto result1 = getRangesOfIntersection(c11, c21, tolerance);
             auto result2 = getRangesOfIntersection(c11, c22, tolerance);
@@ -205,8 +205,8 @@ namespace
         }
         else if (c1_curvature <= max_curvature && max_curvature < c2_curvature) {
             // Refine only curve 2
-            Handle(Geom_BSplineCurve) c21 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2->FirstParameter(), curve2MidParm);
-            Handle(Geom_BSplineCurve) c22 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2MidParm, curve2->LastParameter());
+            occ::handle<Geom_BSplineCurve> c21 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2->FirstParameter(), curve2MidParm);
+            occ::handle<Geom_BSplineCurve> c22 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve2, curve2MidParm, curve2->LastParameter());
             
             auto result1 = getRangesOfIntersection(curve1, c21, tolerance);
             auto result2 = getRangesOfIntersection(curve1, c22, tolerance);
@@ -216,8 +216,8 @@ namespace
         }
         else if (c2_curvature <= max_curvature && max_curvature < c1_curvature) {
             // Refine only curve 1
-            Handle(Geom_BSplineCurve) c11 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1->FirstParameter(), curve1MidParm);
-            Handle(Geom_BSplineCurve) c12 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1MidParm, curve1->LastParameter());
+            occ::handle<Geom_BSplineCurve> c11 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1->FirstParameter(), curve1MidParm);
+            occ::handle<Geom_BSplineCurve> c12 = occ_gordon_internal::BSplineAlgorithms::trimCurve(curve1, curve1MidParm, curve1->LastParameter());
             
             auto result1 = getRangesOfIntersection(c11, curve2, tolerance);
             auto result2 = getRangesOfIntersection(c12, curve2, tolerance);
@@ -232,24 +232,24 @@ namespace
     class CurveCurveDistanceObjective : public math_MultipleVarFunctionWithGradient
     {
     public:
-        CurveCurveDistanceObjective(const Handle(Geom_Curve)& c1, const Handle(Geom_Curve)& c2, double scale)
+        CurveCurveDistanceObjective(const occ::handle<Geom_Curve>& c1, const occ::handle<Geom_Curve>& c2, double scale)
             : m_c1(c1), m_c2(c2), m_invScaleSqr(1. / sqr(std::max(scale, std::numeric_limits<double>::epsilon())))
         {}
 
-        virtual Standard_Integer NbVariables()  const override
+        virtual int NbVariables()  const override
         {
             return 2;
         }
 
-        Standard_Boolean Value (const math_Vector& X, Standard_Real& F) override
+        bool Value (const math_Vector& X, double& F) override
         {
             math_Vector G(1, 2);
             return Values(X, F, G);
         }
 
-        Standard_Boolean Gradient (const math_Vector& X, math_Vector& G) override
+        bool Gradient (const math_Vector& X, math_Vector& G) override
         {
-            Standard_Real F = 0.;
+            double F = 0.;
             return Values(X, F, G);
         }
 
@@ -297,7 +297,7 @@ namespace
             return d_activate(x1)*(vmax - vmin);
         }
 
-        virtual  Standard_Boolean Values (const math_Vector& X, Standard_Real& F, math_Vector& G) override
+        virtual  bool Values (const math_Vector& X, double& F, math_Vector& G) override
         {
 
             // We use a reparametrization trick to ensure that u is in [umin, umax] and v in [vmin, vmax]
@@ -318,7 +318,7 @@ namespace
         }
 
     private:
-        const Handle(Geom_Curve) m_c1, m_c2;
+        const occ::handle<Geom_Curve> m_c1, m_c2;
         const double m_invScaleSqr;
     };
 
@@ -371,7 +371,7 @@ namespace occ_gordon_internal
 {
 
 
-std::vector<CurveIntersectionResult> IntersectBSplines(const Handle(Geom_BSplineCurve) curve1, const Handle(Geom_BSplineCurve) curve2, double tolerance)
+std::vector<CurveIntersectionResult> IntersectBSplines(const occ::handle<Geom_BSplineCurve> curve1, const occ::handle<Geom_BSplineCurve> curve2, double tolerance)
 {
     const double optimizerScale = (BSplineAlgorithms::scale(curve1) + BSplineAlgorithms::scale(curve2)) / 2.;
     auto hulls = getRangesOfIntersection(curve1, curve2, tolerance);

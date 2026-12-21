@@ -66,12 +66,12 @@ Face make_gordon_surface_rface(const std::vector<Edge>& profiles, const std::vec
       throw ValueError("Gordon surfaces require at least two profiles and two guides");
     require_positive_finite(tolerance, "tolerance");
 
-    std::vector<Handle(Geom_Curve)> profile_curves, guide_curves;
+    std::vector<occ::handle<Geom_Curve>> profile_curves, guide_curves;
     for (const Edge& edge : profiles)
       profile_curves.push_back(network_curve_of(TopoDS::Edge(edge.wrapped())));
     for (const Edge& edge : guides)
       guide_curves.push_back(network_curve_of(TopoDS::Edge(edge.wrapped())));
-    const Handle(Geom_BSplineSurface) fitted =
+    const occ::handle<Geom_BSplineSurface> fitted =
         surface::surface_fitter()->gordon(profile_curves, guide_curves, tolerance);
 
     Value params = Value::object();

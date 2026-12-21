@@ -1,7 +1,7 @@
 # Scene 1.0 OCP GLB Profile 2 Pseudocode
 
 This normative profile defines the bytes produced by the Scene compiler. Every
-OCP symbol below exists in cadquery-ocp 7.9.3.1. The meshing, edge sampling, and
+OCP name below refers to the SDK binding of OCCT 8.0.2. The meshing, edge sampling, and
 GLB surfaces are grounded in `simplecadapi.kernel.ocp_mesh`,
 `simplecadapi.scene.render_mesh`, and `simplecadapi.scene.glb`.
 

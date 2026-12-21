@@ -1,4 +1,8 @@
 // Why a fillet or chamfer failed: the probes of operators/_diagnostics.py, in its order.
+#include <NCollection_IndexedMap.hxx>
+#include <NCollection_Map.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepCheck_Analyzer.hxx>
 #include <BRepFilletAPI_MakeChamfer.hxx>
@@ -6,8 +10,6 @@
 #include <BRepTools_History.hxx>
 #include <ShapeUpgrade_UnifySameDomain.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
-#include <TopTools_MapOfShape.hxx>
 #include <GeomAbs_SurfaceType.hxx>
 #include <TopoDS.hxx>
 
@@ -173,7 +175,7 @@ std::optional<BlendDiagnosis> classify_split_faces(const Case& c) {
   if (unified.IsNull())
     return std::nullopt;
   const auto faces_in = [](const TopoDS_Shape& shape) {
-    TopTools_IndexedMapOfShape faces;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
     TopExp::MapShapes(shape, TopAbs_FACE, faces);
     return faces.Extent();
   };
@@ -181,8 +183,8 @@ std::optional<BlendDiagnosis> classify_split_faces(const Case& c) {
   if (split <= 0)
     return std::nullopt;
 
-  const opencascade::handle<BRepTools_History> history = unifier.History();
-  TopTools_MapOfShape carried;
+  const occ::handle<BRepTools_History> history = unifier.History();
+  NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> carried;
   std::vector<TopoDS_Edge> edges;
   for (const Edge& edge : c.edges) {
     std::vector<TopoDS_Shape> now;
@@ -206,13 +208,13 @@ std::optional<BlendDiagnosis> classify_split_faces(const Case& c) {
       for (const TopoDS_Edge& edge : edges)
         blend.Add(c.size_value, edge);
       blend.Build();
-      return blend.IsDone() && BRepCheck_Analyzer(blend.Shape()).IsValid() == Standard_True;
+      return blend.IsDone() && BRepCheck_Analyzer(blend.Shape()).IsValid() == true;
     }
     BRepFilletAPI_MakeFillet blend(unified);
     for (const TopoDS_Edge& edge : edges)
       blend.Add(c.size_value, edge);
     blend.Build();
-    return blend.IsDone() && BRepCheck_Analyzer(blend.Shape()).IsValid() == Standard_True;
+    return blend.IsDone() && BRepCheck_Analyzer(blend.Shape()).IsValid() == true;
   });
   if (!works)
     return std::nullopt;
@@ -514,10 +516,10 @@ void assert_blend_valid(const Solid& source, const Solid& result, std::string_vi
                         std::optional<double> size_value, const std::vector<Edge>& edges) {
   // The cheap side first: a valid result is the normal case; the input is checked only to tell "OCCT broke it" from
   // "it came in broken" (an imported solid that was already invalid is not the blend's fault).
-  const bool result_valid = occt_guard([&] { return BRepCheck_Analyzer(result.wrapped()).IsValid() == Standard_True; });
+  const bool result_valid = occt_guard([&] { return BRepCheck_Analyzer(result.wrapped()).IsValid() == true; });
   if (result_valid)
     return;
-  const bool source_valid = occt_guard([&] { return BRepCheck_Analyzer(source.wrapped()).IsValid() == Standard_True; });
+  const bool source_valid = occt_guard([&] { return BRepCheck_Analyzer(source.wrapped()).IsValid() == true; });
   if (!source_valid)
     return;
   throw BlendValidityViolation(std::string(operation_kind) +

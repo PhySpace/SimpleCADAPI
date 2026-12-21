@@ -1,5 +1,6 @@
 // Least-squares fitting with fixed parameters; see fit.hpp.  The basis functions are the Cox-de Boor recursion
 // (The NURBS Book, A2.1 / A2.2); the normal equations are solved by Gaussian elimination with partial pivoting.
+#include <NCollection_Array1.hxx>
 #include "fit.hpp"
 
 #include <algorithm>
@@ -145,15 +146,15 @@ std::vector<gp_XYZ> fit_poles(const std::vector<double>& parameters, const std::
   return out;
 }
 
-TColStd_Array1OfReal knot_array(const KnotVector& knots) {
-  TColStd_Array1OfReal out(1, static_cast<int>(knots.knots.size()));
+NCollection_Array1<double> knot_array(const KnotVector& knots) {
+  NCollection_Array1<double> out(1, static_cast<int>(knots.knots.size()));
   for (std::size_t i = 0; i < knots.knots.size(); ++i)
     out.SetValue(static_cast<int>(i) + 1, knots.knots[i]);
   return out;
 }
 
-TColStd_Array1OfInteger multiplicity_array(const KnotVector& knots) {
-  TColStd_Array1OfInteger out(1, static_cast<int>(knots.multiplicities.size()));
+NCollection_Array1<int> multiplicity_array(const KnotVector& knots) {
+  NCollection_Array1<int> out(1, static_cast<int>(knots.multiplicities.size()));
   for (std::size_t i = 0; i < knots.multiplicities.size(); ++i)
     out.SetValue(static_cast<int>(i) + 1, knots.multiplicities[i]);
   return out;

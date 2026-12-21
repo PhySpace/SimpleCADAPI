@@ -400,10 +400,10 @@ TopoDS_Shape stl_to_shape(const Mesh& mesh, double sewing_tolerance) {
     std::size_t added = 0;
     for (std::size_t t = 0; t < mesh.triangle_count(); ++t) {
       BRepBuilderAPI_MakePolygon polygon(point(mesh.triangles[3 * t]), point(mesh.triangles[3 * t + 1]),
-                                         point(mesh.triangles[3 * t + 2]), /*Close=*/Standard_True);
+                                         point(mesh.triangles[3 * t + 2]), /*Close=*/true);
       if (!polygon.IsDone())
         continue;
-      BRepBuilderAPI_MakeFace face(polygon.Wire(), /*OnlyPlane=*/Standard_True);
+      BRepBuilderAPI_MakeFace face(polygon.Wire(), /*OnlyPlane=*/true);
       if (!face.IsDone())
         continue;
       sewing.Add(face.Face());

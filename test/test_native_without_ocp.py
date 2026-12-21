@@ -162,6 +162,22 @@ class NativeWithoutOcpTest(unittest.TestCase):
     def test_the_import_and_the_modelling_api_need_no_ocp(self) -> None:
         self.assertIn("ok", self.run_script(CORE))
 
+    def test_polygonal_views_only_mesh_a_private_copy(self) -> None:
+        code = """
+import simplecadapi as s
+from simplecadapi.dxf_engine.workflow.polygonal_hlr import mesh_shape, projected_segments
+
+solid = s.make_box_rsolid(20, 12, 8)
+source = solid.wrapped
+mesh = mesh_shape(source, 0.1)
+assert not source.IsSame(mesh)
+view = list(projected_segments(mesh, ((1, -1, 0), None, (1, 1, 1))))
+assert len(view) == 12 and sum(visible for _, visible in view) == 9
+assert len(list(projected_segments(mesh, ((1, 0, 0), None, (0, 0, 1))))) == 4
+print("ok")
+"""
+        self.assertIn("ok", self.run_script(code, timeout=30))
+
     def test_the_notebook_runtime_needs_no_ocp(self) -> None:
         self.assertIn("ok", self.run_script(RUNTIME, str(self.work / "plate.py")))
 

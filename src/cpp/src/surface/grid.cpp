@@ -99,7 +99,7 @@ Value to_value(const TagPrefix& tag_prefix) {
   return tag_prefix ? Value(*tag_prefix) : Value();
 }
 
-TopoDS_Face face_from_surface(const Handle(Geom_Surface) & surface) {
+TopoDS_Face face_from_surface(const occ::handle<Geom_Surface>& surface) {
   BRepBuilderAPI_MakeFace builder(surface, Precision::Confusion());
   if (!builder.IsDone())
     throw ValueError("OCP could not create a face from the generated surface");

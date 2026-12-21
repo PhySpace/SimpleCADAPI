@@ -4540,6 +4540,8 @@ class gp_XYZ:
     @typing.overload
     def __init__(self, arg0: typing.SupportsFloat | typing.SupportsIndex, arg1: typing.SupportsFloat | typing.SupportsIndex, arg2: typing.SupportsFloat | typing.SupportsIndex) -> None:
         ...
+def _polygonal_hlr(arg0: TopoDS_Shape, arg1: HLRAlgo_Projector) -> tuple[TopoDS_Shape, TopoDS_Shape, TopoDS_Shape, TopoDS_Shape]:
+    ...
 BOPAlgo_GlueFull: BOPAlgo_GlueEnum  # value = <BOPAlgo_GlueEnum.BOPAlgo_GlueFull: 2>
 BOPAlgo_GlueOff: BOPAlgo_GlueEnum  # value = <BOPAlgo_GlueEnum.BOPAlgo_GlueOff: 0>
 BOPAlgo_GlueShift: BOPAlgo_GlueEnum  # value = <BOPAlgo_GlueEnum.BOPAlgo_GlueShift: 1>
@@ -4622,7 +4624,7 @@ IFSelect_RetError: IFSelect_ReturnStatus  # value = <IFSelect_ReturnStatus.IFSel
 IFSelect_RetFail: IFSelect_ReturnStatus  # value = <IFSelect_ReturnStatus.IFSelect_RetFail: 3>
 IFSelect_RetStop: IFSelect_ReturnStatus  # value = <IFSelect_ReturnStatus.IFSelect_RetStop: 4>
 IFSelect_RetVoid: IFSelect_ReturnStatus  # value = <IFSelect_ReturnStatus.IFSelect_RetVoid: 0>
-OCC_VERSION_COMPLETE: str = '7.9.3'
+OCC_VERSION_COMPLETE: str = '8.0.2'
 Quantity_TOC_CIELab: Quantity_TypeOfColor  # value = <Quantity_TypeOfColor.Quantity_TOC_CIELab: 3>
 Quantity_TOC_CIELch: Quantity_TypeOfColor  # value = <Quantity_TypeOfColor.Quantity_TOC_CIELch: 4>
 Quantity_TOC_HLS: Quantity_TypeOfColor  # value = <Quantity_TypeOfColor.Quantity_TOC_HLS: 2>

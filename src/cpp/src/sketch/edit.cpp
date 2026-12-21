@@ -42,8 +42,8 @@ namespace {
 using sketch_detail::Crossing2;
 using sketch_detail::finalize_sketch_object;
 using sketch_detail::Spline2;
-using CurveHandle = opencascade::handle<Geom2d_Curve>;
-using SplineHandle = opencascade::handle<Geom2d_BSplineCurve>;
+using CurveHandle = occ::handle<Geom2d_Curve>;
+using SplineHandle = occ::handle<Geom2d_BSplineCurve>;
 
 // Two positions closer than this (sketch units) are the same place: a crossing this close to an end is not a cut, and
 // a cut this close to an existing point reuses it.
@@ -140,7 +140,7 @@ struct Geometry {
       const Pt p1 = at(entity, "start");
       const Pt p2 = at(entity, "end");
       const double len = std::hypot(p2.first - p1.first, p2.second - p1.second);
-      const opencascade::handle<Geom2d_Line> line =
+      const occ::handle<Geom2d_Line> line =
           new Geom2d_Line(gp_Pnt2d(p1.first, p1.second), gp_Dir2d(p2.first - p1.first, p2.second - p1.second));
       if (!bounded)
         return CurveHandle(line);
@@ -160,7 +160,7 @@ struct Geometry {
       return new Geom2d_Ellipse(axis, a, b);
     }
     const Circ circle = circle_of(entity);
-    const opencascade::handle<Geom2d_Circle> full = new Geom2d_Circle(
+    const occ::handle<Geom2d_Circle> full = new Geom2d_Circle(
         gp_Ax2d(gp_Pnt2d(circle.center.first, circle.center.second), gp_Dir2d(1.0, 0.0)), circle.radius);
     if (entity.kind == kCircleKind || !bounded)
       return CurveHandle(full);
@@ -994,7 +994,7 @@ class SketchEditor {
     if (!at_end)
       tangent.Reverse();
     // where the end tangent meets the next entity: the extension is aimed there
-    const opencascade::handle<Geom2d_Line> ray = new Geom2d_Line(tip, gp_Dir2d(tangent));
+    const occ::handle<Geom2d_Line> ray = new Geom2d_Line(tip, gp_Dir2d(tangent));
     std::optional<std::pair<double, std::string>> aim;
     for (const SketchEntity& other : pool)
       for (const Crossing2& hit : sketch_detail::intersect2(ray, geo_.curve(other, true), kTol))

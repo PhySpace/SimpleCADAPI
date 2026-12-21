@@ -6,15 +6,14 @@
 #ifndef OCC_STD_ADAPTERS_H
 #define OCC_STD_ADAPTERS_H
 
-#include <TColStd_HArray1OfReal.hxx>
-#include <TColStd_HArray1OfInteger.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 
+#include <NCollection_HArray1.hxx>
+#include <gp_Pnt.hxx>
 #include <vector>
 
-inline Handle(TColStd_HArray1OfReal) OccFArray(const std::vector<double>& vector)
+inline occ::handle<NCollection_HArray1<double>> OccFArray(const std::vector<double>& vector)
 {
-    Handle(TColStd_HArray1OfReal) array = new TColStd_HArray1OfReal(1, static_cast<int>(vector.size()));
+    occ::handle<NCollection_HArray1<double>> array = new NCollection_HArray1<double>(1, static_cast<int>(vector.size()));
     int ipos = 1;
     for (const auto& value : vector) {
         array->SetValue(ipos, value);
@@ -25,9 +24,9 @@ inline Handle(TColStd_HArray1OfReal) OccFArray(const std::vector<double>& vector
 }
 
 
-inline Handle(TColStd_HArray1OfInteger) OccIArray(const std::vector<int>& vector)
+inline occ::handle<NCollection_HArray1<int>> OccIArray(const std::vector<int>& vector)
 {
-    Handle(TColStd_HArray1OfInteger) array = new TColStd_HArray1OfInteger(1, static_cast<int>(vector.size()));
+    occ::handle<NCollection_HArray1<int>> array = new NCollection_HArray1<int>(1, static_cast<int>(vector.size()));
     int ipos = 1;
     for (const auto& value : vector) {
         array->SetValue(ipos++, value);
@@ -37,9 +36,9 @@ inline Handle(TColStd_HArray1OfInteger) OccIArray(const std::vector<int>& vector
 }
 
 /// Converters between std::vectors and opencascade vectors
-inline Handle(TColgp_HArray1OfPnt) OccArray(const std::vector<gp_Pnt>& pnts)
+inline occ::handle<NCollection_HArray1<gp_Pnt>> OccArray(const std::vector<gp_Pnt>& pnts)
 {
-    Handle(TColgp_HArray1OfPnt) result = new TColgp_HArray1OfPnt(1, static_cast<int>(pnts.size()));
+    occ::handle<NCollection_HArray1<gp_Pnt>> result = new NCollection_HArray1<gp_Pnt>(1, static_cast<int>(pnts.size()));
     int idx = 1;
     for (std::vector<gp_Pnt>::const_iterator it = pnts.begin(); it != pnts.end(); ++it, ++idx) {
         result->SetValue(idx, *it);

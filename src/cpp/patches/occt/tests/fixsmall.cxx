@@ -11,7 +11,7 @@ int main(int, char** argv)
   ShapeFix_Wireframe fix(s);
   fix.SetPrecision(atof(argv[2]));
   fix.SetMaxTolerance(atof(argv[2]));
-  fix.ModeDropSmallEdges() = Standard_True;
+  fix.ModeDropSmallEdges() = true;
   fix.FixSmallEdges();
   const TopoDS_Shape r = fix.Shape();
   std::printf("after: valid %d si %d edges %d\n", valid(r), si_count(r), count(r, TopAbs_EDGE));

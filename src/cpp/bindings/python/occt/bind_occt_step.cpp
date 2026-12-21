@@ -1,6 +1,10 @@
 // Data exchange and documents: STEPControl_*, STEPCAFControl_*, IFSelect_*, Interface_Static, XSControl_*, XCAF*,
 // TDF_*, TDocStd_*, TDataStd_*, TCollection_*, Quantity_*, the Step* data-model classes the SDK touches, BinTools, and
 // the stream-taking BRepTools.Write_s / Read_s.  Names and call shapes follow OCP (see OCCT_BINDINGS.md).
+#include <NCollection_HArray1.hxx>
+#include <NCollection_IndexedDataMap.hxx>
+#include <NCollection_Sequence.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BinTools.hxx>
@@ -23,7 +27,6 @@
 #include <StepData_StepModel.hxx>
 #include <StepRepr_CharacterizedDefinition.hxx>
 #include <StepRepr_DescriptiveRepresentationItem.hxx>
-#include <StepRepr_HArray1OfRepresentationItem.hxx>
 #include <StepRepr_ProductDefinitionShape.hxx>
 #include <StepRepr_PropertyDefinition.hxx>
 #include <StepRepr_PropertyDefinitionRepresentation.hxx>
@@ -38,7 +41,6 @@
 #include <TCollection_HExtendedString.hxx>
 #include <TDF_Attribute.hxx>
 #include <TDF_Label.hxx>
-#include <TDF_LabelSequence.hxx>
 #include <TDataStd_Comment.hxx>
 #include <TDataStd_GenericExtString.hxx>
 #include <TDataStd_Name.hxx>
@@ -55,7 +57,6 @@
 #include <XCAFPrs.hxx>
 #include <XCAFPrs_DocumentExplorer.hxx>
 #include <XCAFPrs_DocumentNode.hxx>
-#include <XCAFPrs_IndexedDataMapOfShapeStyle.hxx>
 #include <XCAFPrs_Style.hxx>
 #include <XSControl_Reader.hxx>
 #include <XSControl_WorkSession.hxx>
@@ -71,7 +72,7 @@ namespace scad::pybind::occt {
 namespace {
 
 template <class T>
-using H = opencascade::handle<T>;
+using H = occ::handle<T>;
 
 // ---- Python file objects as C++ streams -----------------------------------------------------------------------
 // OCP hands a Python `BytesIO` to `std::istream&` / `std::ostream&`; here the stream is drained / filled in one piece.
@@ -271,13 +272,13 @@ void bind_step(py::module_& m) {
       .def(py::init([](const std::string& s) { return Standard_GUID(s.c_str()); }))
       .def("ToCString",
            [](const Standard_GUID& g) {
-             Standard_Character buf[Standard_GUID_SIZE_ALLOC];
+             char buf[Standard_GUID_SIZE_ALLOC];
              g.ToCString(buf);
              return std::string(buf);
            })
       .def("__str__",
            [](const Standard_GUID& g) {
-             Standard_Character buf[Standard_GUID_SIZE_ALLOC];
+             char buf[Standard_GUID_SIZE_ALLOC];
              g.ToCString(buf);
              return std::string(buf);
            })
@@ -285,7 +286,7 @@ void bind_step(py::module_& m) {
       .def(
           "__eq__", [](const Standard_GUID& a, const Standard_GUID& b) { return a == b; }, py::is_operator())
       .def("__hash__", [](const Standard_GUID& g) {
-        Standard_Character buf[Standard_GUID_SIZE_ALLOC];
+        char buf[Standard_GUID_SIZE_ALLOC];
         g.ToCString(buf);
         return std::hash<std::string>{}(std::string(buf));
       });
@@ -315,23 +316,23 @@ void bind_step(py::module_& m) {
           "__eq__", [](const TDF_Label& a, const TDF_Label& b) { return a.IsEqual(b); }, py::is_operator())
       .def("__hash__", [](const TDF_Label& l) { return std::hash<TDF_Label>{}(l); });
 
-  py::class_<TDF_LabelSequence>(m, "TDF_LabelSequence")
+  py::class_<NCollection_Sequence<TDF_Label>>(m, "TDF_LabelSequence")
       .def(py::init<>())
-      .def("Length", &TDF_LabelSequence::Length)
-      .def("Size", &TDF_LabelSequence::Size)
-      .def("IsEmpty", &TDF_LabelSequence::IsEmpty)
-      .def("Clear", [](TDF_LabelSequence& s) { s.Clear(); })
-      .def("Append", [](TDF_LabelSequence& s, const TDF_Label& l) { s.Append(l); })
-      .def("Prepend", [](TDF_LabelSequence& s, const TDF_Label& l) { s.Prepend(l); })
+      .def("Length", &NCollection_Sequence<TDF_Label>::Length)
+      .def("Size", &NCollection_Sequence<TDF_Label>::Size)
+      .def("IsEmpty", &NCollection_Sequence<TDF_Label>::IsEmpty)
+      .def("Clear", [](NCollection_Sequence<TDF_Label>& s) { s.Clear(); })
+      .def("Append", [](NCollection_Sequence<TDF_Label>& s, const TDF_Label& l) { s.Append(l); })
+      .def("Prepend", [](NCollection_Sequence<TDF_Label>& s, const TDF_Label& l) { s.Prepend(l); })
       .def("Value",
-           [](const TDF_LabelSequence& s, int i) {
+           [](const NCollection_Sequence<TDF_Label>& s, int i) {
              if (i < 1 || i > s.Length())
                throw std::out_of_range("TDF_LabelSequence::Value");
              return s.Value(i);
            })
-      .def("First", [](const TDF_LabelSequence& s) { return s.First(); })
-      .def("Last", [](const TDF_LabelSequence& s) { return s.Last(); })
-      .def("__len__", &TDF_LabelSequence::Length);
+      .def("First", [](const NCollection_Sequence<TDF_Label>& s) { return s.First(); })
+      .def("Last", [](const NCollection_Sequence<TDF_Label>& s) { return s.Last(); })
+      .def("__len__", &NCollection_Sequence<TDF_Label>::Length);
 
   py::class_<TDataStd_GenericExtString, H<TDataStd_GenericExtString>, TDF_Attribute>(m, "TDataStd_GenericExtString")
       .def("Get", [](const TDataStd_GenericExtString& a) { return a.Get(); })
@@ -374,8 +375,9 @@ void bind_step(py::module_& m) {
   py::class_<XCAFDoc_ShapeTool, H<XCAFDoc_ShapeTool>, TDF_Attribute>(m, "XCAFDoc_ShapeTool")
       .def("AddShape", &XCAFDoc_ShapeTool::AddShape, py::arg("S"), py::arg("makeAssembly") = true,
            py::arg("makePrototype") = true)
-      .def("GetFreeShapes", [](const XCAFDoc_ShapeTool& t, TDF_LabelSequence& out) { t.GetFreeShapes(out); })
-      .def("GetShapes", [](const XCAFDoc_ShapeTool& t, TDF_LabelSequence& out) { t.GetShapes(out); })
+      .def("GetFreeShapes",
+           [](const XCAFDoc_ShapeTool& t, NCollection_Sequence<TDF_Label>& out) { t.GetFreeShapes(out); })
+      .def("GetShapes", [](const XCAFDoc_ShapeTool& t, NCollection_Sequence<TDF_Label>& out) { t.GetShapes(out); })
       .def("GetOneShape", [](const XCAFDoc_ShapeTool& t) { return t.GetOneShape(); })
       .def_static("GetShape_s", [](const TDF_Label& l) { return XCAFDoc_ShapeTool::GetShape(l); })
       .def_static("GetShape_s", [](const TDF_Label& l, TopoDS_Shape& s) { return XCAFDoc_ShapeTool::GetShape(l, s); })
@@ -458,30 +460,34 @@ void bind_step(py::module_& m) {
       .def("IsEqual", &XCAFPrs_Style::IsEqual)
       .def("__eq__", [](const XCAFPrs_Style& a, const XCAFPrs_Style& b) { return a.IsEqual(b); }, py::is_operator());
 
-  py::class_<XCAFPrs_IndexedDataMapOfShapeStyle>(m, "XCAFPrs_IndexedDataMapOfShapeStyle")
+  py::class_<NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>>(
+      m, "XCAFPrs_IndexedDataMapOfShapeStyle")
       .def(py::init<>())
-      .def("Extent", &XCAFPrs_IndexedDataMapOfShapeStyle::Extent)
-      .def("Size", &XCAFPrs_IndexedDataMapOfShapeStyle::Size)
-      .def("IsEmpty", &XCAFPrs_IndexedDataMapOfShapeStyle::IsEmpty)
-      .def("Clear", [](XCAFPrs_IndexedDataMapOfShapeStyle& d) { d.Clear(); })
-      .def("Add", [](XCAFPrs_IndexedDataMapOfShapeStyle& d, const TopoDS_Shape& k,
-                     const XCAFPrs_Style& v) { return d.Add(k, v); })
-      .def("Contains", [](const XCAFPrs_IndexedDataMapOfShapeStyle& d, const TopoDS_Shape& k) { return d.Contains(k); })
-      .def("FindIndex",
-           [](const XCAFPrs_IndexedDataMapOfShapeStyle& d, const TopoDS_Shape& k) { return d.FindIndex(k); })
+      .def("Extent", &NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>::Extent)
+      .def("Size", &NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>::Size)
+      .def("IsEmpty", &NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>::IsEmpty)
+      .def("Clear",
+           [](NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d) { d.Clear(); })
+      .def("Add", [](NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d,
+                     const TopoDS_Shape& k, const XCAFPrs_Style& v) { return d.Add(k, v); })
+      .def("Contains", [](const NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d,
+                          const TopoDS_Shape& k) { return d.Contains(k); })
+      .def("FindIndex", [](const NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d,
+                           const TopoDS_Shape& k) { return d.FindIndex(k); })
       .def("FindKey",
-           [](const XCAFPrs_IndexedDataMapOfShapeStyle& d, int i) {
+           [](const NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d, int i) {
              if (i < 1 || i > d.Extent())
                throw std::out_of_range("XCAFPrs_IndexedDataMapOfShapeStyle::FindKey");
              return shape_to_python(d.FindKey(i));
            })
       .def("FindFromIndex",
-           [](const XCAFPrs_IndexedDataMapOfShapeStyle& d, int i) {
+           [](const NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d, int i) {
              if (i < 1 || i > d.Extent())
                throw std::out_of_range("XCAFPrs_IndexedDataMapOfShapeStyle::FindFromIndex");
              return d.FindFromIndex(i);
            })
-      .def("FindFromKey", [](const XCAFPrs_IndexedDataMapOfShapeStyle& d, const TopoDS_Shape& k) {
+      .def("FindFromKey", [](const NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& d,
+                             const TopoDS_Shape& k) {
         if (!d.Contains(k))
           throw std::out_of_range("XCAFPrs_IndexedDataMapOfShapeStyle::FindFromKey");
         return d.FindFromKey(k);
@@ -503,15 +509,15 @@ void bind_step(py::module_& m) {
              return new XCAFPrs_DocumentExplorer(d, static_cast<XCAFPrs_DocumentExplorerFlags>(flags), style);
            }),
            py::arg("theDocument"), py::arg("theFlags"), py::arg("theDefStyle") = XCAFPrs_Style())
-      .def(py::init([](const H<TDocStd_Document>& d, const TDF_LabelSequence& roots, int flags,
+      .def(py::init([](const H<TDocStd_Document>& d, const NCollection_Sequence<TDF_Label>& roots, int flags,
                        const XCAFPrs_Style& style) {
              return new XCAFPrs_DocumentExplorer(d, roots, static_cast<XCAFPrs_DocumentExplorerFlags>(flags), style);
            }),
            py::arg("theDocument"), py::arg("theRoots"), py::arg("theFlags"), py::arg("theDefStyle") = XCAFPrs_Style())
       .def(
           "Init",
-          [](XCAFPrs_DocumentExplorer& e, const H<TDocStd_Document>& d, const TDF_LabelSequence& roots, int flags,
-             const XCAFPrs_Style& style) {
+          [](XCAFPrs_DocumentExplorer& e, const H<TDocStd_Document>& d, const NCollection_Sequence<TDF_Label>& roots,
+             int flags, const XCAFPrs_Style& style) {
             e.Init(d, roots, static_cast<XCAFPrs_DocumentExplorerFlags>(flags), style);
           },
           py::arg("theDocument"), py::arg("theRoots"), py::arg("theFlags"), py::arg("theDefStyle") = XCAFPrs_Style())
@@ -536,7 +542,8 @@ void bind_step(py::module_& m) {
 
   py::class_<XCAFPrs>(m, "XCAFPrs")
       .def_static("CollectStyleSettings_s",
-                  [](const TDF_Label& l, const TopLoc_Location& loc, XCAFPrs_IndexedDataMapOfShapeStyle& settings) {
+                  [](const TDF_Label& l, const TopLoc_Location& loc,
+                     NCollection_IndexedDataMap<TopoDS_Shape, XCAFPrs_Style, TopTools_ShapeMapHasher>& settings) {
                     XCAFPrs::CollectStyleSettings(l, loc, settings);
                   });
 
@@ -669,7 +676,7 @@ void bind_step(py::module_& m) {
           py::arg("L"), py::arg("mode") = STEPControl_AsIs)
       .def(
           "Transfer",
-          [](STEPCAFControl_Writer& w, const TDF_LabelSequence& l, STEPControl_StepModelType mode) {
+          [](STEPCAFControl_Writer& w, const NCollection_Sequence<TDF_Label>& l, STEPControl_StepModelType mode) {
             return w.Transfer(l, mode);
           },
           py::arg("labels"), py::arg("mode") = STEPControl_AsIs)
@@ -710,19 +717,22 @@ void bind_step(py::module_& m) {
         i.SetDescription(d);
       });
 
-  py::class_<StepRepr_HArray1OfRepresentationItem, H<StepRepr_HArray1OfRepresentationItem>, Standard_Transient>(
+  py::class_<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>,
+             H<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>>, Standard_Transient>(
       m, "StepRepr_HArray1OfRepresentationItem")
-      .def(py::init([](int lo, int up) { return new StepRepr_HArray1OfRepresentationItem(lo, up); }))
-      .def("Length", [](const StepRepr_HArray1OfRepresentationItem& a) { return a.Length(); })
-      .def("Lower", [](const StepRepr_HArray1OfRepresentationItem& a) { return a.Lower(); })
-      .def("Upper", [](const StepRepr_HArray1OfRepresentationItem& a) { return a.Upper(); })
+      .def(py::init(
+          [](int lo, int up) { return new NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>(lo, up); }))
+      .def("Length", [](const NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>& a) { return a.Length(); })
+      .def("Lower", [](const NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>& a) { return a.Lower(); })
+      .def("Upper", [](const NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>& a) { return a.Upper(); })
       .def("SetValue",
-           [](StepRepr_HArray1OfRepresentationItem& a, int i, const H<StepRepr_RepresentationItem>& v) {
+           [](NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>& a, int i,
+              const H<StepRepr_RepresentationItem>& v) {
              if (i < a.Lower() || i > a.Upper())
                throw std::out_of_range("StepRepr_HArray1OfRepresentationItem::SetValue");
              a.SetValue(i, v);
            })
-      .def("Value", [](const StepRepr_HArray1OfRepresentationItem& a, int i) {
+      .def("Value", [](const NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>& a, int i) {
         if (i < a.Lower() || i > a.Upper())
           throw std::out_of_range("StepRepr_HArray1OfRepresentationItem::Value");
         return a.Value(i);
@@ -731,7 +741,7 @@ void bind_step(py::module_& m) {
   py::class_<StepRepr_Representation, H<StepRepr_Representation>, Standard_Transient>(m, "StepRepr_Representation")
       .def(py::init([]() { return new StepRepr_Representation(); }))
       .def("Init", [](StepRepr_Representation& r, const H<TCollection_HAsciiString>& name,
-                      const H<StepRepr_HArray1OfRepresentationItem>& items,
+                      const H<NCollection_HArray1<occ::handle<StepRepr_RepresentationItem>>>& items,
                       const H<StepRepr_RepresentationContext>& ctx) { r.Init(name, items, ctx); })
       .def("Name", [](const StepRepr_Representation& r) { return r.Name(); })
       .def("Items", [](const StepRepr_Representation& r) { return r.Items(); })

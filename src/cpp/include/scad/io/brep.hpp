@@ -4,9 +4,8 @@
 // (BinTools_FormatVersion_VERSION_4), written without triangulation and
 // without normals: every double is stored bit-exactly, so a shape read back is
 // geometrically identical to the one written, and the bytes do not depend on
-// whether the shape was meshed before.  Version 4 is what the Python SDK
-// (cadquery-ocp, OCCT 7.9) writes and reads, and every OCCT from 7.3 on reads
-// it, so `to_brep()` bytes can be handed to `OCP.BinTools.Read_s` and back.
+// whether the shape was meshed before. The SDK writes version 4 with OCCT
+// 8.0.2 and exchanges these bytes with the optional OCP 8 verifier.
 //
 // The reader also accepts every older BinTools version and OCCT's ASCII BRep
 // text (`BRepTools::Write` output), detected from the first bytes.

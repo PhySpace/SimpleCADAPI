@@ -2,6 +2,9 @@
 //
 // Each overload does the tail of the Python operator it belongs to, in Python's order, on top of
 // include/scad/semantic/finalize.hpp (track summary, recording, role / result tags, lineage).
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "finalize.hpp"
 
 #include <algorithm>
@@ -10,7 +13,6 @@
 
 #include <TopAbs_ShapeEnum.hxx>
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include "scad/core/error.hpp"
 #include "scad/semantic/finalize.hpp"
@@ -120,7 +122,7 @@ bool has_semantic_state(const Shape& shape) {
 // The entities of `source` that kept their identity in `target` carry their state with them.
 void move_state_to_identical_entities(const Shell& source, const Solid& target) {
   for (const TopAbs_ShapeEnum type : {TopAbs_SHELL, TopAbs_FACE, TopAbs_WIRE, TopAbs_EDGE, TopAbs_VERTEX}) {
-    TopTools_IndexedMapOfShape source_map, target_map;
+    NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> source_map, target_map;
     TopExp::MapShapes(source.wrapped(), type, source_map);
     TopExp::MapShapes(target.wrapped(), type, target_map);
     for (int i = 1; i <= source_map.Extent(); ++i) {

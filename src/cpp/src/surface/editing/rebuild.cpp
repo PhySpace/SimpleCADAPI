@@ -1,5 +1,8 @@
 // rebuild_curve_redge / rebuild_surface_rface: refit an edge's curve or a face's surface to a chosen degree and
 // pole count (or the fewest poles that meet a tolerance), in the shape's own parametrisation.
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include <algorithm>
 #include <cmath>
 #include <functional>
@@ -8,8 +11,6 @@
 #include <BRepTools.hxx>
 #include <Geom_BSplineCurve.hxx>
 #include <Geom_BSplineSurface.hxx>
-#include <TColgp_Array1OfPnt.hxx>
-#include <TColgp_Array2OfPnt.hxx>
 #include <TopoDS.hxx>
 
 #include "access.hpp"
@@ -41,8 +42,8 @@ void check_pole_count(const std::optional<int>& poles, int degree, const char* l
                      ") and at most " + std::to_string(kMaxPoles));
 }
 
-Handle(Geom_BSplineCurve)
-    fit_curve(const Handle(Geom_Curve) & source, double first, double last, int degree, int poles, double& deviation) {
+occ::handle<Geom_BSplineCurve> fit_curve(const occ::handle<Geom_Curve>& source, double first, double last, int degree,
+                                         int poles, double& deviation) {
   const int samples = std::max(8 * poles, 64);
   const std::vector<double> parameters = even_parameters(first, last, samples);
   std::vector<gp_XYZ> values;
@@ -51,10 +52,10 @@ Handle(Geom_BSplineCurve)
     values.push_back(source->Value(t).XYZ());
   const KnotVector knots = uniform_clamped_knots(first, last, poles, degree);
   const std::vector<gp_XYZ> fitted = fit_poles(parameters, values, knots, degree, poles);
-  TColgp_Array1OfPnt pole_array(1, poles);
+  NCollection_Array1<gp_Pnt> pole_array(1, poles);
   for (int i = 0; i < poles; ++i)
     pole_array.SetValue(i + 1, gp_Pnt(fitted[static_cast<std::size_t>(i)]));
-  Handle(Geom_BSplineCurve) curve =
+  occ::handle<Geom_BSplineCurve> curve =
       new Geom_BSplineCurve(pole_array, knot_array(knots), multiplicity_array(knots), degree);
   deviation = 0.0;
   for (std::size_t k = 0; k + 1 < parameters.size(); ++k) {
@@ -69,8 +70,8 @@ struct Domain {
   double u1, u2, v1, v2;
 };
 
-Handle(Geom_BSplineSurface) fit_surface(const Handle(Geom_Surface) & source, const Domain& d, int u_degree,
-                                        int v_degree, int u_poles, int v_poles, double& deviation) {
+occ::handle<Geom_BSplineSurface> fit_surface(const occ::handle<Geom_Surface>& source, const Domain& d, int u_degree,
+                                             int v_degree, int u_poles, int v_poles, double& deviation) {
   const std::vector<double> us = even_parameters(d.u1, d.u2, std::max(4 * u_poles, 24));
   const std::vector<double> vs = even_parameters(d.v1, d.v2, std::max(4 * v_poles, 24));
   const KnotVector u_knots = uniform_clamped_knots(d.u1, d.u2, u_poles, u_degree);
@@ -85,7 +86,7 @@ Handle(Geom_BSplineSurface) fit_surface(const Handle(Geom_Surface) & source, con
       values.push_back(source->Value(u, v).XYZ());
     rows.push_back(fit_poles(vs, values, v_knots, v_degree, v_poles));
   }
-  TColgp_Array2OfPnt pole_grid(1, u_poles, 1, v_poles);
+  NCollection_Array2<gp_Pnt> pole_grid(1, u_poles, 1, v_poles);
   for (int j = 0; j < v_poles; ++j) {
     std::vector<gp_XYZ> column;
     column.reserve(us.size());
@@ -95,7 +96,7 @@ Handle(Geom_BSplineSurface) fit_surface(const Handle(Geom_Surface) & source, con
     for (int i = 0; i < u_poles; ++i)
       pole_grid.SetValue(i + 1, j + 1, gp_Pnt(fitted[static_cast<std::size_t>(i)]));
   }
-  Handle(Geom_BSplineSurface) surface =
+  occ::handle<Geom_BSplineSurface> surface =
       new Geom_BSplineSurface(pole_grid, knot_array(u_knots), knot_array(v_knots), multiplicity_array(u_knots),
                               multiplicity_array(v_knots), u_degree, v_degree);
   deviation = 0.0;
@@ -124,7 +125,7 @@ Edge rebuild_curve_redge(const Edge& edge, const RebuildCurveOptions& options) {
       throw ValueError("tolerance must be a positive finite value");
     const CurveRep rep = curve_rep(TopoDS::Edge(edge.wrapped()));
     double deviation = 0.0;
-    Handle(Geom_BSplineCurve) curve;
+    occ::handle<Geom_BSplineCurve> curve;
     if (options.pole_count) {
       curve = fit_curve(rep.curve, rep.first, rep.last, options.degree, *options.pole_count, deviation);
     } else {
@@ -168,14 +169,14 @@ Face rebuild_surface_rface(const Face& face, const RebuildSurfaceOptions& option
     // A bounded B-spline keeps its whole domain (its natural boundary stays one); anything else is refitted over the
     // face's (u, v) bounds, which hold every trimming loop.
     Domain d{};
-    if (const Handle(Geom_BSplineSurface) bspline = bspline_copy(rep.surface))
+    if (const occ::handle<Geom_BSplineSurface> bspline = bspline_copy(rep.surface))
       bspline->Bounds(d.u1, d.u2, d.v1, d.v2);
     else
       BRepTools::UVBounds(f, d.u1, d.u2, d.v1, d.v2);
     if (!std::isfinite(d.u2 - d.u1) || !std::isfinite(d.v2 - d.v1) || d.u2 <= d.u1 || d.v2 <= d.v1)
       throw ValueError("the face has no finite (u, v) bounds to refit over");
     double deviation = 0.0;
-    Handle(Geom_BSplineSurface) surface;
+    occ::handle<Geom_BSplineSurface> surface;
     if (options.u_pole_count) {
       surface = fit_surface(rep.surface, d, options.u_degree, options.v_degree, *options.u_pole_count,
                             *options.v_pole_count, deviation);

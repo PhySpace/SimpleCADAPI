@@ -1,5 +1,4 @@
 #include <Standard_Failure.hxx>
-#include <Standard_Type.hxx>
 
 #include <exception>
 
@@ -11,8 +10,9 @@ void rethrow_occt_failure() {
   try {
     throw;
   } catch (const Standard_Failure& failure) {
-    const char* message = failure.GetMessageString();
-    throw KernelError(failure.DynamicType()->Name(), message != nullptr ? message : "");
+    throw KernelError(failure.ExceptionType(), failure.what());
+  } catch (const std::exception&) {
+    throw;
   } catch (...) {
     throw KernelError("UnknownException", "a non-standard exception escaped OpenCASCADE");
   }

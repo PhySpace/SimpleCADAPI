@@ -217,17 +217,13 @@ match the shape you imagined, the difference is diagnostic:
 | Card looks like | Cause | Fillet result |
 | --- | --- | --- |
 | One closed arc, length `2*pi*r` | feature seated with clearance (axis-to-wall distance > radius) | succeeds |
-| Two arcs meeting at one point, lengths summing to `2*pi*r` | **tangency**: axis-to-wall distance exactly equals the radius; outline touches the wall in one point | kernel crash `TopOpeBRepDS_DataStructure::Point` at any radius |
-| Half arc / extra short arcs | feature overhangs the wall (axis outside or on the wall) | kernel build aborts |
+| Two arcs meeting at one point, lengths summing to `2*pi*r` | **tangency**: axis-to-wall distance exactly equals the radius; outline touches the wall in one point | the original harness reported `TopOpeBRepDS_DataStructure::Point` |
+| Half arc / extra short arcs | feature overhangs the wall (axis outside or on the wall) | the original harness could not build the blend |
 
-Reason from these the same way for every shared-boundary case: compare
-the card's segment count and lengths with the intersection curve you
-imagined; look for the singular point where segments meet; treat
-"selection resolved fine but every radius crashes" as evidence of a
-degenerate configuration in the design, not a selector bug. Before
-blending a seated feature, assert clearance: axis-to-neighboring-wall
-distance must exceed the blend radius (same family as fastener
-envelopes, `discipline/mechanical-modeling.md`).
+These are examples from the original harness. OCCT 8.0.2 can also resolve a tangent
+junction through the SDK’s Y or pinch strategy. Check the selected arcs and their
+shared endpoints, then validate the resulting blend. For a seated feature, check
+clearance to adjacent walls before blending (`discipline/mechanical-modeling.md`).
 
 ## Lineage routes (proving what an operation produced)
 

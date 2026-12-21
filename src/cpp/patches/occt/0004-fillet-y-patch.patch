@@ -1,19 +1,29 @@
-diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx b/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx
---- a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx
-+++ b/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx
-@@ -32,6 +32,8 @@
- #include <TopTools_ListOfShape.hxx>
- #include <ChFiDS_SecHArray1.hxx>
+diff --git a/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx b/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx
+--- a/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx
++++ b/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx
+@@ -17,6 +17,7 @@
+ #ifndef _BRepFilletAPI_MakeFillet_HeaderFile
+ #define _BRepFilletAPI_MakeFillet_HeaderFile
+-
++
++#include <NCollection_DynamicArray.hxx>
+ #include <Standard.hxx>
+ #include <Standard_DefineAlloc.hxx>
+ #include <Standard_Handle.hxx>
+@@ -36,6 +37,8 @@
+ #include <ChFiDS_CircSection.hxx>
+ #include <NCollection_HArray1.hxx>
  #include <ChFiDS_ErrorStatus.hxx>
 +#include <BRepFilletAPI_YPatch.hxx>
 +#include <BRepTools_History.hxx>
  class TopoDS_Shape;
  class TopoDS_Edge;
  class Law_Function;
-@@ -324,6 +326,32 @@
+@@ -310,6 +313,32 @@
    //! contours and fillet parameters in order to rebuild the shape.
-   Standard_EXPORT void Reset() Standard_OVERRIDE;
- 
+   Standard_EXPORT void Reset() override;
+-
++
 +  //! Y-patch strategy for mixed-convexity junctions: places where a concave and a convex
 +  //! constant-radius contour meet tangentially or nearly so between two (nearly) tangent
 +  //! supports (see BRepFilletAPI_YPatch).
@@ -25,43 +35,49 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.hxx b/src/BRepFilletAPI/
 +  //! cannot be built and verified, the Y transition; YPatchFallback() then answers true and
 +  //! YPatchJunction(i).Pinch tells which.  Without a junction nothing is checked and the
 +  //! result is the standard one, unchanged.
-+  Standard_EXPORT void SetYPatch(const Standard_Boolean theOn);
++  Standard_EXPORT void SetYPatch(const bool theOn);
 +
-+  Standard_EXPORT Standard_Boolean YPatch() const;
++  Standard_EXPORT bool YPatch() const;
 +
 +  //! Number of junctions joined by a Y transition in the last Build() (0: standard result).
-+  Standard_EXPORT Standard_Integer NbYPatches() const;
++  Standard_EXPORT int NbYPatches() const;
 +
 +  //! True when the last Build() used the Y transition without SetYPatch(true), because the
 +  //! standard result failed at a junction.
-+  Standard_EXPORT Standard_Boolean YPatchFallback() const;
++  Standard_EXPORT bool YPatchFallback() const;
 +
 +  //! Junction I (1 <= I <= NbYPatches()) with its measured continuity.
 +  Standard_EXPORT const BRepFilletAPI_YPatch::Junction& YPatchJunction(
-+    const Standard_Integer I) const;
++    const int I) const;
 +
    //! Returns the internal topology building algorithm.
-   Standard_EXPORT Handle(TopOpeBRepBuild_HBuilder) Builder() const;
- 
-@@ -398,6 +426,12 @@
+   Standard_EXPORT occ::handle<TopOpeBRepBuild_HBuilder> Builder() const;
+-
++
+@@ -382,6 +411,12 @@
  private:
-   ChFi3d_FilBuilder   myBuilder;
-   TopTools_MapOfShape myMap;
+   ChFi3d_FilBuilder                                      myBuilder;
+   NCollection_Map<TopoDS_Shape, TopTools_ShapeMapHasher> myMap;
 +  // Y-patch strategy
 +  TopoDS_Shape                                 myInput;
-+  Standard_Boolean                             myYPatch;
-+  Standard_Boolean                             myYFallback;
-+  Handle(BRepTools_History)                    myYHistory;
-+  NCollection_Vector<BRepFilletAPI_YPatch::Junction> myYReport;
++  bool                             myYPatch;
++  bool                             myYFallback;
++  occ::handle<BRepTools_History>                    myYHistory;
++  NCollection_DynamicArray<BRepFilletAPI_YPatch::Junction> myYReport;
  };
- 
+-
++
  #endif // _BRepFilletAPI_MakeFillet_HeaderFile
-diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx
---- a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx
-+++ b/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx
-@@ -15,6 +15,9 @@
+diff --git a/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx
+--- a/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx
++++ b/src/ModelingAlgorithms/TKFillet/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx
+@@ -14,7 +14,12 @@
+ // Alternatively, this file may be used under the terms of Open CASCADE
  // commercial license or contractual agreement.
- 
+-
++
++#include <NCollection_DataMap.hxx>
++#include <TopTools_ShapeMapHasher.hxx>
  #include <BRepFilletAPI_MakeFillet.hxx>
 +#include <BOPAlgo_CheckerSI.hxx>
 +#include <BOPDS_DS.hxx>
@@ -69,42 +85,44 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
  #include <ChFiDS_ErrorStatus.hxx>
  #include <ChFiDS_Spine.hxx>
  #include <Geom_Surface.hxx>
-@@ -31,12 +34,51 @@
- 
+@@ -31,8 +36,47 @@
+-
++
  BRepFilletAPI_MakeFillet::BRepFilletAPI_MakeFillet(const TopoDS_Shape&      S,
                                                     const ChFi3d_FilletShape FShape)
 -    : myBuilder(S, FShape)
+-{
 +    : myBuilder(S, FShape),
 +      myInput(S),
-+      myYPatch(Standard_False),
-+      myYFallback(Standard_False)
- {
- }
- 
- //=================================================================================================
- 
-+void BRepFilletAPI_MakeFillet::SetYPatch(const Standard_Boolean theOn)
++      myYPatch(false),
++      myYFallback(false)
++{
++}
++
++//=================================================================================================
++
++void BRepFilletAPI_MakeFillet::SetYPatch(const bool theOn)
 +{
 +  myYPatch = theOn;
 +}
 +
 +//=================================================================================================
 +
-+Standard_Boolean BRepFilletAPI_MakeFillet::YPatch() const
++bool BRepFilletAPI_MakeFillet::YPatch() const
 +{
 +  return myYPatch;
 +}
 +
 +//=================================================================================================
 +
-+Standard_Integer BRepFilletAPI_MakeFillet::NbYPatches() const
++int BRepFilletAPI_MakeFillet::NbYPatches() const
 +{
 +  return myYReport.Length();
 +}
 +
 +//=================================================================================================
 +
-+Standard_Boolean BRepFilletAPI_MakeFillet::YPatchFallback() const
++bool BRepFilletAPI_MakeFillet::YPatchFallback() const
 +{
 +  return myYFallback;
 +}
@@ -112,31 +130,29 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
 +//=================================================================================================
 +
 +const BRepFilletAPI_YPatch::Junction& BRepFilletAPI_MakeFillet::YPatchJunction(
-+  const Standard_Integer I) const
++  const int I) const
 +{
 +  return myYReport.Value(I - 1);
-+}
+ }
+-
 +
-+//=================================================================================================
+ //=================================================================================================
+@@ -370,13 +414,89 @@
+-
 +
- void BRepFilletAPI_MakeFillet::SetParams(const Standard_Real Tang,
-                                          const Standard_Real Tesp,
-                                          const Standard_Real T2d,
-@@ -372,13 +414,89 @@
- 
  void BRepFilletAPI_MakeFillet::Build(const Message_ProgressRange& /*theRange*/)
  {
 -  myBuilder.Compute();
 +  myYHistory.Nullify();
 +  myYReport.Clear();
-+  myYFallback = Standard_False;
++  myYFallback = false;
 +  // The Y strategy takes constant-radius contours only.
-+  TopTools_DataMapOfShapeReal radii;
-+  Standard_Boolean            constant = Standard_True;
-+  for (Standard_Integer ic = 1; ic <= NbContours() && constant; ++ic)
++  NCollection_DataMap<TopoDS_Shape, double, TopTools_ShapeMapHasher> radii;
++  bool            constant = true;
++  for (int ic = 1; ic <= NbContours() && constant; ++ic)
 +  {
 +    constant = myBuilder.IsConstant(ic);
-+    for (Standard_Integer ie = 1; ie <= NbEdges(ic) && constant; ++ie)
++    for (int ie = 1; ie <= NbEdges(ic) && constant; ++ie)
 +      radii.Bind(Edge(ic, ie), myBuilder.Radius(ic));
 +  }
 +  constant = constant && !radii.IsEmpty();
@@ -153,7 +169,7 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
 +    myYReport.Clear();
 +  }
 +  // Without SetYPatch, a junction is the only case that pays for checking the standard result.
-+  const Standard_Boolean junction =
++  const bool junction =
 +    !myYPatch && constant && !BRepFilletAPI_YPatch::Detect(myInput, radii).IsEmpty();
 +  if (!junction)
 +  {
@@ -172,7 +188,7 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
 +    }
 +    return;
 +  }
-+  Standard_Boolean sound = Standard_False;
++  bool sound = false;
 +  try
 +  {
 +    myBuilder.Compute();
@@ -187,18 +203,18 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
 +  }
 +  catch (const Standard_Failure&)
 +  {
-+    sound = Standard_False;
++    sound = false;
 +  }
 +  if (!sound)
 +  {
 +    // the pinch first (no faces of its own between the bands), then the Y transition
-+    for (const Standard_Boolean pinch : {Standard_True, Standard_False})
++    for (const bool pinch : {true, false})
 +    {
 +      TopoDS_Shape result;
 +      if (BRepFilletAPI_YPatch::Perform(myInput, radii, result, myYHistory, myYReport, pinch))
 +      {
 +        myShape     = result;
-+        myYFallback = Standard_True;
++        myYFallback = true;
 +        Done();
 +        return;
 +      }
@@ -215,27 +231,30 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
      TopExp_Explorer ex;
      for (ex.Init(myShape, TopAbs_FACE); ex.More(); ex.Next())
      {
-@@ -394,6 +512,9 @@
+@@ -392,6 +512,9 @@
    NotDone();
    myBuilder.Reset();
    myMap.Clear();
 +  myYHistory.Nullify();
 +  myYReport.Clear();
-+  myYFallback = Standard_False;
++  myYFallback = false;
  }
- 
+-
++
  //=================================================================================================
-@@ -436,6 +557,8 @@
- 
- const TopTools_ListOfShape& BRepFilletAPI_MakeFillet::Generated(const TopoDS_Shape& EorV)
+@@ -435,6 +558,8 @@
+-
++
+ const NCollection_List<TopoDS_Shape>& BRepFilletAPI_MakeFillet::Generated(const TopoDS_Shape& EorV)
  {
 +  if (!myYHistory.IsNull())
 +    return myYHistory->Generated(EorV);
    return myBuilder.Generated(EorV);
  }
- 
-@@ -444,6 +567,11 @@
- const TopTools_ListOfShape& BRepFilletAPI_MakeFillet::Modified(const TopoDS_Shape& F)
+-
++
+@@ -443,6 +568,11 @@
+ const NCollection_List<TopoDS_Shape>& BRepFilletAPI_MakeFillet::Modified(const TopoDS_Shape& F)
  {
    myGenerated.Clear();
 +  if (!myYHistory.IsNull())
@@ -243,15 +262,17 @@ diff --git a/src/BRepFilletAPI/BRepFilletAPI_MakeFillet.cxx b/src/BRepFilletAPI/
 +    myGenerated = myYHistory->Modified(F);
 +    return myGenerated;
 +  }
- 
+-
++
    if (myBuilder.Builder()->IsSplit(F, TopAbs_OUT))
    {
-@@ -476,6 +604,8 @@
- 
- Standard_Boolean BRepFilletAPI_MakeFillet::IsDeleted(const TopoDS_Shape& F)
+@@ -475,6 +605,8 @@
+-
++
+ bool BRepFilletAPI_MakeFillet::IsDeleted(const TopoDS_Shape& F)
  {
 +  if (!myYHistory.IsNull())
 +    return myYHistory->IsRemoved(F);
-   if (myMap.Contains(F) || myBuilder.Builder()->IsSplit(F, TopAbs_OUT)
-       || myBuilder.Builder()->IsSplit(F, TopAbs_IN) || myBuilder.Builder()->IsSplit(F, TopAbs_ON))
-     return Standard_False;
+   return !(myMap.Contains(F) || myBuilder.Builder()->IsSplit(F, TopAbs_OUT)
+            || myBuilder.Builder()->IsSplit(F, TopAbs_IN)
+            || myBuilder.Builder()->IsSplit(F, TopAbs_ON));

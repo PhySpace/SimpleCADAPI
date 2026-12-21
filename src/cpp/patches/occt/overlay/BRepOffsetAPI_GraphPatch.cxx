@@ -1,4 +1,12 @@
 // SPDX-License-Identifier: LGPL-2.1-only WITH OCCT-exception-1.0
+#include <NCollection_Array1.hxx>
+#include <NCollection_Array2.hxx>
+#include <NCollection_HArray1.hxx>
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
+#include <gp_Pnt.hxx>
+#include <gp_Pnt2d.hxx>
 #include <BRepOffsetAPI_GraphPatch.hxx>
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Curve2d.hxx>
@@ -14,11 +22,8 @@
 #include <Geom2d_BezierCurve.hxx>
 #include <Geom_BezierSurface.hxx>
 #include <Precision.hxx>
-#include <TColStd_HArray1OfReal.hxx>
-#include <TColgp_HArray1OfPnt2d.hxx>
 #include <TopExp.hxx>
 #include <TopExp_Explorer.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 #include <TopoDS.hxx>
 #include <math.hxx>
 #include <math_Jacobi.hxx>
@@ -528,7 +533,7 @@ bool rectangle(const std::vector<std::array<Jet, samples>>& ss,
             return false; // not a polynomial trace: the general fit decides
         }
     }
-  TColgp_Array2OfPnt p(1, n, 1, n);
+  NCollection_Array2<gp_Pnt> p(1, n, 1, n);
   for (int a = 0; a < n; ++a)
     for (int b_ = 0; b_ < n; ++b_)
       p(a + 1, b_ + 1) =
@@ -662,11 +667,11 @@ Prior reference(int                                          count,
   return p;
 }
 
-void setPole(const Handle(Geom2d_BoundedCurve)& c, bool first, const gp_Pnt2d& p)
+void setPole(const occ::handle<Geom2d_BoundedCurve>& c, bool first, const gp_Pnt2d& p)
 {
-  if (auto b = Handle(Geom2d_BezierCurve)::DownCast(c))
+  if (auto b = occ::handle<Geom2d_BezierCurve>::DownCast(c))
     b->SetPole(first ? 1 : b->NbPoles(), p);
-  else if (auto s = Handle(Geom2d_BSplineCurve)::DownCast(c))
+  else if (auto s = occ::handle<Geom2d_BSplineCurve>::DownCast(c))
     s->SetPole(first ? 1 : s->NbPoles(), p);
 }
 
@@ -701,7 +706,7 @@ bool BRepOffsetAPI_GraphPatch::TryBuild(int                count,
     {
       if (es[i].IsNull() || fs[i].IsNull() || orders[i] < 0 || orders[i] > 2)
         return false;
-      TopTools_IndexedMapOfShape m;
+      NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> m;
       TopExp::MapShapes(fs[i], TopAbs_EDGE, m);
       if (!m.Contains(es[i]))
         return false;
@@ -743,13 +748,13 @@ bool BRepOffsetAPI_GraphPatch::TryBuild(int                count,
     std::vector<Row>                         A;
     std::vector<double>                      rhs;
     std::vector<int>                         kinds;
-    std::vector<Handle(Geom2d_BoundedCurve)> curves;
+    std::vector<occ::handle<Geom2d_BoundedCurve>> curves;
     std::vector<bool>                        reversed;
     gp_Pnt2d                                 start, last;
     const int                                du[] = {0, 1, 0, 2, 1, 0}, dv[] = {0, 0, 1, 0, 1, 2};
     for (int i = 0; i < count; ++i)
     {
-      TColgp_Array1OfPnt2d p(1, n);
+      NCollection_Array1<gp_Pnt2d> p(1, n);
       math_Vector          bx(1, samples), by(1, samples), x(1, n), y(1, n);
       for (int j = 0; j < samples; ++j)
       {
@@ -769,7 +774,7 @@ bool BRepOffsetAPI_GraphPatch::TryBuild(int                count,
       trim.Solve(by, y);
       for (int k = 1; k <= n; ++k)
         p(k) = {x(k), y(k)};
-      Handle(Geom2d_BoundedCurve) c = new Geom2d_BezierCurve(p);
+      occ::handle<Geom2d_BoundedCurve> c = new Geom2d_BezierCurve(p);
       bool polynomial = true;
       for (int j = 0; j < samples; ++j)
         polynomial = polynomial
@@ -781,8 +786,8 @@ bool BRepOffsetAPI_GraphPatch::TryBuild(int                count,
         BRepAdaptor_Curve2d             pc(es[i], fs[i]);
         BRepAdaptor_Surface             surf(fs[i]);
         const int                       m = 8 * N + 1;
-        Handle(TColgp_HArray1OfPnt2d)   pts = new TColgp_HArray1OfPnt2d(1, m);
-        Handle(TColStd_HArray1OfReal)   prm = new TColStd_HArray1OfReal(1, m);
+        occ::handle<NCollection_HArray1<gp_Pnt2d>>   pts = new NCollection_HArray1<gp_Pnt2d>(1, m);
+        occ::handle<NCollection_HArray1<double>>   prm = new NCollection_HArray1<double>(1, m);
         for (int j = 0; j < m; ++j)
         {
           const double t  = double(j) / (m - 1);
@@ -838,12 +843,12 @@ bool BRepOffsetAPI_GraphPatch::TryBuild(int                count,
     if (!continued)
       prior = hessian();
     auto               z = solve(A, rhs, kinds, prior, continued, exact);
-    TColgp_Array2OfPnt poles(1, n, 1, n);
+    NCollection_Array2<gp_Pnt> poles(1, n, 1, n);
     for (int i = 0; i < n; ++i)
       for (int j = 0; j < n; ++j)
         poles(i + 1, j + 1) =
           gp_Pnt(xmin + L * i / N, ymin + L * j / N, z(1 + i * n + j)).Transformed(f);
-    Handle(Geom_BezierSurface) base = new Geom_BezierSurface(poles);
+    occ::handle<Geom_BezierSurface> base = new Geom_BezierSurface(poles);
     // Validate the built patch against its supports, densely along every edge.
     double gap = 0, angle = 0, bend = 0;
     for (int i = 0; i < count; ++i)

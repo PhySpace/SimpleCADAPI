@@ -39,8 +39,8 @@ public:
      * @param guides   The guides curves to be interpolated
      * @param spatialTolerance Maximum allowed distance between each guide and profile (in theory they must intersect)
      */
-    InterpolateCurveNetwork(const std::vector<Handle(Geom_BSplineCurve)>& profiles,
-                                             const std::vector<Handle(Geom_BSplineCurve)>& guides,
+    InterpolateCurveNetwork(const std::vector<occ::handle<Geom_BSplineCurve>>& profiles,
+                                             const std::vector<occ::handle<Geom_BSplineCurve>>& guides,
                                              double spatialTolerance);
 
     /**
@@ -49,23 +49,23 @@ public:
      * @param guides   The guides curves to be interpolated
      * @param spatialTolerance Maximum allowed distance between each guide and profile (in theory they must intersect)
      */
-    InterpolateCurveNetwork(const std::vector<Handle(Geom_Curve)>& profiles,
-                                             const std::vector<Handle(Geom_Curve)>& guides,
+    InterpolateCurveNetwork(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                                             const std::vector<occ::handle<Geom_Curve>>& guides,
                                              double spatialTolerance);
 
-    operator Handle(Geom_BSplineSurface) ();
+    operator occ::handle<Geom_BSplineSurface> ();
     
     /// Returns the interpolation surface
-    Handle(Geom_BSplineSurface) Surface();
+    occ::handle<Geom_BSplineSurface> Surface();
 
     /// Returns the surface that interpolates the profiles
-    Handle(Geom_BSplineSurface) SurfaceProfiles();
+    occ::handle<Geom_BSplineSurface> SurfaceProfiles();
     
     /// Returns the surface that interpolates the guides
-    Handle(Geom_BSplineSurface) SurfaceGuides();
+    occ::handle<Geom_BSplineSurface> SurfaceGuides();
     
     /// Returns the Surface that interpolations the intersection point of both surfaces
-    Handle(Geom_BSplineSurface) SurfaceIntersections();
+    occ::handle<Geom_BSplineSurface> SurfaceIntersections();
 
     /// Returns the v parameters of the final surface, that correspond to the profile curve locations
     std::vector<double> ParametersProfiles();
@@ -85,8 +85,8 @@ private:
 
     void MakeCurvesCompatible();
 
-    void EliminateInaccuraciesNetworkIntersections(const std::vector<Handle(Geom_BSplineCurve)> & sorted_splines_u,
-                                                   const std::vector<Handle(Geom_BSplineCurve)> & sorted_splines_v,
+    void EliminateInaccuraciesNetworkIntersections(const std::vector<occ::handle<Geom_BSplineCurve>> & sorted_splines_u,
+                                                   const std::vector<occ::handle<Geom_BSplineCurve>> & sorted_splines_v,
                                                    math_Matrix & intersection_params_u,
                                                    math_Matrix & intersection_params_v) const;
 
@@ -95,21 +95,21 @@ private:
     bool m_hasPerformed;
     double m_spatialTol;
     
-    typedef std::vector<Handle(Geom_BSplineCurve)> CurveArray;
+    typedef std::vector<occ::handle<Geom_BSplineCurve>> CurveArray;
     CurveArray m_profiles;
     CurveArray m_guides;
     std::vector<double> m_intersectionParamsU, m_intersectionParamsV;
-    Handle(Geom_BSplineSurface) m_skinningSurfProfiles, m_skinningSurfGuides, m_tensorProdSurf, m_gordonSurf;
+    occ::handle<Geom_BSplineSurface> m_skinningSurfProfiles, m_skinningSurfGuides, m_tensorProdSurf, m_gordonSurf;
 };
 
 /// Convenience function calling InterpolateCurveNetwork
-Handle(Geom_BSplineSurface) curveNetworkToSurface(const std::vector<Handle(Geom_BSplineCurve)>& profiles,
-                                                              const std::vector<Handle(Geom_BSplineCurve)>& guides,
+occ::handle<Geom_BSplineSurface> curveNetworkToSurface(const std::vector<occ::handle<Geom_BSplineCurve>>& profiles,
+                                                              const std::vector<occ::handle<Geom_BSplineCurve>>& guides,
                                                               double spatialTol = 3e-4);
 
 /// Convenience function calling InterpolateCurveNetwork
-Handle(Geom_BSplineSurface) curveNetworkToSurface(const std::vector<Handle(Geom_Curve)>& profiles,
-                                                  const std::vector<Handle(Geom_Curve)>& guides,
+occ::handle<Geom_BSplineSurface> curveNetworkToSurface(const std::vector<occ::handle<Geom_Curve>>& profiles,
+                                                  const std::vector<occ::handle<Geom_Curve>>& guides,
                                                   double spatialTol = 3e-4);
 
 } // namespace occ_gordon_internal

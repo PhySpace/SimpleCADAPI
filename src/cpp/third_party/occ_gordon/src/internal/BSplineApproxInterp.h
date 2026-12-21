@@ -10,14 +10,13 @@
 
 
 
+#include <NCollection_Array1.hxx>
+#include <gp_Pnt.hxx>
 #include "ApproxResult.h"
 
 #include <vector>
 #include <Geom_BSplineCurve.hxx>
-#include <TColStd_Array1OfReal.hxx>
-#include <TColgp_Array1OfPnt.hxx>
 #include <math_Matrix.hxx>
-#include <TColStd_Array1OfInteger.hxx>
 
 class gp_Pnt;
 
@@ -37,7 +36,7 @@ struct ProjectResult
 class BSplineApproxInterp
 {
 public:
-    BSplineApproxInterp(const TColgp_Array1OfPnt& points, int nControlPoints, int degree = 3, bool continuous_if_closed = false);
+    BSplineApproxInterp(const NCollection_Array1<gp_Pnt>& points, int nControlPoints, int degree = 3, bool continuous_if_closed = false);
 
     /// The specified point will be interpolated instead of approximated
     void InterpolatePoint(size_t pointIndex, bool withKink=false);
@@ -50,23 +49,23 @@ public:
     ApproxResult FitCurveOptimal(const std::vector<double>& initialParms = std::vector<double>(), int maxIter=10) const;
 
 private:
-    ProjectResult projectOnCurve(const gp_Pnt& pnt, const Handle(Geom_Curve)& curve, double initial_Parm) const;
+    ProjectResult projectOnCurve(const gp_Pnt& pnt, const occ::handle<Geom_Curve>& curve, double initial_Parm) const;
     std::vector<double> computeParameters(double alpha) const;
     void computeKnots(int ncp, const std::vector<double>& params, std::vector<double>& knots, std::vector<int>& mults) const;
     
-    ApproxResult solve(const std::vector<double>& params, const TColStd_Array1OfReal& knots, const TColStd_Array1OfInteger& mults) const;
-    math_Matrix getContinuityMatrix(int nCtrPnts, int contin_cons, const std::vector<double>& params, const TColStd_Array1OfReal& flatKnots) const;
+    ApproxResult solve(const std::vector<double>& params, const NCollection_Array1<double>& knots, const NCollection_Array1<int>& mults) const;
+    math_Matrix getContinuityMatrix(int nCtrPnts, int contin_cons, const std::vector<double>& params, const NCollection_Array1<double>& flatKnots) const;
 
-    void optimizeParameters(const Handle(Geom_Curve)& curve, std::vector<double>& parms) const;
+    void optimizeParameters(const occ::handle<Geom_Curve>& curve, std::vector<double>& parms) const;
 
     bool isClosed() const;
     bool firstAndLastInterpolated() const;
 
     /// computes the maximum distance of the given points
-    double maxDistanceOfBoundingBox(const TColgp_Array1OfPnt& points) const;
+    double maxDistanceOfBoundingBox(const NCollection_Array1<gp_Pnt>& points) const;
     
     /// curve coordinates to be fitted by the B-spline
-    TColgp_Array1OfPnt m_pnts;
+    NCollection_Array1<gp_Pnt> m_pnts;
 
     std::vector<size_t> m_indexOfInterpolated;
     std::vector<size_t> m_indexOfApproximated;

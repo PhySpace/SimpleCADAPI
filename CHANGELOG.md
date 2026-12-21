@@ -39,13 +39,21 @@ user-facing notes live in [`docs/updates/`](docs/updates/) (English and
   exactly where a degree-8 graph can, and on curved supports (a window in a cylinder, a sphere, a B-spline sheet) the
   patch continues the support's own surface within 1e-3 mm (a 40 x 24 window in an R30 tube: 2e-4 mm off the
   cylinder, the plate filling 0.39 mm). No points, holes or settings with this strategy.
-- `simplecadapi._cpp._kernel_capabilities()` reports which kernel strategies the linked OpenCASCADE carries; requesting one
-  the kernel lacks raises `ValueError` naming the patch set.
+- `simplecadapi._cpp._kernel_capabilities()` reports both Y and graph patch support in all SDK builds.
 - `tools/render/zebra.py`: zebra (reflection-line) renderings of BREP files, side by side, to judge surface continuity.
 
 ### Changed
-- OpenCASCADE patch set `fillet-robustness-4`: patch `0004` adds `BRepFilletAPI_MakeFillet::SetYPatch` and the
-  `BRepFilletAPI_YPatch` overlay; the kernel's own checks (48 cases) live in `src/cpp/patches/occt/tests`.
+- All SDK builds now require the patched OCCT 8.0.2 kernel (`surfacing-6`). Rebuild local extensions
+  and regenerate older `.scadbrep` snapshots from STEP with new digests.
+- `shape.wrapped` defaults to the SDK's own OCCT shape. Both drawing modes run on that kernel.
+  External OCP 8 verification needs Python 3.11+ and `simplecadapi[verify]`. Use `verify.to_ocp(shape)`
+  or explicitly request `SCA_WRAPPED=ocp` in verifier scripts.
+- Twisted sweeps use the analytic helix and normal sections to preserve volume on helical gears.
+
+### Fixed
+- G2 plate constraints use derivative order two. Replaying a graph patch preserves its strategy.
+- MinGW handles rejected tangent corners with C++ exceptions. OCCT workers finish before the
+  Windows Python extension unloads.
 
 ## 2.3.0.post1 — 2026-11-17
 

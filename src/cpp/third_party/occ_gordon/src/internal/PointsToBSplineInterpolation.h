@@ -8,8 +8,10 @@
 #ifndef POINTSTOBSPLINEINTERPOLATION_H
 #define POINTSTOBSPLINEINTERPOLATION_H
 
+#include <NCollection_Array1.hxx>
+#include <NCollection_HArray1.hxx>
+#include <gp_Pnt.hxx>
 #include <Geom_BSplineCurve.hxx>
-#include <TColgp_HArray1OfPnt.hxx>
 #include <math_Matrix.hxx>
 #include <vector>
 
@@ -23,17 +25,17 @@ namespace occ_gordon_internal
 class PointsToBSplineInterpolation
 {
 public:
-    explicit PointsToBSplineInterpolation(const Handle(TColgp_HArray1OfPnt) & points,
+    explicit PointsToBSplineInterpolation(const occ::handle<NCollection_HArray1<gp_Pnt>> & points,
                                           unsigned int maxDegree = 3, bool continuousIfClosed = false);
 
-    PointsToBSplineInterpolation(const Handle(TColgp_HArray1OfPnt) & points,
+    PointsToBSplineInterpolation(const occ::handle<NCollection_HArray1<gp_Pnt>> & points,
                                  const std::vector<double>& parameters, unsigned int maxDegree = 3,
                                  bool continuousIfClosed = false);
 
     /// Returns the interpolation curve
-    Handle(Geom_BSplineCurve) Curve() const;
+    occ::handle<Geom_BSplineCurve> Curve() const;
 
-    operator Handle(Geom_BSplineCurve)() const;
+    operator occ::handle<Geom_BSplineCurve>() const;
 
     /// Returns the parameters of the interpolated points
     const std::vector<double>& Parameters() const;
@@ -44,14 +46,14 @@ public:
 private:
     /// computes the maximum distance of the given points
     /// TODO: move to bsplinealgorithms::scale
-    double maxDistanceOfBoundingBox(const TColgp_Array1OfPnt& points) const;
+    double maxDistanceOfBoundingBox(const NCollection_Array1<gp_Pnt>& points) const;
 
     bool isClosed() const;
 
     bool needsShifting() const;
 
     /// curve coordinates to be fitted by the B-spline
-    const Handle(TColgp_HArray1OfPnt) m_pnts;
+    const occ::handle<NCollection_HArray1<gp_Pnt>> m_pnts;
 
     std::vector<double> m_params;
 

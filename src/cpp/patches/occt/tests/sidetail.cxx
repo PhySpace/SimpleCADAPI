@@ -26,7 +26,7 @@ int main(int, char** argv)
   c.AddArgument(s);
   c.Perform();
   const BOPDS_DS& ds = c.DS();
-  for (BOPDS_MapIteratorOfMapOfPair it(ds.Interferences()); it.More(); it.Next())
+  for (NCollection_Map<BOPDS_Pair>::Iterator it(ds.Interferences()); it.More(); it.Next())
   {
     int i1, i2;
     it.Value().Indices(i1, i2);

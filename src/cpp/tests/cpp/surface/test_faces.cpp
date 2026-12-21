@@ -127,7 +127,7 @@ TEST_CASE("make_gordon_surface_rface interpolates a planar network exactly") {
                                                 {line({0, 0, 0}, {0, 1, 0}), line({1, 0, 0}, {1, 1, 0})});
   CHECK(gordon.area() == doctest::Approx(1.0).epsilon(1e-9));
   // Straight edges are not refitted: the reference gives a bilinear 2 x 2 patch.
-  const auto surface = Handle(Geom_BSplineSurface)::DownCast(BRep_Tool::Surface(TopoDS::Face(gordon.wrapped())));
+  const auto surface = occ::handle<Geom_BSplineSurface>::DownCast(BRep_Tool::Surface(TopoDS::Face(gordon.wrapped())));
   REQUIRE_FALSE(surface.IsNull());
   CHECK(surface->UDegree() == 1);
   CHECK(surface->VDegree() == 1);
@@ -180,15 +180,15 @@ TEST_CASE("SurfaceFillingSettings validates like its Python dataclass") {
 TEST_CASE("a replaced SurfaceFitter is the one the operators use") {
   struct Counting final : surface::SurfaceFitter {
     mutable int grid_fits = 0;
-    Handle(Geom_BSplineSurface) fit_point_grid(const PointGrid& g, const surface::GridFit& o) const override {
+    occ::handle<Geom_BSplineSurface> fit_point_grid(const PointGrid& g, const surface::GridFit& o) const override {
       ++grid_fits;
       return surface::occt_surface_fitter()->fit_point_grid(g, o);
     }
     TopoDS_Face fill(const surface::FillingProblem& p) const override {
       return surface::occt_surface_fitter()->fill(p);
     }
-    Handle(Geom_BSplineSurface) gordon(const std::vector<Handle(Geom_Curve)>& a,
-                                       const std::vector<Handle(Geom_Curve)>& b, double t) const override {
+    occ::handle<Geom_BSplineSurface> gordon(const std::vector<occ::handle<Geom_Curve>>& a,
+                                            const std::vector<occ::handle<Geom_Curve>>& b, double t) const override {
       return surface::occt_surface_fitter()->gordon(a, b, t);
     }
   };

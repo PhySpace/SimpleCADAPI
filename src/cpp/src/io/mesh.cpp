@@ -33,7 +33,7 @@ void require_deflection(double value, const char* name) {
 // meshing it leaves the caller's shape untouched and is safe to run beside
 // other threads reading or meshing the original.
 TopoDS_Shape meshed_copy(const TopoDS_Shape& shape, const MeshParameters& p) {
-  BRepBuilderAPI_Copy copier(shape, /*copyGeom=*/Standard_False, /*copyMesh=*/Standard_False);
+  BRepBuilderAPI_Copy copier(shape, /*copyGeom=*/false, /*copyMesh=*/false);
   TopoDS_Shape work = copier.Shape();
   IMeshTools_Parameters parameters;
   parameters.Deflection = p.linear_deflection;
@@ -55,7 +55,7 @@ Vec3 normalized_or_zero(const Vec3& v) {
 FaceTessellation extract_face(const TopoDS_Face& face) {
   FaceTessellation out;
   TopLoc_Location location;
-  const Handle(Poly_Triangulation) triangulation = BRep_Tool::Triangulation(face, location);
+  const occ::handle<Poly_Triangulation> triangulation = BRep_Tool::Triangulation(face, location);
   if (triangulation.IsNull() || triangulation->NbTriangles() == 0)
     return out;
   const gp_Trsf trsf = location.Transformation();

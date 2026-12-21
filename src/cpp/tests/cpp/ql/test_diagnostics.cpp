@@ -1,3 +1,5 @@
+#include <NCollection_Array2.hxx>
+#include <gp_Pnt.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepPrimAPI_MakeCone.hxx>
@@ -5,7 +7,6 @@
 #include <BRepPrimAPI_MakeTorus.hxx>
 #include <GC_MakeEllipse.hxx>
 #include <Geom_BezierSurface.hxx>
-#include <TColgp_Array2OfPnt.hxx>
 #include <gp_Elips.hxx>
 
 #include "doctest.h"
@@ -57,7 +58,7 @@ TEST_CASE("inventory lines: planes, cylinders, cones, spheres, tori, freeform su
   const Solid torus(BRepPrimAPI_MakeTorus(10, 2).Solid());
   CHECK(ql::entity_geometry_summary(torus.faces().front()) == "torus R=10, r=2, spans x=[-12, 12]");
 
-  TColgp_Array2OfPnt poles(1, 2, 1, 2);
+  NCollection_Array2<gp_Pnt> poles(1, 2, 1, 2);
   poles.SetValue(1, 1, gp_Pnt(0, 0, 0));
   poles.SetValue(1, 2, gp_Pnt(0, 4, 1));
   poles.SetValue(2, 1, gp_Pnt(6, 0, 1));

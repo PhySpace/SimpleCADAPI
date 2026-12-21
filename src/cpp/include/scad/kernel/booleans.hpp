@@ -29,10 +29,10 @@ struct BooleanOptions {
 };
 
 struct BooleanResult {
-  bool done = false;                               // BRepAlgoAPI::IsDone(); the other fields are empty when false
-  TopoDS_Shape shape;                              // usually a compound holding the result solid(s)
-  opencascade::handle<BRepTools_History> history;  // null unless fill_history
-  std::vector<TopoDS_Shape> section_edges;         // empty unless fill_history
+  bool done = false;                        // BRepAlgoAPI::IsDone(); the other fields are empty when false
+  TopoDS_Shape shape;                       // usually a compound holding the result solid(s)
+  occ::handle<BRepTools_History> history;   // null unless fill_history
+  std::vector<TopoDS_Shape> section_edges;  // empty unless fill_history
 };
 
 // `argument` op (every shape in `tools`), run in one pass.
@@ -44,8 +44,8 @@ TopoDS_Shape clean_shape(const TopoDS_Shape& shape);
 
 struct FuseHistoryResult {
   TopoDS_Shape shape;
-  opencascade::handle<BRepTools_History> history;  // fuse (+ clean) history, merged
-  std::vector<TopoDS_Shape> section_edges;         // only those that are in `shape`
+  occ::handle<BRepTools_History> history;   // fuse (+ clean) history, merged
+  std::vector<TopoDS_Shape> section_edges;  // only those that are in `shape`
 };
 
 // Fuse `shapes` in one pass and keep the history, through the optional

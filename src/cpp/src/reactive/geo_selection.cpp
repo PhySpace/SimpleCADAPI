@@ -1,14 +1,15 @@
+#include <NCollection_IndexedMap.hxx>
+#include <TopTools_ShapeMapHasher.hxx>
+#include <TopoDS_Shape.hxx>
 #include "scad/reactive/geo_selection.hpp"
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
 #include <GeomAbs_CurveType.hxx>
 #include <GeomAbs_SurfaceType.hxx>
-#include <Standard_Failure.hxx>
 #include <TopoDS.hxx>
 
 #include <TopExp.hxx>
-#include <TopTools_IndexedMapOfShape.hxx>
 
 #include <map>
 #include <optional>
@@ -105,7 +106,7 @@ std::optional<std::int64_t> wrapper_edge_index(const Shape& source, const Shape&
     scan_wire(source.wrapped());
     return found;
   }
-  TopTools_IndexedMapOfShape faces;
+  NCollection_IndexedMap<TopoDS_Shape, TopTools_ShapeMapHasher> faces;
   TopExp::MapShapes(source.wrapped(), TopAbs_FACE, faces);
   for (int f = 1; f <= faces.Extent(); ++f) {
     const TopoDS_Face face = TopoDS::Face(faces(f));
@@ -132,10 +133,6 @@ std::optional<std::string> shape_geom_type(const Shape& shape) {
       return surface_type(BRepAdaptor_Surface(TopoDS::Face(shape.wrapped())).GetType());
   } catch (const std::exception&) {
     return std::nullopt;  // a shape without a readable geometry type has none
-  } catch (const Standard_Failure&) {
-    // OCCT's exceptions do not derive from std::exception.  2.2.6 wrote `except Exception` around the same OCP
-    // calls, and OCP's Standard_Failure is an Exception there: the type is absent, not an error.
-    return std::nullopt;
   }
   return std::nullopt;
 }
