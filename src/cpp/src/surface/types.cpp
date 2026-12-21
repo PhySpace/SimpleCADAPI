@@ -12,6 +12,8 @@ SurfaceBoundary::SurfaceBoundary(Edge edge_, std::string continuity_, std::optio
     : edge(std::move(edge_)), continuity(std::move(continuity_)), support(std::move(support_)) {
   std::transform(continuity.begin(), continuity.end(), continuity.begin(),
                  [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+  if (continuity == "G0")
+    continuity = "C0";
   if (continuity != "C0" && continuity != "G1" && continuity != "G2")
     throw ValueError("SurfaceBoundary.continuity must be C0, G1, or G2");
 }

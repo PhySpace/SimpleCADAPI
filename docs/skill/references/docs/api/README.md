@@ -32,6 +32,7 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [make_ellipse_redge](make_ellipse_redge.md) *(from operators/geometry.py)* `top-level`
 - [make_ellipse_rface](make_ellipse_rface.md) *(from operators/geometry.py)* `top-level`
 - [make_ellipse_rwire](make_ellipse_rwire.md) *(from operators/geometry.py)* `top-level`
+- [make_face_blend_rface](make_face_blend_rface.md) *(from operators/geometry.py)* `top-level`
 - [make_face_connector_rconnector](make_face_connector_rconnector.md) *(from operators/product.py)* `top-level`
 - [make_face_from_sketch_rface](make_face_from_sketch_rface.md) *(from operators/sketch.py)* `top-level`
 - [make_face_from_wire_rface](make_face_from_wire_rface.md) *(from operators/geometry.py)* `top-level`
@@ -45,6 +46,7 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [make_line_redge](make_line_redge.md) *(from operators/geometry.py)* `top-level`
 - [make_material_rmaterial](make_material_rmaterial.md) *(from operators/product.py)* `top-level`
 - [make_part_rpart](make_part_rpart.md) *(from operators/product.py)* `top-level`
+- [make_patch_from_hole_rface](make_patch_from_hole_rface.md) *(from operators/geometry.py)* `top-level`
 - [make_periodic_spline_rwire](make_periodic_spline_rwire.md) *(from operators/geometry.py)* `top-level`
 - [make_placement_connector_rconnector](make_placement_connector_rconnector.md) *(from operators/product.py)* `top-level`
 - [make_placement_rplacement](make_placement_rplacement.md) *(from operators/product.py)* `top-level`
@@ -390,6 +392,7 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [convert_spline_to_anchors_rsketch](convert_spline_to_anchors_rsketch.md) *(from operators/sketch.py)* `top-level`
 - [convert_to_bspline_redge](convert_to_bspline_redge.md) *(from operators/geometry.py)* `top-level`
 - [convert_to_bspline_rface](convert_to_bspline_rface.md) *(from operators/geometry.py)* `top-level`
+- [defeature_rsolid](defeature_rsolid.md) *(from operators/features.py)* `top-level`
 - [diff_sketch_rsketchdiff](diff_sketch_rsketchdiff.md) *(from operators/sketch.py)* `top-level`
 - [draft_rsolid](draft_rsolid.md) *(from operators/features.py)* `top-level`
 - [elevate_curve_degree_redge](elevate_curve_degree_redge.md) *(from operators/geometry.py)* `top-level`
@@ -415,6 +418,7 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [inspect_sketch_rsketchcrossings](inspect_sketch_rsketchcrossings.md) *(from operators/sketch.py)* `top-level`
 - [inspect_sketch_rsketchprofiles](inspect_sketch_rsketchprofiles.md) *(from operators/sketch.py)* `top-level`
 - [inspect_sketch_rsketchresult](inspect_sketch_rsketchresult.md) *(from operators/sketch.py)* `top-level`
+- [inspect_surface_join_rcontinuity](inspect_surface_join_rcontinuity.md) *(from operators/geometry.py)* `top-level`
 - [inspect_surface_rsurfacedata](inspect_surface_rsurfacedata.md) *(from operators/geometry.py)* `top-level`
 - [key](key.md) *(from ql.py)* `submodule:ql`
 - [linear_pattern_rsolidlist](linear_pattern_rsolidlist.md) *(from operators/transform.py)* `top-level`
@@ -428,6 +432,7 @@ This index includes generated docs for the public SimpleCAD API surface, includi
 - [move_surface_poles_rface](move_surface_poles_rface.md) *(from operators/geometry.py)* `top-level`
 - [not_](not_.md) *(from ql.py)* `submodule:ql`
 - [offset_rsolid](offset_rsolid.md) *(from operators/features.py)* `top-level`
+- [open_shell_rshell](open_shell_rshell.md) *(from operators/features.py)* `top-level`
 - [operation_event](operation_event.md) *(from ql.py)* `submodule:ql`
 - [or_](or_.md) *(from ql.py)* `submodule:ql`
 - [origin_role](origin_role.md) *(from ql.py)* `submodule:ql`

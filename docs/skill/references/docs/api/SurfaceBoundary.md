@@ -14,4 +14,4 @@ class SurfaceBoundary(edge, continuity='C0', support=None)
 
 ## Description
 
-One edge constraint used by ``make_surface_patch_rface``.
+One boundary of a patch or face blend. G0 (stored as C0) fixes position. G1 also matches the tangent plane, and G2 matches curvature. G1 and G2 require an edge of the specified support face.

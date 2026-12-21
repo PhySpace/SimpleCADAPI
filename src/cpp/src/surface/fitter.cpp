@@ -69,10 +69,15 @@ class OcctSurfaceFitter final : public SurfaceFitter {
                                       s.max_segments);
     for (const FillingBoundary& boundary : problem.boundaries) {
       const GeomAbs_Shape order = order_of(boundary.continuity);
-      if (boundary.support.IsNull())
+      if (boundary.support.IsNull()) {
+        if (order != GeomAbs_C0)
+          throw ValueError("G1 and G2 filling require an explicit support face for each constrained edge");
         builder.Add(boundary.edge, order);
-      else
+      } else {
+        if (!kernel::SubShapeIndex(boundary.support).contains(boundary.edge))
+          throw ValueError("the boundary edge must belong to its support face");
         builder.Add(boundary.edge, boundary.support, order);
+      }
     }
     for (const Vec3& point : problem.points)
       builder.Add(kernel::to_pnt(point));

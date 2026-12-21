@@ -571,7 +571,7 @@ _OP_SUFFIXES = (
     "_rselection", "_rsketch", "_rsketchdiff", "_rsketchref", "_rsketchcrossings", "_rsketchprofiles",
     "_rsketchresult", "_rconstraintreport", "_rconstraintresidual", "_rplacement", "_rmaterial",
     "_rconnector", "_rconnectorref", "_rscalarlimit", "_rcompound", "_rassembly", "_rvertex", "_redge", "_rwire",
-    "_rwirelist", "_rcurvedata", "_rcurvature", "_rsurfacedata", "_risocurves",
+    "_rwirelist", "_rcurvedata", "_rcurvature", "_rsurfacedata", "_risocurves", "_rcontinuity",
 )
 _SHAPE_FUNCTIONS = frozenset({"translate_shape", "rotate_shape", "mirror_shape", "scale_shape"})
 """Operations that may receive the pieces of a split body (see :mod:`.pieces`)."""

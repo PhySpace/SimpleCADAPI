@@ -37,7 +37,7 @@ struct SurfaceBoundary {
   std::string continuity;       // "C0" | "G1" | "G2" (upper case)
   std::optional<Face> support;  // the face the surface must be tangent / curvature continuous to
 
-  // ValueError unless `continuity` is C0, G1 or G2 in any letter case.
+  // G0 is the geometric spelling of C0. Keep C0 as the canonical value in old and new records.
   explicit SurfaceBoundary(Edge edge_, std::string continuity_ = "C0", std::optional<Face> support_ = std::nullopt);
 
   Value as_dict() const;  // {"continuity": ..., "has_support": ...}

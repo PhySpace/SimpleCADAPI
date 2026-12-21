@@ -514,6 +514,8 @@ PUBLIC_API_COVERAGE: Dict[str, Dict[str, str]] = {
         "status": "replayable",
         "op": "make_gordon_surface_rface",
     },
+    "make_face_blend_rface": {"status": "replayable", "op": "make_face_blend_rface"},
+    "make_patch_from_hole_rface": {"status": "replayable", "op": "make_patch_from_hole_rface"},
     "make_surface_patch_rface": {
         "status": "replayable",
         "op": "make_surface_patch_rface",
@@ -541,6 +543,10 @@ PUBLIC_API_COVERAGE: Dict[str, Dict[str, str]] = {
     "inspect_curve_rcurvedata": {
         "status": "diagnostic",
         "reason": "Reads the NURBS data of an edge for inspection only; an edit that uses it is the recorded node.",
+    },
+    "inspect_surface_join_rcontinuity": {
+        "status": "diagnostic",
+        "reason": "Samples trimmed boundary geometry on two faces without modifying the model.",
     },
     "inspect_surface_rsurfacedata": {
         "status": "diagnostic",
@@ -725,6 +731,8 @@ CANONICAL_CORE_OP_SET: Tuple[str, ...] = (
     "fit_point_grid_rface",
     "make_ruled_surface_rface",
     "make_gordon_surface_rface",
+    "make_face_blend_rface",
+    "make_patch_from_hole_rface",
     "make_surface_patch_rface",
     "trim_surface_rface",
     "convert_to_bspline_redge",
@@ -4041,6 +4049,41 @@ def _execute_graph(
                             cast(Sequence[Edge], ordered[profile_count:]),
                             tolerance=float(params["tolerance"]),
                             tag_prefix=cast(Optional[str], params.get("tag_prefix")),
+                        )
+                        _store_outputs(node, result)
+                        continue
+
+                    if op_name == "make_patch_from_hole_rface":
+                        ordered = _ordered_input_shapes(ctx, graph, outputs, node, params)
+                        if len(ordered) != 2 or not isinstance(ordered[0], Face) or not isinstance(ordered[1], Edge):
+                            ctx.fail(f"Graph node '{node.node_id}' requires a support Face and rim Edge")
+                        result = ops.make_patch_from_hole_rface(*ordered, tag_prefix=params.get("tag_prefix"))
+                        _store_outputs(node, result)
+                        continue
+
+                    if op_name == "make_face_blend_rface":
+                        ctx.require_params(node.node_id, op_name, params, ("first", "second", "tension", "tolerance"))
+                        ordered = _ordered_input_shapes(ctx, graph, outputs, node, params)
+                        sides = []
+                        cursor = 0
+                        for side in ("first", "second"):
+                            item = params[side]
+                            if cursor >= len(ordered) or not isinstance(ordered[cursor], Edge):
+                                ctx.fail(f"Graph node '{node.node_id}' requires an Edge for {side}")
+                            edge = ordered[cursor]
+                            cursor += 1
+                            support = None
+                            if item["has_support"]:
+                                if cursor >= len(ordered) or not isinstance(ordered[cursor], Face):
+                                    ctx.fail(f"Graph node '{node.node_id}' requires a Face for {side}")
+                                support = ordered[cursor]
+                                cursor += 1
+                            sides.append(ops.SurfaceBoundary(edge, item["continuity"], support))
+                        if cursor != len(ordered):
+                            ctx.fail(f"Graph node '{node.node_id}' has unexpected extra blend inputs")
+                        result = ops.make_face_blend_rface(
+                            *sides, tension=params["tension"], reverse=params.get("reverse"),
+                            tolerance=params["tolerance"], tag_prefix=params.get("tag_prefix")
                         )
                         _store_outputs(node, result)
                         continue

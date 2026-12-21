@@ -46,6 +46,9 @@ make_cylindrical_surface_rface = _ns.make_cylindrical_surface_rface
 make_gordon_surface_rface = _ns.make_gordon_surface_rface
 make_ruled_surface_rface = _ns.make_ruled_surface_rface
 make_solid_from_shell_rsolid = _ns.make_solid_from_shell_rsolid
+make_face_blend_rface = _ns.make_face_blend_rface
+make_patch_from_hole_rface = _ns.make_patch_from_hole_rface
+inspect_surface_join_rcontinuity = _ns.inspect_surface_join_rcontinuity
 make_surface_patch_rface = _ns.make_surface_patch_rface
 sew_faces_rshell = _ns.sew_faces_rshell
 trim_surface_rface = _ns.trim_surface_rface
@@ -70,6 +73,9 @@ __all__ = [
     "make_gordon_surface_rface",
     "make_ruled_surface_rface",
     "make_solid_from_shell_rsolid",
+    "make_face_blend_rface",
+    "make_patch_from_hole_rface",
+    "inspect_surface_join_rcontinuity",
     "make_surface_patch_rface",
     "move_curve_poles_redge",
     "move_surface_poles_rface",

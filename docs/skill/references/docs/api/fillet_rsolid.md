@@ -3,7 +3,7 @@
 ## API Definition
 
 ```python
-def fillet_rsolid(solid, edges, radius, *, result_tag=None, generated_faces_tag=None, strategy_auto_y_patch=False, op_id: Optional[str] = None)
+def fillet_rsolid(solid, edges, radius, *, result_tag=None, generated_faces_tag=None, strategy_auto_y_patch=False, end_radius=None, op_id: Optional[str] = None)
 ```
 
 *Source: operators/features.py*
@@ -14,7 +14,7 @@ def fillet_rsolid(solid, edges, radius, *, result_tag=None, generated_faces_tag=
 
 ## Description
 
-Apply fillets, with optional tagging of kernel-proven patch faces.
+Apply fillets, with optional tagging of kernel-proven patch faces. Set end_radius to vary the radius from the start to the end in increasing curve parameter order on each independent open edge. Tangent chains and strategy_auto_y_patch require a constant radius.
 
 ``solid`` may also be the list of pieces a cut that split a body returns: each piece gets the picked edges that lie on it, a piece with none is kept as it is, and the result is the list of pieces in the same order. A selector is resolved on every piece and its cardinality (``exactly``/``at_least``/``at_most``) is checked on the edges of all of them.
 
